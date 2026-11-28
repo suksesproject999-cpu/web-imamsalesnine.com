@@ -65,7 +65,7 @@ function addTimeline(d){
 const line=(parent,label,value)=>{const row=el('div','nexai-invoice-line');row.append(el('span','',label),el('strong','',val(value)));parent.append(row)};
 const section=(heading)=>{const node=el('section','nexai-invoice-section');node.append(el('h3','',heading));invoiceBody.append(node);return node};
 function closeInvoice(){invoice.hidden=true;invoiceBody.replaceChildren();delete invoice.dataset.orderId;detailFocus?.focus?.()}
-function close(){loadToken++;stopLiveOrders();closeInvoice();dialog.hidden=true;document.body.style.removeProperty('overflow');list.replaceChildren();historyCount=0;historyCursor=null;hasMoreOrders=false;historyUid='';dialog.removeAttribute('data-owner-uid');renderHistoryPager();searchInput.value='';activeFilter='all';chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.filter==='all')));applyPremiumFilter();previousFocus?.focus?.()}
+function close(){loadToken++;historyRecoverOnFeed=false;stopHistoryRecovery();stopLiveOrders();closeInvoice();dialog.hidden=true;document.body.style.removeProperty('overflow');list.replaceChildren();historyCount=0;historyCursor=null;hasMoreOrders=false;historyUid='';dialog.removeAttribute('data-owner-uid');renderHistoryPager();searchInput.value='';activeFilter='all';chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.filter==='all')));applyPremiumFilter();previousFocus?.focus?.()}
 function showInvoice(data,{preservePosition=false}={}){
  const panel=invoice.querySelector('.nexai-invoice-panel');
  const formerScroll=preservePosition?panel?.scrollTop||0:0;
@@ -126,6 +126,11 @@ function showInvoice(data,{preservePosition=false}={}){
  if(!preservePosition)document.getElementById('nexaiInvoiceClose')?.focus();
 }
 async function copyId(id,button){try{await navigator.clipboard.writeText(id);button.textContent='Nomor berhasil disalin'}catch{if(window.Swal?.fire){await window.Swal.fire({title:'Nomor pesanan',text:id,confirmButtonColor:'#8cc63f'});}else{button.textContent='Salin manual: '+id;}}}
+function liveRevision(d){
+ const stamp=v=>v?.seconds??v?.toMillis?.()??String(v||'');
+ return [String(d.status||''),stamp(d.updatedAt),stamp(d.paymentReportedAt),
+  String(d.awb||d.resi||d.trackingNumber||'')].join('|');
+}
 function renderOrder(data){
  const card=el('article','nexai-order-card nexai-premium-order-card');
  const id=val(data.orderNumber||data.orderId),group=orderGroup(data);
@@ -349,48 +354,123 @@ function renderHistoryPager(){
   ?'Sudah tampil '+historyCount+' pesanan. Pesanan yang lebih lama masih bisa dilihat.'
   :'Total '+historyCount+' pesanan dari akun ini telah ditampilkan.';
 }
+// R12C: one authenticated, server-confirmed feed for the first page; keep Firestore
+// cursor-based pagination for older orders, with explicit offline/cached labeling.
+const historyRetry=el('button','nexai-orders-retry-r12c','Coba Lagi');
+historyRetry.type='button';historyRetry.hidden=true;
+historyRetry.setAttribute('aria-label','Coba muat ulang riwayat pesanan');
+message.insertAdjacentElement('afterend',historyRetry);
+const historyRetryStyle=el('style');historyRetryStyle.id='nexaiOrderRetryR12C';
+historyRetryStyle.textContent=`
+ #nexaiOrdersDialog .nexai-orders-retry-r12c{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 18px;margin:0 0 10px;border:1px solid #8cc63f;border-radius:12px;background:#f3faea;color:#3c6628;font:inherit;font-weight:700;cursor:pointer}
+ #nexaiOrdersDialog .nexai-orders-retry-r12c:active{transform:scale(.97)}
+ #nexaiOrdersDialog .nexai-orders-retry-r12c:focus-visible{outline:3px solid #8cc63f;outline-offset:2px}
+ #nexaiOrdersDialog .nexai-orders-retry-r12c[hidden]{display:none}
+`;
+document.head.append(historyRetryStyle);
+let r12RecoveryListener=null,historyRecoverOnFeed=false;
+function stopHistoryRecovery(){
+ if(r12RecoveryListener)window.removeEventListener('imamstore:order-feed',r12RecoveryListener);
+ r12RecoveryListener=null;
+}
+function startHistoryRecovery(uid){
+ stopHistoryRecovery();
+ r12RecoveryListener=event=>{
+  if(event.detail?.uid!==uid||dialog.hidden||historyUid!==uid)return;
+  // If the first request failed but the shared server listener later recovered,
+  // automatically recover the visible list rather than leaving a permanent error.
+  if(historyRecoverOnFeed&&historyCount===0&&!requestInFlight)loadHistoryPage(false);
+ };
+ window.addEventListener('imamstore:order-feed',r12RecoveryListener);
+}
+function historyErrorMessage(error){
+ const code=String(error?.code||'').replace(/^(firestore\/|auth\/)/,'');
+ if(code==='permission-denied')return 'Akun ini belum mendapat akses ke riwayat pesanan. Pastikan akun yang digunakan sama dengan akun saat checkout, lalu coba lagi.';
+ if(code==='unauthenticated'||code==='user-token-expired')return 'Sesi akun sudah berakhir. Masuk kembali, lalu buka Pesanan Saya.';
+ if(code==='failed-precondition')return 'Riwayat pesanan sedang mengalami gangguan layanan. Pesanan tetap tersimpan. Silakan hubungi toko jika perlu bantuan.';
+ if(code==='resource-exhausted')return 'Riwayat pesanan sedang terlalu sibuk. Silakan coba beberapa saat lagi.';
+ if(code==='unavailable'||code==='deadline-exceeded'||code==='network-request-failed')return 'Koneksi ke riwayat pesanan sedang terganggu. Coba lagi ketika internet stabil.';
+ return 'Riwayat pesanan belum berhasil dimuat. Silakan pilih Coba Lagi atau hubungi toko jika masalah berlanjut.';
+}
+// Wait briefly for the global listener that is already running on every Store page.
+// Fallback to a direct Firestore query if the listener is not yet ready.
+async function sharedFirstPage(uid,serial){
+ const read=()=>window.imamstoreNotificationCenterR12?.getLatestPage?.(uid)||null;
+ const immediately=read();if(immediately)return immediately;
+ return new Promise(resolve=>{
+  let finished=false;
+  const done=value=>{if(finished)return;finished=true;window.removeEventListener('imamstore:order-feed',onFeed);window.removeEventListener('imamstore:order-feed-error',onFail);clearTimeout(timer);resolve(value)};
+  const onFeed=event=>{if(event.detail?.uid===uid)done(read())};
+  const onFail=event=>{if(event.detail?.uid===uid)done(null)};
+  window.addEventListener('imamstore:order-feed',onFeed);
+  window.addEventListener('imamstore:order-feed-error',onFail);
+  const timer=setTimeout(()=>done(null),1800);
+  const second=read();if(second)done(second);
+ });
+}
+async function getHistoryPage(query,uid,serial,older){
+ if(!older){
+  const feed=await sharedFirstPage(uid,serial);
+  if(feed)return {docs:feed.docs,source:'shared'};
+ }
+ try{
+  const snap=await query.get({source:'server'});
+  return {docs:snap.docs,source:'server'};
+ }catch(error){
+  const code=String(error?.code||'');
+  if(/unavailable|deadline-exceeded|network-request-failed/.test(code)){
+   try{
+    const cache=await query.get({source:'cache'});
+    // Do not present an empty offline cache as proof that the account has no orders.
+    if(cache.docs.length)return {docs:cache.docs,source:'cache'};
+   }catch(_){/* No usable local cache */}
+  }
+  throw error;
+ }
+}
 async function loadHistoryPage(older=false){
  if(requestInFlight||(older&&(!hasMoreOrders||!historyCursor)))return;
  const serial=loadToken,uid=historyUid;
  const current=window.firebase?.auth?.()?.currentUser;
  if(!current||current.isAnonymous||current.uid!==uid){
-  message.textContent='Akun pelanggan berubah. Silakan buka kembali Pesanan Saya.';return;
+  historyRetry.hidden=false;
+  message.textContent='Akun pelanggan berubah. Tutup dan buka kembali Pesanan Saya.';return;
  }
- requestInFlight=true;moreOrders.disabled=true;
+ requestInFlight=true;moreOrders.disabled=true;historyRetry.disabled=true;historyRetry.hidden=true;
  const oldText=moreOrders.textContent;moreOrders.textContent='Memuat pesanan…';
  message.textContent=older?'Memuat pesanan lebih lama…':'Mengambil pesanan terbaru dari akun ini…';
  try{
-  // +1 look-ahead, so the button disappears precisely at the end of the history.
   let query=firebase.firestore().collection('orders')
    .where('uid','==',uid).orderBy('createdAt','desc').limit(HISTORY_PAGE_SIZE+1);
   if(older)query=query.startAfter(historyCursor);
-  // Do not silently show stale cached data as if it were the latest orders.
-  const snap=await query.get({source:'server'});
+  const result=await getHistoryPage(query,uid,serial,older);
   if(serial!==loadToken||dialog.hidden||firebase.auth().currentUser?.uid!==uid)return;
-  const page=snap.docs.slice(0,HISTORY_PAGE_SIZE);
+  const page=result.docs.slice(0,HISTORY_PAGE_SIZE);
   const fragment=document.createDocumentFragment();
   page.forEach(d=>fragment.append(renderOrder({...d.data(),orderId:d.data().orderId||d.id})));
   if(older){list.append(fragment);historyCount+=page.length;}
   else{list.replaceChildren(fragment);historyCount=page.length;}
   historyCursor=page.length?page[page.length-1]:older?historyCursor:null;
-  hasMoreOrders=snap.docs.length>HISTORY_PAGE_SIZE;
-  renderHistoryPager();applyPremiumFilter();
-  if(!older)startLiveOrders(uid);
-  message.textContent=historyCount
-   ?'Menampilkan '+historyCount+' pesanan, dari yang terbaru. '+(hasMoreOrders?'Pilih Muat 10 Pesanan Lagi untuk melihat pesanan sebelumnya.':'Seluruh riwayat dari akun ini sudah ditampilkan.')
-   :'Belum ada pesanan di akun ini. Jika baru memesan, pastikan akun yang digunakan sama dengan saat checkout.';
+  hasMoreOrders=result.docs.length>HISTORY_PAGE_SIZE;
+  historyRecoverOnFeed=false;renderHistoryPager();applyPremiumFilter();startLiveOrders(uid);
+  const offline=result.source==='cache';
+  message.textContent=offline
+   ?'Menampilkan riwayat tersimpan di perangkat. Informasi mungkin belum terbaru; periksa koneksi dan pilih Perbarui.'
+   :historyCount
+    ?'Menampilkan '+historyCount+' pesanan, dari yang terbaru. '+(hasMoreOrders?'Pilih Muat 10 Pesanan Lagi untuk melihat pesanan sebelumnya.':'Seluruh riwayat dari akun ini sudah ditampilkan.')
+    :'Belum ada pesanan pada akun ini. Pastikan akun yang dipakai sama dengan akun saat checkout.';
+  historyRetry.hidden=!offline;
  }catch(e){
-  if(serial!==loadToken)return;
-  console.warn('ImamStore order history read failed',e);
-  const base=historyCount?'Pesanan yang sudah tampil tetap tersimpan di layar. ':'Riwayat pesanan belum dapat ditampilkan. ';
-  const problem=e?.code==='permission-denied'?'Periksa akun yang sedang digunakan lalu coba lagi.':
-   e?.code==='failed-precondition'?'Layanan riwayat pesanan sedang disiapkan. Hubungi toko jika perlu bantuan.':
-   'Periksa koneksi internet lalu pilih Perbarui.';
-  message.textContent=base+problem;
+  if(serial!==loadToken||dialog.hidden||firebase.auth().currentUser?.uid!==uid)return;
+  const code=e?.code||'unknown';
+  console.warn('[ImamStore] Riwayat gagal dimuat',code,e);
+  message.textContent=(historyCount?'Pesanan yang sudah tampil tetap tersedia. ':'')+historyErrorMessage(e);
+  historyRecoverOnFeed=historyCount===0;historyRetry.hidden=false;
  }finally{
-  if(serial===loadToken){requestInFlight=false;moreOrders.disabled=false;moreOrders.textContent=oldText;}
+  if(serial===loadToken){requestInFlight=false;moreOrders.disabled=false;historyRetry.disabled=false;moreOrders.textContent=oldText;}
  }
 }
+historyRetry.addEventListener('click',()=>loadHistoryPage(false));
 async function open(){
  const wasHidden=dialog.hidden;
  stopLiveOrders();
@@ -398,7 +478,7 @@ async function open(){
  if(wasHidden)previousFocus=document.activeElement;
  dialog.hidden=false;document.body.style.overflow='hidden';
  document.getElementById('nexaiOrdersClose')?.focus();
- message.textContent='Memeriksa akun pelanggan…';
+ message.textContent='Memeriksa akun pelanggan…';historyRetry.hidden=true;
  try{
   if(!window.firebase?.auth||!window.firebase?.firestore){message.textContent='Layanan akun belum siap. Silakan coba lagi.';return}
   const auth=firebase.auth();await auth.authStateReady?.();if(token!==loadToken)return;
@@ -409,7 +489,7 @@ async function open(){
    const b=el('button','nexai-orders-open','Masuk ke akun pelanggan');b.type='button';
    b.addEventListener('click',async()=>{if(await window.nexaiRequireCustomerLogin?.()){close();open()}});list.append(b);return;
   }
-  historyUid=user.uid;watchHistoryAuth();
+  historyUid=user.uid;watchHistoryAuth();startHistoryRecovery(user.uid);
   // Do not destroy the previous list before a new successful server response.
   // If the customer changes account, never expose the prior account's cards.
   if(dialog.dataset.ownerUid!==user.uid){list.replaceChildren();historyCount=0;historyCursor=null;hasMoreOrders=false;renderHistoryPager();}
@@ -427,7 +507,7 @@ function watchHistoryAuth(){
  firebase.auth().onAuthStateChanged(user=>{
   if(dialog.hidden||!historyUid)return;
   if(!user||user.isAnonymous||user.uid!==historyUid){
-   loadToken++;stopLiveOrders();historyUid='';historyCount=0;historyCursor=null;hasMoreOrders=false;requestInFlight=false;
+   loadToken++;historyRecoverOnFeed=false;stopHistoryRecovery();stopLiveOrders();historyUid='';historyCount=0;historyCursor=null;hasMoreOrders=false;requestInFlight=false;
    list.replaceChildren();renderHistoryPager();applyPremiumFilter();dialog.removeAttribute('data-owner-uid');
    if(!invoice.hidden)closeInvoice();
    message.textContent='Akun berubah. Tutup dan buka kembali Pesanan Saya untuk menampilkan riwayat akun yang benar.';

@@ -56,6 +56,7 @@
  const toast=root.querySelector('.imam-r12-toast');
  const close=root.querySelector('.imam-r12-x');
  let uid='',unsubscribe=null,history=[],statuses=new Map(),bootstrapped=false,listenerAuth=null;
+ let verifiedPage=null,feedError=null;
  const volatileReads=new Map(); // fallback if storage is unavailable
  const validId=x=>/^[A-Za-z0-9_-]{1,120}$/.test(String(x||''));
  const orderId=o=>String(o?.orderId||'');
@@ -120,16 +121,19 @@
  }
  function reset(){
   if(unsubscribe){try{unsubscribe()}catch{}}unsubscribe=null;
-  uid='';history=[];statuses.clear();bootstrapped=false;
+  uid='';history=[];statuses.clear();bootstrapped=false;verifiedPage=null;feedError=null;
   hideToast();items.replaceChildren();count.hidden=true;bell.hidden=true;panel.hidden=true;bell.setAttribute('aria-expanded','false');
  }
  function subscribe(user){
   if(user?.uid&&user.uid===uid&&unsubscribe)return;
   reset();if(!user||user.isAnonymous||!window.firebase?.firestore||!window.firebase?.auth)return;
   uid=user.uid;const subscribedUid=uid;
-  const query=firebase.firestore().collection('orders').where('uid','==',uid).orderBy('createdAt','desc').limit(10);
+  // Shared, server-confirmed newest page for both the inbox and Pesanan Saya.
+  // One look-ahead document supports accurate ten-at-a-time pagination.
+  const query=firebase.firestore().collection('orders').where('uid','==',uid).orderBy('createdAt','desc').limit(11);
   unsubscribe=query.onSnapshot({includeMetadataChanges:false},snapshot=>{
    if(uid!==subscribedUid||firebase.auth().currentUser?.uid!==subscribedUid||snapshot.metadata?.fromCache||snapshot.metadata?.hasPendingWrites)return;
+   verifiedPage={docs:Array.from(snapshot.docs),receivedAt:Date.now()};feedError=null;
    const latest=snapshot.docs.map(doc=>({...doc.data(),orderId:doc.data().orderId||doc.id}));
    const transitions=[];
    for(const data of latest){
@@ -142,9 +146,16 @@
    const currentIds=new Set(latest.map(orderId));
    for(const key of statuses.keys())if(!currentIds.has(key))statuses.delete(key);
    history=latest.filter(completed);render();
+   // Notify only the authenticated customer's in-page consumers; never put order data in the event.
+   window.dispatchEvent(new CustomEvent('imamstore:order-feed',{detail:{uid:subscribedUid}}));
    if(transitions.length){if(!panel.hidden)hideToast();else showToast(transitions[0]);}
    bootstrapped=true;
-  },()=>{hideToast();count.hidden=true;bell.hidden=true});
+  },error=>{
+   feedError=String(error?.code||'unknown');verifiedPage=null;
+   console.warn('[ImamStore] order feed error',feedError);
+   window.dispatchEvent(new CustomEvent('imamstore:order-feed-error',{detail:{uid:subscribedUid,code:feedError}}));
+   hideToast();count.hidden=true;bell.hidden=true;
+  });
  }
  bell.onclick=()=>{if(bell.hidden)return;panel.hidden=!panel.hidden;bell.setAttribute('aria-expanded',String(!panel.hidden));hideToast()};
  close.onclick=()=>{panel.hidden=true;bell.setAttribute('aria-expanded','false')};
@@ -155,5 +166,15 @@
   else setTimeout(connect,600);
  }
  connect();
- window.imamstoreNotificationCenterR12=Object.freeze({open:()=>{if(!bell.hidden)bell.click()},refresh:render});
+ window.imamstoreNotificationCenterR12=Object.freeze({
+  open:()=>{if(!bell.hidden)bell.click()},refresh:render,
+  // Returns only this currently authenticated UID's last server-confirmed page.
+  // Firestore documents are deliberately not put in a public DOM event.
+  getLatestPage:requestedUid=>{
+   const current=window.firebase?.auth?.()?.currentUser;
+   if(!verifiedPage||!uid||requestedUid!==uid||!current||current.isAnonymous||current.uid!==uid)return null;
+   return {docs:verifiedPage.docs.slice(),receivedAt:verifiedPage.receivedAt};
+  },
+  lastError:requestedUid=>requestedUid===uid?feedError:null
+ });
 })();
