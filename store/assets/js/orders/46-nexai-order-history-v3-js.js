@@ -218,98 +218,23 @@ function reportAction(data,actions){
  const btn=el('button','nexai-detail-btn','Laporkan Pembayaran');btn.type='button';
  btn.addEventListener('click',()=>reportPaid(data,btn));actions.append(btn);
 }
-// R11 — live order updates only while "Pesanan Saya" is open.
-// The initial server-loaded statuses are the baseline: opening an old completed
-// order never triggers a fresh review invitation.
-function liveRevision(d){
- const time=v=>v?.seconds??v?.toMillis?.()??String(v||'');
- return [String(d.status||''),time(d.updatedAt),time(d.paymentReportedAt),
-  String(d.awb||d.resi||d.trackingNumber||'')].join('|');
-}
-let stopOrdersListener=null,liveOwnerUid='',liveStatuses=new Map();
-const reviewToast=el('section','nexai-r11-review-toast');
-reviewToast.hidden=true;reviewToast.setAttribute('role','status');
-reviewToast.setAttribute('aria-live','polite');
-const reviewTitle=el('strong','','Pesananmu sudah selesai!');
-const reviewText=el('p','','Terima kasih sudah berbelanja. Bagikan pengalamanmu untuk membantu pembeli lain.');
-const reviewButtons=el('div','nexai-r11-review-actions');
-const reviewNow=el('button','nexai-r11-review-primary','Beri Ulasan');reviewNow.type='button';
-const reviewLater=el('button','nexai-r11-review-later','Nanti Saja');reviewLater.type='button';
-reviewLater.addEventListener('click',()=>{reviewToast.hidden=true;});
-reviewButtons.append(reviewNow,reviewLater);
-reviewToast.append(reviewTitle,reviewText,reviewButtons);
-message.insertAdjacentElement('afterend',reviewToast);
-const reviewStyle=el('style');reviewStyle.id='nexaiR11ReviewStyle';reviewStyle.textContent=`
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-toast[hidden]{display:none}
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-toast{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:min(620px,calc(100vw - 28px));box-sizing:border-box;z-index:9999;padding:19px 18px;background:white;border:1px solid #d7e8ce;border-left:5px solid #8cc63f;border-radius:18px;box-shadow:0 16px 42px #1424133d;color:#253225;line-height:1.5}
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-toast strong{display:block;font-size:17px;font-weight:800}
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-toast p{font-size:13px;margin:7px 0 15px;color:#52664b}
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-actions button{border-radius:12px;min-height:46px;padding:10px;border:1px solid #8cc63f;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-primary{background:#8cc63f;color:#1a2d12}
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-later{background:#fff;color:#476b31}
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-actions button:active{transform:scale(.975)}
-:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-actions button:focus-visible{outline:3px solid #57862f;outline-offset:2px}
-`;
-document.head.append(reviewStyle);
+// R12A: a single global order listener handles notifications and updated cards.
+let r12OrderUpdate=null;
 function stopLiveOrders(){
- if(stopOrdersListener){try{stopOrdersListener();}catch(_){}}
- stopOrdersListener=null;liveOwnerUid='';liveStatuses.clear();reviewToast.hidden=true;
-}
-function showReviewInvitation(data){
- const ids=(Array.isArray(data.items)?data.items:[])
-  .map(it=>String(it.productId||''))
-  .filter(id=>/^[A-Za-z0-9_-]{1,120}$/.test(id));
- const id=ids[0]||null;
- const product=(data.items||[]).find(it=>String(it.productId||'')===id);
- reviewTitle.textContent='Pesananmu sudah selesai! 🎉';
- reviewText.textContent=id?
-  'Terima kasih sudah berbelanja. Yuk, beri ulasan untuk '+String(product?.nama||product?.name||'produk ini')+'.':
-  'Terima kasih sudah berbelanja. Rincian pesananmu sudah diperbarui.';
- reviewNow.textContent=id?'Beri Ulasan':'Lihat Rincian';
- reviewNow.onclick=()=>{
-  reviewToast.hidden=true;
-  if(id){
-   if(typeof window.imamstoreCustomerTrust?.openFromOrder==='function'){
-    close();Promise.resolve(window.imamstoreCustomerTrust.openFromOrder(id,String(data.orderId))).catch(()=>{});
-   }else{showInvoice(data);}
-  }else{showInvoice(data);}
- };
- if(invoice.hidden)message.insertAdjacentElement('afterend',reviewToast);
- else invoice.append(reviewToast);
- reviewToast.hidden=false;
+ if(r12OrderUpdate){window.removeEventListener('imamstore:order-update',r12OrderUpdate);r12OrderUpdate=null}
 }
 function startLiveOrders(uid){
  stopLiveOrders();
- if(dialog.hidden||historyUid!==uid||!window.firebase?.firestore)return;
- liveOwnerUid=uid;
- for(const card of list.querySelectorAll('article[data-order-id]')){
-  liveStatuses.set(card.dataset.orderId,card.dataset.rawStatus||'');
- }
- // Use existing uid + createdAt index; no additional index or Cloud Function.
- const query=firebase.firestore().collection('orders')
-  .where('uid','==',uid).orderBy('createdAt','desc').limit(HISTORY_PAGE_SIZE);
- stopOrdersListener=query.onSnapshot({includeMetadataChanges:true},snap=>{
-  if(dialog.hidden||historyUid!==uid||liveOwnerUid!==uid||
-     firebase.auth().currentUser?.uid!==uid||snap.metadata.fromCache)return;
-  snap.docs.forEach(doc=>{
-   const data={...doc.data(),orderId:doc.data().orderId||doc.id};
-   const st=String(data.status||'').toLowerCase();
-   const previous=liveStatuses.get(data.orderId);
-   // No toast for initial completed orders; only a genuine transition.
-   if(previous!==undefined&&previous!==st&&st==='completed')showReviewInvitation(data);
-   liveStatuses.set(data.orderId,st);
-   const card=Array.from(list.querySelectorAll('article[data-order-id]'))
-    .find(x=>x.dataset.orderId===data.orderId);
-   if(card&&card.dataset.liveRevision!==liveRevision(data)){
-    const replacement=renderOrder(data);
-    card.replaceWith(replacement);
-    applyPremiumFilter();
-   }
-   if(!invoice.hidden&&invoice.dataset.orderId===data.orderId)
-    showInvoice(data,{preservePosition:true});
-  });
- },error=>{console.warn('ImamStore live orders unavailable',error?.code||error);});
+ if(dialog.hidden||historyUid!==uid)return;
+ r12OrderUpdate=event=>{
+  if(dialog.hidden||historyUid!==uid||event.detail?.uid!==uid)return;
+  const data=event.detail.order;
+  if(!data||!data.orderId)return;
+  const card=Array.from(list.querySelectorAll('article[data-order-id]')).find(x=>x.dataset.orderId===data.orderId);
+  if(card){const replacement=renderOrder(data);card.replaceWith(replacement);applyPremiumFilter()}
+  if(!invoice.hidden&&invoice.dataset.orderId===data.orderId)showInvoice(data,{preservePosition:true});
+ };
+ window.addEventListener('imamstore:order-update',r12OrderUpdate);
 }
 // R6: Firestore-side newest-first pagination; never sort a random limited set.
 // Privacy remains enforced by the Firebase Auth UID and /orders security rules.
@@ -518,5 +443,9 @@ invoice.addEventListener('click',e=>{if(e.target===invoice)closeInvoice()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!invoice.hidden)closeInvoice();else if(!dialog.hidden)close()}});
 const actions=document.querySelector('.hero-actions')||document.querySelector('.store-actions');
 if(actions&&!document.getElementById('nexaiOrdersLauncher')){const b=el('button','nexai-orders-open','Pesanan Saya');b.id='nexaiOrdersLauncher';b.type='button';b.addEventListener('click',open);actions.append(b)}
+if(!document.querySelector('script[data-imamstore-notifications-r12]')){
+ const s=document.createElement('script');s.src='/assets/js/notifications/60-imamstore-order-inbox.js';
+ s.dataset.imamstoreNotificationsR12='1';document.head.appendChild(s);
+}
 if(new URLSearchParams(location.search).get('orders')==='1'){open()}
 });

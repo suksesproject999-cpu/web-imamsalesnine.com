@@ -1,0 +1,86 @@
+/** ImamStore R12. Secure, read-only courier quote builder. No payment/order write.
+ * Provider prices are never taken from the browser. Requirements:
+ * IMAMSTORE_ORIGIN_POSTAL, BITESHIP_API_KEY, IMAMSTORE_SHIPPING_SECRET.
+ */
+import {createHmac,timingSafeEqual} from 'node:crypto';
+const POSTAL=/^\d{5}$/;
+const COURIER=/^[a-z0-9,_-]{2,180}$/;
+const ID=/^[A-Za-z0-9_-]{1,120}$/;
+export class ShippingError extends Error {
+ constructor(code,status=400){super(code);this.name='ShippingError';this.code=code;this.status=status}
+}
+const fail=(code,status)=>{throw new ShippingError(code,status)};
+export function integer(v,min=0,max=1000000000){return Number.isSafeInteger(v)&&v>=min&&v<=max;}
+export function courierOptions(pricing){
+ if(!Array.isArray(pricing))return [];
+ const seen=new Set();const options=[];
+ for(const r of pricing){
+  const company=String(r.courier_code||r.company||'').toLowerCase();
+  const service=String(r.courier_service_code||'').toLowerCase();
+  const price=r.price;
+  if(!/^[a-z0-9_-]{2,40}$/.test(company)||!/^[a-z0-9_-]{1,40}$/.test(service)||!integer(price,0,100000000))continue;
+  const key=company+':'+service;if(seen.has(key))continue;seen.add(key);
+  options.push({id:key,courier:String(r.courier_name||company).slice(0,70),service:String(r.courier_service_name||service).slice(0,70),code:company,
+   serviceCode:service,price,duration:String(r.duration||r.shipment_duration_range||'').slice(0,60)});
+ }
+ return options.sort((a,b)=>a.price-b.price).slice(0,30);
+}
+const weightKeys=['shippingWeightGrams','weightGrams','beratGram','berat_gram'];
+function weightOf(p){for(const k of weightKeys){if(p?.[k]!=null&&p[k]!==''){const n=Number(p[k]);if(integer(n,1,1000000))return n;}}return null}
+const dims=['length','width','height'];
+export function parcelItems(verifiedItems,productDocuments){
+ if(!Array.isArray(verifiedItems)||!verifiedItems.length||verifiedItems.length>10)fail('ITEMS_INVALID');
+ return verifiedItems.map(item=>{
+  const id=String(item.productId||'');const qty=Number(item.qty);
+  if(!ID.test(id)||!integer(qty,1,999)||!integer(item.harga,1,1000000000))fail('ITEMS_INVALID');
+  const p=productDocuments.get(id);
+  if(!p)fail('PRODUCT_NOT_FOUND',422);
+  let variant=null;
+  if(item.variantId&&item.variantId!=='default'&&Array.isArray(p.varian))variant=p.varian.find(x=>String(x?.variantId||'')===String(item.variantId));
+  const grams=weightOf(variant)||weightOf(p);
+  if(!grams)fail('PRODUCT_WEIGHT_UNAVAILABLE',422);
+  const result={name:String(item.nama||p.nama||'Produk').slice(0,160),value:item.harga,quantity:qty,weight:grams};
+  for(const k of dims){const val=variant?.[k]??p[k];const n=Number(val);if(val!=null&&val!==''&&Number.isFinite(n)&&n>0&&n<=1000)result[k]=n;}
+  return result;
+ });
+}
+export function shippingTotals(productTotal,providerPrice,potential){
+ if(!integer(productTotal,0,100000000000)||!integer(providerPrice,0,100000000)||!integer(potential,0,100000000))fail('AMOUNT_INVALID');
+ const applied=Math.min(providerPrice,potential);
+ return Object.freeze({productTotal,shippingFee:providerPrice,shippingDiscount:applied,total:productTotal+providerPrice-applied});
+}
+function signature(secret,payload){return createHmac('sha256',secret).update(JSON.stringify(payload)).digest('hex')}
+export function signOption(secret,payload){
+ if(typeof secret!=='string'||secret.length<32)fail('QUOTE_SIGNATURE_NOT_CONFIGURED',503);
+ const data=Buffer.from(JSON.stringify(payload),'utf8').toString('base64url');
+ return data+'.'+signature(secret,payload);
+}
+export function verifyOption(secret,token,uid,quoteHash,destinationPostal,now=Date.now()){
+ if(typeof token!=='string'||token.length>3000||!token.includes('.'))fail('SHIPPING_QUOTE_INVALID');
+ const [data,tag]=token.split('.');if(!/^[a-f0-9]{64}$/.test(tag||''))fail('SHIPPING_QUOTE_INVALID');
+ let payload;
+ try{payload=JSON.parse(Buffer.from(data,'base64url').toString('utf8'))}catch{fail('SHIPPING_QUOTE_INVALID')}
+ if(typeof secret!=='string'||secret.length<32)fail('QUOTE_SIGNATURE_NOT_CONFIGURED',503);
+ const expected=signature(secret,payload);
+ if(!timingSafeEqual(Buffer.from(tag),Buffer.from(expected)))fail('SHIPPING_QUOTE_INVALID');
+ if(payload.uid!==uid||payload.quoteHash!==quoteHash||payload.destinationPostal!==destinationPostal)fail('SHIPPING_QUOTE_MISMATCH');
+ if(!integer(payload.expiresAt,now+1,now+600000))fail('SHIPPING_QUOTE_EXPIRED',409);
+ if(!integer(payload.price,0,100000000)||!integer(payload.discount,0,payload.price))fail('SHIPPING_QUOTE_INVALID');
+ return payload;
+}
+export async function biteshipRates({originPostal,destinationPostal,couriers,items,apiKey,fetchImpl=fetch}){
+ if(!POSTAL.test(String(originPostal))||!POSTAL.test(String(destinationPostal)))fail('POSTAL_REQUIRED',422);
+ if(!COURIER.test(String(couriers||'')))fail('COURIERS_NOT_CONFIGURED',503);
+ if(!apiKey)fail('SHIPPING_PROVIDER_NOT_CONFIGURED',503);
+ const request={origin_postal_code:Number(originPostal),destination_postal_code:Number(destinationPostal),couriers,items};
+ let response;
+ try{response=await fetchImpl('https://api.biteship.com/v1/rates/couriers',{
+  method:'POST',headers:{Authorization:apiKey,'Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(7500)});
+ }catch{fail('SHIPPING_PROVIDER_UNAVAILABLE',503)}
+ if(!response.ok)fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
+ let data;try{data=await response.json()}catch{fail('SHIPPING_PROVIDER_UNAVAILABLE',503)}
+ if(data?.success!==true)fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
+ const options=courierOptions(data.pricing);
+ if(!options.length)fail('SHIPPING_NO_SERVICE',422);
+ return options;
+}
