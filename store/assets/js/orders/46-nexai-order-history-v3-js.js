@@ -64,10 +64,13 @@ function addTimeline(d){
 }
 const line=(parent,label,value)=>{const row=el('div','nexai-invoice-line');row.append(el('span','',label),el('strong','',val(value)));parent.append(row)};
 const section=(heading)=>{const node=el('section','nexai-invoice-section');node.append(el('h3','',heading));invoiceBody.append(node);return node};
-function closeInvoice(){invoice.hidden=true;invoiceBody.replaceChildren();detailFocus?.focus?.()}
-function close(){loadToken++;closeInvoice();dialog.hidden=true;document.body.style.removeProperty('overflow');list.replaceChildren();historyCount=0;historyCursor=null;hasMoreOrders=false;historyUid='';dialog.removeAttribute('data-owner-uid');renderHistoryPager();searchInput.value='';activeFilter='all';chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.filter==='all')));applyPremiumFilter();previousFocus?.focus?.()}
-function showInvoice(data){
- detailFocus=document.activeElement;invoiceBody.replaceChildren();
+function closeInvoice(){invoice.hidden=true;invoiceBody.replaceChildren();delete invoice.dataset.orderId;detailFocus?.focus?.()}
+function close(){loadToken++;stopLiveOrders();closeInvoice();dialog.hidden=true;document.body.style.removeProperty('overflow');list.replaceChildren();historyCount=0;historyCursor=null;hasMoreOrders=false;historyUid='';dialog.removeAttribute('data-owner-uid');renderHistoryPager();searchInput.value='';activeFilter='all';chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.filter==='all')));applyPremiumFilter();previousFocus?.focus?.()}
+function showInvoice(data,{preservePosition=false}={}){
+ const panel=invoice.querySelector('.nexai-invoice-panel');
+ const formerScroll=preservePosition?panel?.scrollTop||0:0;
+ if(!preservePosition)detailFocus=document.activeElement;
+ invoiceBody.replaceChildren();invoice.dataset.orderId=String(data.orderId||'');
  const id=val(data.orderNumber||data.orderId),customer=data.customer||{},totals=data.totals||{},items=Array.isArray(data.items)?data.items:[];
  invoiceBody.append(addTimeline(data));
  const heading=section('Informasi pesanan');
@@ -96,21 +99,40 @@ function showInvoice(data){
  line(breakdown,'Subtotal produk',rupiah(totals.subtotal));
  line(breakdown,'Diskon produk',rupiah(totals.productDiscount||0));
  line(breakdown,'Voucher produk',totals.productVoucherName||data.vouchers?.product);
- line(breakdown,'Potongan ongkir',rupiah(totals.shippingDiscount||0));
- line(breakdown,'Voucher ongkir',totals.shippingVoucherName||data.vouchers?.shipping);
+ const shippingMeta=data.vouchers?.shipping;
+ const shippingName=totals.shippingVoucherName||
+  (shippingMeta&&typeof shippingMeta==='object'?shippingMeta.name:shippingMeta);
+ const shippingSelected=typeof shippingName==='string'&&shippingName.trim().length>0;
+ const appliedShipping=Number(totals.shippingDiscount)||0;
+ const rawPotential=shippingMeta&&typeof shippingMeta==='object'?shippingMeta.potentialDiscount:null;
+ const hasPotential=rawPotential!==null&&rawPotential!==undefined&&
+  Number.isSafeInteger(Number(rawPotential))&&Number(rawPotential)>=0;
+ line(breakdown,'Voucher ongkir',shippingName||'Tidak digunakan');
+ line(breakdown,'Diskon ongkir diterapkan',shippingSelected&&appliedShipping===0?'Belum diterapkan':rupiah(appliedShipping));
+ if(shippingSelected){
+  line(breakdown,'Potensi diskon ongkir',hasPotential?
+   'Hingga '+rupiah(rawPotential)+' (menunggu biaya pengiriman)':
+   'Menunggu konfirmasi biaya pengiriman');
+ }
+
  line(breakdown,'Ongkos kirim',Number.isFinite(Number(data.shippingCost))&&data.shippingCost!==undefined?rupiah(data.shippingCost):'Dikonfirmasi penjual');
- const total=el('div','nexai-invoice-line nexai-invoice-total');total.append(el('span','','Total pesanan'),el('strong','',rupiah(totals.totalBayar)));breakdown.append(total);
+ const total=el('div','nexai-invoice-line nexai-invoice-total');total.append(el('span','','Total produk setelah diskon'),el('strong','',rupiah(totals.totalBayar)));breakdown.append(total);
  if(data.catatan){const notes=section('Catatan pelanggan');notes.append(el('p','nexai-invoice-footnote',data.catatan))}
- const foot=el('p','nexai-invoice-footnote','Ini rincian pesanan, bukan bukti pembayaran. Total dan ongkir akhir mengikuti konfirmasi penjual. Nomor pesanan bukan nomor resi.');
+ const foot=el('p','nexai-invoice-footnote','Total produk di atas belum termasuk biaya kirim. Potongan ongkir final mengikuti biaya pengiriman yang dikonfirmasi penjual. Ini bukan bukti pembayaran; nomor pesanan bukan nomor resi.');
  invoiceBody.append(foot);
  const copy=el('button','nexai-invoice-primary','Salin nomor pesanan');copy.type='button';copy.addEventListener('click',()=>copyId(id,copy));invoiceBody.append(copy);reportAction(data,invoiceBody);
- invoice.hidden=false;invoice.querySelector('.nexai-invoice-panel').scrollTop=0;document.getElementById('nexaiInvoiceClose')?.focus();
+ invoice.hidden=false;
+ if(panel)panel.scrollTop=formerScroll;
+ if(!preservePosition)document.getElementById('nexaiInvoiceClose')?.focus();
 }
 async function copyId(id,button){try{await navigator.clipboard.writeText(id);button.textContent='Nomor berhasil disalin'}catch{if(window.Swal?.fire){await window.Swal.fire({title:'Nomor pesanan',text:id,confirmButtonColor:'#8cc63f'});}else{button.textContent='Salin manual: '+id;}}}
 function renderOrder(data){
  const card=el('article','nexai-order-card nexai-premium-order-card');
  const id=val(data.orderNumber||data.orderId),group=orderGroup(data);
  card.dataset.premiumGroup=group;
+ card.dataset.orderId=String(data.orderId||'');
+ card.dataset.rawStatus=String(data.status||'').toLowerCase();
+ card.dataset.liveRevision=liveRevision(data);
  card.dataset.premiumSearch=[id,...(Array.isArray(data.items)?data.items:[]).map(x=>x.nama||x.name||x.title||'')].join(' ').toLocaleLowerCase('id-ID');
  const top=el('div','nexai-order-top');const left=el('div','nexai-premium-order-id');
  left.append(el('strong','',id),el('span','nexai-premium-order-date',date(data.createdAt)));
@@ -195,6 +217,99 @@ function reportAction(data,actions){
  if(!Number.isFinite(due.getTime())||Date.now()>=due.getTime())return;
  const btn=el('button','nexai-detail-btn','Laporkan Pembayaran');btn.type='button';
  btn.addEventListener('click',()=>reportPaid(data,btn));actions.append(btn);
+}
+// R11 — live order updates only while "Pesanan Saya" is open.
+// The initial server-loaded statuses are the baseline: opening an old completed
+// order never triggers a fresh review invitation.
+function liveRevision(d){
+ const time=v=>v?.seconds??v?.toMillis?.()??String(v||'');
+ return [String(d.status||''),time(d.updatedAt),time(d.paymentReportedAt),
+  String(d.awb||d.resi||d.trackingNumber||'')].join('|');
+}
+let stopOrdersListener=null,liveOwnerUid='',liveStatuses=new Map();
+const reviewToast=el('section','nexai-r11-review-toast');
+reviewToast.hidden=true;reviewToast.setAttribute('role','status');
+reviewToast.setAttribute('aria-live','polite');
+const reviewTitle=el('strong','','Pesananmu sudah selesai!');
+const reviewText=el('p','','Terima kasih sudah berbelanja. Bagikan pengalamanmu untuk membantu pembeli lain.');
+const reviewButtons=el('div','nexai-r11-review-actions');
+const reviewNow=el('button','nexai-r11-review-primary','Beri Ulasan');reviewNow.type='button';
+const reviewLater=el('button','nexai-r11-review-later','Nanti Saja');reviewLater.type='button';
+reviewLater.addEventListener('click',()=>{reviewToast.hidden=true;});
+reviewButtons.append(reviewNow,reviewLater);
+reviewToast.append(reviewTitle,reviewText,reviewButtons);
+message.insertAdjacentElement('afterend',reviewToast);
+const reviewStyle=el('style');reviewStyle.id='nexaiR11ReviewStyle';reviewStyle.textContent=`
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-toast[hidden]{display:none}
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-toast{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:min(620px,calc(100vw - 28px));box-sizing:border-box;z-index:9999;padding:19px 18px;background:white;border:1px solid #d7e8ce;border-left:5px solid #8cc63f;border-radius:18px;box-shadow:0 16px 42px #1424133d;color:#253225;line-height:1.5}
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-toast strong{display:block;font-size:17px;font-weight:800}
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-toast p{font-size:13px;margin:7px 0 15px;color:#52664b}
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-actions button{border-radius:12px;min-height:46px;padding:10px;border:1px solid #8cc63f;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-primary{background:#8cc63f;color:#1a2d12}
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-later{background:#fff;color:#476b31}
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-actions button:active{transform:scale(.975)}
+:is(#nexaiOrdersDialog,#nexaiInvoiceDialog) .nexai-r11-review-actions button:focus-visible{outline:3px solid #57862f;outline-offset:2px}
+`;
+document.head.append(reviewStyle);
+function stopLiveOrders(){
+ if(stopOrdersListener){try{stopOrdersListener();}catch(_){}}
+ stopOrdersListener=null;liveOwnerUid='';liveStatuses.clear();reviewToast.hidden=true;
+}
+function showReviewInvitation(data){
+ const ids=(Array.isArray(data.items)?data.items:[])
+  .map(it=>String(it.productId||''))
+  .filter(id=>/^[A-Za-z0-9_-]{1,120}$/.test(id));
+ const id=ids[0]||null;
+ const product=(data.items||[]).find(it=>String(it.productId||'')===id);
+ reviewTitle.textContent='Pesananmu sudah selesai! 🎉';
+ reviewText.textContent=id?
+  'Terima kasih sudah berbelanja. Yuk, beri ulasan untuk '+String(product?.nama||product?.name||'produk ini')+'.':
+  'Terima kasih sudah berbelanja. Rincian pesananmu sudah diperbarui.';
+ reviewNow.textContent=id?'Beri Ulasan':'Lihat Rincian';
+ reviewNow.onclick=()=>{
+  reviewToast.hidden=true;
+  if(id){
+   if(typeof window.imamstoreCustomerTrust?.openFromOrder==='function'){
+    close();Promise.resolve(window.imamstoreCustomerTrust.openFromOrder(id,String(data.orderId))).catch(()=>{});
+   }else{showInvoice(data);}
+  }else{showInvoice(data);}
+ };
+ if(invoice.hidden)message.insertAdjacentElement('afterend',reviewToast);
+ else invoice.append(reviewToast);
+ reviewToast.hidden=false;
+}
+function startLiveOrders(uid){
+ stopLiveOrders();
+ if(dialog.hidden||historyUid!==uid||!window.firebase?.firestore)return;
+ liveOwnerUid=uid;
+ for(const card of list.querySelectorAll('article[data-order-id]')){
+  liveStatuses.set(card.dataset.orderId,card.dataset.rawStatus||'');
+ }
+ // Use existing uid + createdAt index; no additional index or Cloud Function.
+ const query=firebase.firestore().collection('orders')
+  .where('uid','==',uid).orderBy('createdAt','desc').limit(HISTORY_PAGE_SIZE);
+ stopOrdersListener=query.onSnapshot({includeMetadataChanges:true},snap=>{
+  if(dialog.hidden||historyUid!==uid||liveOwnerUid!==uid||
+     firebase.auth().currentUser?.uid!==uid||snap.metadata.fromCache)return;
+  snap.docs.forEach(doc=>{
+   const data={...doc.data(),orderId:doc.data().orderId||doc.id};
+   const st=String(data.status||'').toLowerCase();
+   const previous=liveStatuses.get(data.orderId);
+   // No toast for initial completed orders; only a genuine transition.
+   if(previous!==undefined&&previous!==st&&st==='completed')showReviewInvitation(data);
+   liveStatuses.set(data.orderId,st);
+   const card=Array.from(list.querySelectorAll('article[data-order-id]'))
+    .find(x=>x.dataset.orderId===data.orderId);
+   if(card&&card.dataset.liveRevision!==liveRevision(data)){
+    const replacement=renderOrder(data);
+    card.replaceWith(replacement);
+    applyPremiumFilter();
+   }
+   if(!invoice.hidden&&invoice.dataset.orderId===data.orderId)
+    showInvoice(data,{preservePosition:true});
+  });
+ },error=>{console.warn('ImamStore live orders unavailable',error?.code||error);});
 }
 // R6: Firestore-side newest-first pagination; never sort a random limited set.
 // Privacy remains enforced by the Firebase Auth UID and /orders security rules.
@@ -335,6 +450,7 @@ async function loadHistoryPage(older=false){
   historyCursor=page.length?page[page.length-1]:older?historyCursor:null;
   hasMoreOrders=snap.docs.length>HISTORY_PAGE_SIZE;
   renderHistoryPager();applyPremiumFilter();
+  if(!older)startLiveOrders(uid);
   message.textContent=historyCount
    ?'Menampilkan '+historyCount+' pesanan, dari yang terbaru. '+(hasMoreOrders?'Pilih Muat 10 Pesanan Lagi untuk melihat pesanan sebelumnya.':'Seluruh riwayat dari akun ini sudah ditampilkan.')
    :'Belum ada pesanan di akun ini. Jika baru memesan, pastikan akun yang digunakan sama dengan saat checkout.';
@@ -352,6 +468,7 @@ async function loadHistoryPage(older=false){
 }
 async function open(){
  const wasHidden=dialog.hidden;
+ stopLiveOrders();
  const token=++loadToken;
  if(wasHidden)previousFocus=document.activeElement;
  dialog.hidden=false;document.body.style.overflow='hidden';
@@ -385,7 +502,7 @@ function watchHistoryAuth(){
  firebase.auth().onAuthStateChanged(user=>{
   if(dialog.hidden||!historyUid)return;
   if(!user||user.isAnonymous||user.uid!==historyUid){
-   loadToken++;historyUid='';historyCount=0;historyCursor=null;hasMoreOrders=false;requestInFlight=false;
+   loadToken++;stopLiveOrders();historyUid='';historyCount=0;historyCursor=null;hasMoreOrders=false;requestInFlight=false;
    list.replaceChildren();renderHistoryPager();applyPremiumFilter();dialog.removeAttribute('data-owner-uid');
    if(!invoice.hidden)closeInvoice();
    message.textContent='Akun berubah. Tutup dan buka kembali Pesanan Saya untuk menampilkan riwayat akun yang benar.';
