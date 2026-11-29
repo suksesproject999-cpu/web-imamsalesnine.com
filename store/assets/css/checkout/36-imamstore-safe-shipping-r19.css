@@ -1,0 +1,29 @@
+/* ImamStore R19 — one in-page courier selector. Scoped styles; avoids selector overrides. */
+#s5Draft .imam-shipping-panel{display:grid;gap:12px;margin-top:14px;font-family:inherit;color:#233020}
+#s5Draft .imam-shipping-lead{font-size:14px;line-height:1.55;color:#52634c;margin:0}
+#s5Draft .imam-shipping-check{width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:10px;border:1px solid #8cc63f;background:#8cc63f;color:#1b2e15;border-radius:12px;font:inherit;font-size:15px;font-weight:750;cursor:pointer;transition:transform .16s ease,filter .16s ease,box-shadow .16s ease}
+#s5Draft .imam-shipping-check:active{transform:scale(.982);filter:brightness(.94)}
+#s5Draft .imam-shipping-check:hover{box-shadow:0 3px 12px rgba(75,104,31,.14)}
+#s5Draft .imam-shipping-check:disabled{opacity:.65;cursor:progress}
+#s5Draft .imam-shipping-check:focus-visible,#s5Draft .imam-shipping-option:focus-visible{outline:3px solid #567f23;outline-offset:3px}
+#s5Draft .imam-shipping-status{padding:11px 13px;background:#f3f7ed;border:1px solid #e0ebd8;border-radius:12px;font-size:13px;line-height:1.55;color:#496335;overflow-wrap:anywhere}
+#s5Draft .imam-shipping-status[data-state="warning"]{background:#fff8e8;border-color:#f1dfb2;color:#75551d}
+#s5Draft .imam-shipping-status[data-state="ready"]{background:#eaf6dc;border-color:#c8dda8;color:#365d21}
+#s5Draft .imam-shipping-options{display:grid;gap:10px}
+#s5Draft .imam-shipping-option{display:grid;gap:6px;width:100%;text-align:left;border:1px solid #dce6d2;background:#fff;border-radius:14px;padding:14px;color:#263323;font:inherit;cursor:pointer;transition:border-color .16s,background .16s,transform .16s}
+#s5Draft .imam-shipping-option strong{font-size:15px;line-height:1.4;font-weight:750}
+#s5Draft .imam-shipping-option span{font-size:13px;color:#526848}
+#s5Draft .imam-shipping-option small{font-size:12px;line-height:1.5;color:#687365}
+#s5Draft .imam-shipping-option:hover{background:#f6faef;border-color:#8cc63f}
+#s5Draft .imam-shipping-option:active{transform:scale(.987)}
+#s5Draft .imam-shipping-option[aria-checked="true"]{background:#eef8df;border:2px solid #7aad33;padding:13px;box-shadow:0 3px 12px rgba(124,173,51,.12)}
+#s5Draft .imam-shipping-preview{background:#fafbf8;cursor:default}
+#s5Draft .imam-shipping-notice{font-size:12px;line-height:1.55;color:#687569;margin:0}
+#s5Draft #imamShippingTotalHint{font-weight:750}
+#s5Draft #refPlaceOrder{transition:transform .16s ease,filter .16s ease,background .16s ease}
+#s5Draft #refPlaceOrder:active:not(:disabled){transform:scale(.98);filter:brightness(.94)}
+#s5Draft #refPlaceOrder:disabled{opacity:.65;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){#s5Draft .imam-shipping-option,#s5Draft .imam-shipping-check,#s5Draft #refPlaceOrder{transition:none}}
+
+/* The existing browser select is retained for legacy orders, hidden only for signed final offers. */
+#s5Draft .imam-shipping-final-mode #refShipping{display:none}
