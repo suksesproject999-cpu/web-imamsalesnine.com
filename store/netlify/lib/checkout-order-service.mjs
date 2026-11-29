@@ -11,7 +11,7 @@ import {CHECKOUT_VOUCHERS} from './checkout-vouchers.mjs';
 import {usageForVoucher} from './checkout-voucher-usage.mjs';
 import {allocationPlan,stockPatches} from './checkout-stock.mjs';
 import {verifyOption,shippingTotals,ShippingError,parcelItems} from './shipping-quote.mjs';
-import {warehouseAssignments,warehouseGroups} from './multiwarehouse-plan.mjs';
+import {warehouseAssignments,warehouseGroups,autoShippingCartReady} from './multiwarehouse-plan.mjs';
 import {verifyMultiShippingOption} from './multiwarehouse-final.mjs';
 
 const ID=/^[A-Za-z0-9_-]{1,120}$/;
@@ -220,10 +220,14 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
  const map=new Map(productRefs.map((x,i)=>[x.id,docs[i]]));
  const products=prepareProducts(req.items,seed,map);
  const quote=quoteFor(req,products,entitlementsFromUsage(usages),now);
+ // R20: when multi-origin pricing is enabled, its requirement is PER CART,
+ // not a blanket global ban on products without weight/warehouse metadata.
+ const multiEnabled=process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true' &&
+   process.env.IMAMSTORE_MULTIWAREHOUSE_FINAL_ENABLED==='true';
+ const ready=multiEnabled&&autoShippingCartReady(quote.items,products);
  return {...summary(quote),voucherUsage:Object.fromEntries(usages),
-  finalShippingRequired:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true',
-  multiWarehouseFinal:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true' &&
-   process.env.IMAMSTORE_MULTIWAREHOUSE_FINAL_ENABLED==='true'};
+  finalShippingRequired:multiEnabled?ready:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true',
+  multiWarehouseFinal:ready};
 }
 /** Read-only, authenticated voucher balance for the customer's voucher sheet. */
 export async function voucherStatusForUser({db,uid,now=Date.now(),voucherLedgerReady=false}){
@@ -284,7 +288,13 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   if(quoteHash(quote)!==req.quoteHash)fail('QUOTE_CHANGED',409);
   // R13: shipping total is NEVER accepted as a browser number. It is reconstructed
   // from a five-minute HMAC courier quote bound to UID, product quote and postal code.
-  const finalShipping=process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true';
+  const multiEnabled=process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true' &&
+    process.env.IMAMSTORE_MULTIWAREHOUSE_FINAL_ENABLED==='true';
+  // Re-evaluate exactly the same readiness predicate as the quote read,
+  // against freshly verified CMS product/variant records INSIDE this transaction.
+  // If ANY item lacks metadata, keep the entire cart in legacy confirmation.
+  const finalShipping=multiEnabled?autoShippingCartReady(quote.items,products):
+    process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true';
   let payableTotals={...quote.totals},shippingRecord=null;
   if(finalShipping && process.env.IMAMSTORE_MULTIWAREHOUSE_FINAL_ENABLED==='true'){
    // R17B: verify an offer covering EVERY warehouse, not the R13 one-origin token.

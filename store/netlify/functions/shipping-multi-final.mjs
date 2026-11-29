@@ -59,6 +59,9 @@ export default async function handler(request){
   const q=await quoteForUser({db,uid,seedCatalog:catalogSeed,
    body:{action:'quote',items:body.items,voucherCodes:body.voucherCodes},
    voucherLedgerReady:process.env.CHECKOUT_VOUCHER_LEDGER_READY==='true'});
+  // Never return partial shipping quotes for a mixed or incomplete cart.
+  if(!q.finalShippingRequired||!q.multiWarehouseFinal)
+   return reply(422,{success:false,code:'SHIPPING_CART_NOT_READY',message:'Pengiriman otomatis belum tersedia untuk seluruh produk.'},origin);
   const ids=[...new Set(q.items.map(i=>String(i.productId)))];
   const snapshots=await Promise.all(ids.map(id=>db.collection('cms_products').doc(id).get()));
   const seedMap=new Map(catalogSeed.map(p=>[String(p.id),p]));
@@ -120,6 +123,7 @@ export default async function handler(request){
   const messages={SHIPPING_WAREHOUSE_REQUIRED:'Gudang asal salah satu produk belum tersedia.',
    SHIPPING_WAREHOUSE_UNAVAILABLE:'Gudang pengiriman belum siap.',PRODUCT_WEIGHT_UNAVAILABLE:'Berat kirim produk belum lengkap.',
    SHIPPING_NO_SERVICE:'Belum ada J&T/JNE untuk salah satu paket.',SHIPPING_PROVIDER_UNAVAILABLE:'Tarif ekspedisi belum tersedia.',
+   SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Ongkir sedang tidak tersedia. Hubungi toko sebelum membayar.',
    SHIPPING_VARIANT_NOT_FOUND:'Varian produk berubah. Periksa kembali keranjang.'};
   return reply(status,{success:false,code,message:messages[code]||'Tarif belum dapat dihitung. Coba lagi atau hubungi toko.'},origin);
  }

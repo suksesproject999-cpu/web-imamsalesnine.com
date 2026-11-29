@@ -72,6 +72,8 @@ const secureTexts={
  SHIPPING_NO_SERVICE:'J&T dan JNE belum melayani salah satu paket. Periksa alamat atau hubungi toko.',
  SHIPPING_RATE_LIMITED:'Terlalu banyak pemeriksaan ongkir. Silakan coba beberapa menit lagi.',
  SHIPPING_PROVIDER_UNAVAILABLE:'Tarif ekspedisi sedang tidak tersedia. Coba lagi atau hubungi toko.',
+ SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Ongkir sedang tidak tersedia. Hubungi toko sebelum melakukan pembayaran.',
+ SHIPPING_CART_NOT_READY:'Ongkir otomatis belum tersedia untuk semua produk di keranjang. Hubungi toko.',
  PRODUCT_WEIGHT_UNAVAILABLE:'Berat produk belum siap untuk pengiriman. Hubungi toko.',
  SHIPPING_SERVICE_NOT_ALLOWED:'Layanan pengiriman berubah. Pilih kurir kembali.',
  SHIPPING_UNAVAILABLE:'Tarif pengiriman belum tersedia. Silakan coba lagi.'
@@ -259,7 +261,7 @@ async function checkShipping(){
   }else{
    shippingUi.mode='legacy';
    shippingUi.signature='';
-   shippingMessage('Ongkir final otomatis belum diaktifkan. Pesanan tetap dapat dicatat; jangan transfer sampai toko mengirim total resmi termasuk ongkir.','warning');
+   shippingMessage('Untuk produk di keranjang ini, total pengiriman akan dikonfirmasi toko. Jangan transfer sebelum menerima total akhir termasuk ongkir.','warning');
   }
  }catch(err){if(serial===shippingUi.serial){
   const msg=err?.publicMessage||'Tarif belum tersedia. Periksa kembali alamat pengiriman.';

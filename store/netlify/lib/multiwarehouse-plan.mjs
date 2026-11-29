@@ -57,3 +57,24 @@ export function previewTotals(productTotal,groups,shippingVoucherPotential){
  }
  return shippingTotals(productTotal,fee,shippingVoucherPotential,eligible);
 }
+
+/** R20: ALL cart lines must have complete, trusted shipping metadata.
+ * An incomplete mixed cart uses the legacy confirmation flow AS A WHOLE; never
+ * compute or accept payment for just the ready portion of the cart.
+ * Warehouse active/postal data are checked later from Firestore by quote endpoint
+ * and rechecked during the atomic create-order transaction.
+ */
+export function autoShippingCartReady(verifiedItems,productDocuments){
+ if(!Array.isArray(verifiedItems)||verifiedItems.length<1||verifiedItems.length>10)return false;
+ try{
+  const assigned=warehouseAssignments(verifiedItems,productDocuments);
+  const parcels=parcelItems(verifiedItems,productDocuments,{allowMultiWarehouse:true});
+  return assigned.length===verifiedItems.length&&parcels.length===verifiedItems.length;
+ }catch(e){
+  if(e instanceof ShippingError && [
+   'SHIPPING_WAREHOUSE_REQUIRED','PRODUCT_WEIGHT_UNAVAILABLE',
+   'SHIPPING_VARIANT_NOT_FOUND','PRODUCT_NOT_FOUND'
+  ].includes(e.code))return false;
+  throw e;
+ }
+}

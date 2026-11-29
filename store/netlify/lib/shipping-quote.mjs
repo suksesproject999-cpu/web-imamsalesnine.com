@@ -122,6 +122,9 @@ export async function biteshipRates({originPostal,destinationPostal,couriers,ite
   }catch{};
   const httpStatus=Number.isSafeInteger(response.status)&&response.status>=100&&response.status<=599?response.status:'unknown';
   console.warn(`[ImamStore shipping] provider_http_error status=${httpStatus} code=${providerCode}`);
+  // Biteship code 40200000 means Rates quota exhausted / insufficient wallet.
+  // This is NOT an invalid address; do not keep retrying or invent a tariff.
+  if(httpStatus===402&&providerCode==='40200000')fail('SHIPPING_PROVIDER_QUOTA_EXHAUSTED',503);
   fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
  }
  let data;
