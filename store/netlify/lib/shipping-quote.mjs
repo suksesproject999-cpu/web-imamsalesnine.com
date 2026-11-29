@@ -7,13 +7,19 @@ const POSTAL=/^\d{5}$/;
 const COURIER=/^[a-z0-9,_-]{2,180}$/;
 const ID=/^[A-Za-z0-9_-]{1,120}$/;
 // R16: supported services for bank-transfer checkout, same policy for quote and create.
-const SELECTED_SERVICES=Object.freeze({jnt:'ez',jne:'reg'});
-const SERVICE_LABELS=Object.freeze({'jnt:ez':['J&T Express','EZ'],'jne:reg':['JNE','REG']});
+/* IMAMSTORE_R34_SICEPAT_REG: single server-side service registry. */
+export const FINAL_COURIER_CHOICES=Object.freeze([
+ Object.freeze({code:'jne',service:'reg',name:'JNE REG',carrier:'JNE'}),
+ Object.freeze({code:'jnt',service:'ez',name:'J&T Express EZ',carrier:'J&T Express'}),
+ Object.freeze({code:'sicepat',service:'reg',name:'SiCepat REG',carrier:'SiCepat'})
+]);
+const SELECTED_SERVICES=Object.freeze(Object.fromEntries(FINAL_COURIER_CHOICES.map(x=>[x.code,x.service])));
+const SERVICE_LABELS=Object.freeze(Object.fromEntries(FINAL_COURIER_CHOICES.map(x=>[x.code+':'+x.service,[x.carrier,x.service.toUpperCase()]])));
 export const serviceAllowed=(courier,service)=>
  Object.prototype.hasOwnProperty.call(SELECTED_SERVICES,courier)&&SELECTED_SERVICES[courier]===service;
 function courierSelection(couriers){
  const values=String(couriers||'').split(',').map(s=>s.trim().toLowerCase());
- if(values.length<1||values.length>2||new Set(values).size!==values.length||
+ if(values.length<1||values.length>FINAL_COURIER_CHOICES.length||new Set(values).size!==values.length||
     values.some(v=>!Object.prototype.hasOwnProperty.call(SELECTED_SERVICES,v)))fail('COURIERS_NOT_CONFIGURED',503);
  return values.join(',');
 }

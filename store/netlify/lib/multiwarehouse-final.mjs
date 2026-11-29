@@ -3,7 +3,7 @@
  * No customer-provided price or warehouse assignment is trusted.
  */
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
-import {ShippingError,signOption,shippingTotals,serviceAllowed,integer} from './shipping-quote.mjs';
+import {ShippingError,signOption,shippingTotals,serviceAllowed,integer,FINAL_COURIER_CHOICES} from './shipping-quote.mjs';
 const fail=(code,status=409)=>{throw new ShippingError(code,status)};
 const wid=/^[A-Za-z0-9_-]{2,40}$/;
 const postal=/^\d{5}$/;
@@ -30,7 +30,7 @@ const cleanOption=o=>{
  return {code:o.code,service:o.serviceCode,price:o.price,insuranceFee:o.insuranceFee,eligibleFee:o.shippingEligibleFee};
 };
 
-/** Return at most two unambiguous courier choices.
+/** Return the configured final courier choices (no cross-provider fallback).
  * Each offer signs EVERY parcel and the global discount once.
  */
 export function buildMultiShippingOptions({secret,uid,quoteHash,destinationPostal,groups,productTotal,potential,now=Date.now()}){
@@ -38,10 +38,9 @@ export function buildMultiShippingOptions({secret,uid,quoteHash,destinationPosta
  const parcelHash=parcelFingerprint(groups);
  if(!integer(productTotal,0,100000000000)||!integer(potential,0,100000000))fail('SHIPPING_AMOUNT_INVALID');
  for(const group of groups)if(!Array.isArray(group.options)||!group.options.length)fail('SHIPPING_NO_SERVICE',422);
- // Two named couriers only. Never silently replace a customer's choice with
- // another provider (including multi-warehouse orders).
- const services=[{code:'jne',service:'reg',name:'JNE REG'},
-  {code:'jnt',service:'ez',name:'J&T Express EZ'}];
+ // IMAMSTORE_R34_SICEPAT_REG: use the same registry as provider validation.
+ // Never substitute one courier for a different courier on any parcel.
+ const services=FINAL_COURIER_CHOICES;
  const results=[],expiresAt=now+5*60_000;
  for(const strategy of services){
   // Offer this courier only if it serves EVERY warehouse in the order.
@@ -66,7 +65,7 @@ export function buildMultiShippingOptions({secret,uid,quoteHash,destinationPosta
   if(quoteToken.length>3000)fail('SHIPPING_TOO_MANY_WAREHOUSES',422);
   results.push({id:strategy.code,label,courierCode:strategy.code,price:totals.shippingFee,shippingDiscount:totals.shippingDiscount,
    productTotal:totals.productTotal,total:totals.total,insuranceFee,expiresAt,quoteToken,
-   parcels:legs.map(x=>({...x,courier:x.code==='jnt'?'J&T Express':'JNE',serviceName:x.service.toUpperCase()}))});
+   parcels:legs.map(x=>({...x,courier:strategy.carrier,serviceName:x.service.toUpperCase()}))});
  }
  if(!results.length)fail('SHIPPING_NO_SERVICE',422);
  return results;
@@ -95,8 +94,9 @@ export function verifyMultiShippingOption({secret,token,uid,quoteHash,destinatio
     /[\x00-\x1f\x7f]/.test(signed.label))fail('SHIPPING_QUOTE_INVALID');
  // A signed offer cannot contain a different courier in another parcel.
  const courierCode=signed.packages[0]?.code;
- const courierName=courierCode==='jne'?'JNE REG':courierCode==='jnt'?'J&T Express EZ':null;
- if(!courierName||signed.packages.some(p=>p.code!==courierCode)||
+ const courierService=FINAL_COURIER_CHOICES.find(x=>x.code===courierCode);
+ const courierName=courierService?.name||null;
+ if(!courierName||signed.packages.some(p=>p.code!==courierCode||p.service!==courierService.service)||
    signed.label!==courierName+(groups.length>1?' · '+groups.length+' paket':''))fail('SHIPPING_COURIER_MISMATCH');
  const sorted=[...groups].sort((a,b)=>a.warehouseId.localeCompare(b.warehouseId));
  let fee=0,insured=0,eligible=0;

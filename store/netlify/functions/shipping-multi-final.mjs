@@ -74,7 +74,7 @@ export default async function handler(request){
   const groups=selectedWarehouseGroups(q.items,products,warehouseId,warehouseMap);
   const fingerprint=parcelFingerprint(groups);
   const insured=process.env.IMAMSTORE_SHIPPING_INSURANCE_ENABLED==='true';
-  const couriers=process.env.IMAMSTORE_SHIPPING_COURIERS||'jnt,jne';
+  const couriers=process.env.IMAMSTORE_SHIPPING_COURIERS||'jnt,jne,sicepat';
   const secret=process.env.IMAMSTORE_SHIPPING_SECRET;
   const apiKey=process.env.BITESHIP_API_KEY;
   if(typeof secret!=='string'||secret.length<32||!apiKey)return reply(503,{success:false,code:'SHIPPING_PROVIDER_NOT_CONFIGURED'},origin);
@@ -93,7 +93,7 @@ export default async function handler(request){
      return {...group,options:rates};
     }));
     const offeredCodes=new Set(priced.flatMap(group=>group.options.map(o=>o.code)));
-    console.info('[ImamStore shipping] allowed_services_available jne='+offeredCodes.has('jne')+' jnt='+offeredCodes.has('jnt')+' insurance='+insured);
+    console.info('[ImamStore shipping] allowed_services_available jne='+offeredCodes.has('jne')+' jnt='+offeredCodes.has('jnt')+' sicepat='+offeredCodes.has('sicepat')+' insurance='+insured);
     return buildMultiShippingOptions({secret,uid,quoteHash:q.quoteHash,destinationPostal,
      groups:priced,productTotal:q.totals.totalBayar,
      potential:Number(q.vouchers?.shipping?.potentialDiscount||0),now:Date.now()});
@@ -101,7 +101,7 @@ export default async function handler(request){
   return reply(200,{success:true,finalPaymentReady:true,quoteHash:q.quoteHash,
    verifiedQuote:{quoteHash:q.quoteHash,items:q.items,totals:q.totals,
     finalShippingRequired:q.finalShippingRequired,multiWarehouseFinal:q.multiWarehouseFinal},
-   couriersAvailable:{jne:options.some(o=>o.courierCode==='jne'),jnt:options.some(o=>o.courierCode==='jnt')},
+   couriersAvailable:{jne:options.some(o=>o.courierCode==='jne'),jnt:options.some(o=>o.courierCode==='jnt'),sicepat:options.some(o=>o.courierCode==='sicepat')},
    warehouseId,warehouseName:groups[0].warehouseLabel,parcelCount:groups.length,options,
    message:'Tarif resmi sementara, berlaku sampai waktu yang tercantum. Periksa total sebelum membuat pesanan.'},origin);
  }catch(err){
@@ -110,7 +110,7 @@ export default async function handler(request){
   const status=err instanceof ShippingError?err.status:503;
   const messages={SHIPPING_WAREHOUSE_REQUIRED:'Pilih lokasi pengiriman terlebih dahulu.',
    SHIPPING_WAREHOUSE_UNAVAILABLE:'Lokasi pengiriman ini sedang tidak tersedia.',PRODUCT_WEIGHT_UNAVAILABLE:'Berat kirim produk belum lengkap.',
-   SHIPPING_NO_SERVICE:'Belum ada J&T/JNE untuk salah satu paket.',SHIPPING_PROVIDER_UNAVAILABLE:'Tarif ekspedisi belum tersedia.',
+   SHIPPING_NO_SERVICE:'Belum ada layanan pengiriman untuk alamat ini.',SHIPPING_PROVIDER_UNAVAILABLE:'Tarif ekspedisi belum tersedia.',
    SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Ongkir sedang tidak tersedia. Hubungi toko sebelum membayar.',
    SHIPPING_VARIANT_NOT_FOUND:'Varian produk berubah. Periksa kembali keranjang.'};
   return reply(status,{success:false,code,message:messages[code]||'Tarif belum dapat dihitung. Coba lagi atau hubungi toko.'},origin);

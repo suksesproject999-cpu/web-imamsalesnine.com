@@ -123,7 +123,14 @@ async function shippingRatesCall(user,body,multiWarehouse=false,signal){
 const shippingUi={option:null,quoteHash:'',signature:'',loading:false,pendingAuto:false,mode:'required',serial:0,preview:null,offers:[],warehouses:[],warehouseId:'',warehouseLoaded:false,inflight:null,requestSignature:''};
 // Short-lived, memory-only signed quote cache. Never cache guessed or unsigned prices.
 const signedRateCache=new Map();
-const COURIER_NAMES=Object.freeze({jne:'JNE REG',jnt:'J&T Express EZ'});
+/* IMAMSTORE_R34_SICEPAT_REG: one frontend registry for premium picker + validation. */
+const COURIER_CHOICES=Object.freeze([
+ Object.freeze({code:'jne',name:'JNE',service:'reg',label:'JNE REG'}),
+ Object.freeze({code:'jnt',name:'J&T Express',service:'ez',label:'J&T Express EZ'}),
+ Object.freeze({code:'sicepat',name:'SiCepat',service:'reg',label:'SiCepat REG'})
+]);
+const COURIER_NAMES=Object.freeze(Object.fromEntries(COURIER_CHOICES.map(x=>[x.code,x.label])));
+const COURIER_SERVICES=Object.freeze(Object.fromEntries(COURIER_CHOICES.map(x=>[x.code,x.service])));
 const courierSelected=()=>$('imamShippingCourier')?.value||'';
 const warehouseSelected=()=>shippingUi.warehouseId;
 const warehouseName=()=>shippingUi.warehouses.find(x=>x.id===shippingUi.warehouseId)?.name||'';
@@ -213,7 +220,7 @@ function openPremiumSheet(kind,field=null){
  const close=document.createElement('button');close.type='button';close.className='imam-r23-close';close.textContent='×';close.setAttribute('aria-label','Tutup');close.addEventListener('click',closePremiumSheet);
  header.append(title,close);const body=document.createElement('div');body.className='imam-r23-sheet-body';
  const options=kind==='warehouse'?shippingUi.warehouses.map(w=>({id:w.id,name:w.name,sub:w.city&&w.name!==w.city?w.city:''})):
-  kind==='courier'?[{id:'jne',name:'JNE',sub:'Reguler'},{id:'jnt',name:'J&T Express',sub:'EZ'}]:
+  kind==='courier'?COURIER_CHOICES.map(c=>({id:c.code,name:c.name,sub:c.service.toUpperCase()})):
   [...(field?.options||[])].filter(o=>!o.disabled).map(o=>({id:o.value,name:o.textContent?.trim()||o.value,sub:''}));
  if(!options.length){const empty=document.createElement('p');empty.className='imam-r23-empty';empty.textContent='Lokasi pengiriman belum tersedia.';body.append(empty);
   const retry=document.createElement('button');retry.type='button';retry.className='imam-r23-retry';retry.textContent='Coba Lagi';retry.onclick=async()=>{closePremiumSheet();await loadWarehouses();openPremiumSheet('warehouse')};body.append(retry);
@@ -250,7 +257,7 @@ function enhanceAddressSelect(){
 }
 
 
-const offerCourier=o=>{const legs=o?.parcels; if(!Array.isArray(legs)||!legs.length)return '';const code=legs[0]?.code;if(!COURIER_NAMES[code]||legs.some(p=>p.code!==code||p.service!==(code==='jne'?'reg':'ez')))return '';return o.courierCode===code&&o.label===COURIER_NAMES[code]+(legs.length>1?' · '+legs.length+' paket':'')?code:'';};
+const offerCourier=o=>{const legs=o?.parcels; if(!Array.isArray(legs)||!legs.length)return '';const code=legs[0]?.code;if(!COURIER_NAMES[code]||legs.some(p=>p.code!==code||p.service!==COURIER_SERVICES[code]))return '';return o.courierCode===code&&o.label===COURIER_NAMES[code]+(legs.length>1?' · '+legs.length+' paket':'')?code:'';};
 const shippingSignature=()=>stableJson({
  userUid:firebase?.auth?.()?.currentUser?.uid||'',
  warehouseId:warehouseSelected(),
@@ -316,7 +323,7 @@ function clearShipping(message='Pilih ekspedisi untuk melihat ongkos kirim.'){
  if(shippingStageActive()){button.disabled=true;button.setAttribute('aria-disabled','true');}
 }
 function syncLegacyCourier(code){
- const original=$('refShipping');if(original)original.value=code==='jne'?'JNE':code==='jnt'?'J&T Express':'';
+ const original=$('refShipping');if(original)original.value=COURIER_CHOICES.find(c=>c.code===code)?.name||'';
 }
 function showCourierOffer(){
  const code=courierSelected(),target=$('imamShippingOptions');if(!target)return;
@@ -326,7 +333,7 @@ function showCourierOffer(){
   shippingMessage('');updateOfficialTotals();refresh();return;
  }
  const o=shippingUi.offers.find(item=>offerCourier(item)===code&&item.expiresAt>Date.now()+3000);
- if(!o){shippingMessage('Tarif '+(code==='jne'?'JNE':'J&T')+' belum tersedia. Coba pilihan lain.','warning');updateOfficialTotals();refresh();return;}
+ if(!o){shippingMessage('Tarif '+(COURIER_CHOICES.find(c=>c.code===code)?.name||'ekspedisi')+' belum tersedia. Coba pilihan lain.','warning');updateOfficialTotals();refresh();return;}
  shippingUi.option=o;shippingUi.mode='official';
  const card=document.createElement('div');card.className='imam-shipping-option imam-shipping-option-selected';
  const heading=document.createElement('strong');heading.textContent=COURIER_NAMES[code];
@@ -379,10 +386,10 @@ function setupShippingUi(){
  const hidden=$('refShipping');if(!hidden||hidden.tagName!=='SELECT')return;
  const section=hidden.closest('section')||hidden.parentElement;
  if(!section||typeof section.append!=='function')return;
- hidden.replaceChildren(new Option('JNE','JNE'),new Option('J&T Express','J&T Express'));
+ hidden.replaceChildren(...COURIER_CHOICES.map(c=>new Option(c.name,c.name)));
  hidden.value='JNE';
  const panel=document.createElement('div');panel.id='imamShippingPanel';panel.className='imam-shipping-panel';
- panel.innerHTML='<div class="imam-r23-courier-row"><button type="button" id="imamShippingCourierButton" class="imam-r23-courier-button" aria-haspopup="dialog" aria-label="Pilih ekspedisi"><span><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <b id="imamR23CourierName">JNE REG</b></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button><select id="imamShippingCourier" hidden aria-hidden="true"><option value="jne">JNE</option><option value="jnt">J&T Express</option></select></div>'+
+ panel.innerHTML='<div class="imam-r23-courier-row"><button type="button" id="imamShippingCourierButton" class="imam-r23-courier-button" aria-haspopup="dialog" aria-label="Pilih ekspedisi"><span><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <b id="imamR23CourierName">JNE REG</b></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button><select id="imamShippingCourier" hidden aria-hidden="true"><option value="jne">JNE</option><option value="jnt">J&T Express</option><option value="sicepat">SiCepat</option></select></div>'+
   '<button type="button" id="imamShippingCheck" class="imam-shipping-check" hidden>Coba Lagi</button>'+
   '<div id="imamShippingStatus" class="imam-shipping-status" role="status" aria-live="polite" hidden></div>'+
   '<div id="imamShippingOptions" class="imam-shipping-options" aria-label="Tarif pengiriman"></div>';
@@ -461,7 +468,7 @@ async function checkShipping(forceRefresh=false){
  if(shippingUi.loading||busy||committed)return;
  if(!forceRefresh&&restoreSignedRateCache())return;
  if(!warehouseSelected()){shippingMessage('Pilih lokasi pengiriman.','warning');return;}
- if(!courierSelected()){shippingMessage('Pilih JNE atau J&T Express.','warning');return;}
+ if(!courierSelected()){shippingMessage('Pilih JNE, J&T Express, atau SiCepat.','warning');return;}
  const lines=selected(),a=address();
  if(!lines.length||lines.length>10){shippingMessage('Pilih 1–10 jenis produk.','warning');return;}
  const issues=window.imamstoreCustomerCheckoutR7?.validateSavedAddress(a)||[];
@@ -526,7 +533,7 @@ function scheduleAutomaticQuote(force=false,delay=80){
    clearShipping('');
   }
   if(restoreSignedRateCache())return;
-  const signature=shippingSignature(); // one provider request serves JNE and J&T together
+  const signature=shippingSignature(); // one provider request serves all configured couriers together
   if(!force&&lastAutoAttempt===signature)return;
   lastAutoAttempt=signature;void checkShipping(false);
  },delay);
