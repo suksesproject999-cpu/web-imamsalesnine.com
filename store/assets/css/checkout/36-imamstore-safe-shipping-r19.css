@@ -41,13 +41,46 @@
 #s5Draft .imam-shipping-option-selected span{font-size:13px;color:#446737}
 #s5Draft .imam-shipping-option-selected small{font-size:12px;color:#596a53}
 
-/* R22: customer chooses the dispatch city once for the whole order. */
-#s5Draft .imam-shipping-warehouse-row{display:grid;gap:8px}
-#s5Draft .imam-shipping-warehouse-row>label{font-size:14px;font-weight:750;color:#293a25}
-#s5Draft #imamShippingWarehouse{appearance:none;-webkit-appearance:none;border:1px solid #c6d3be;border-radius:12px;background:#fff;width:100%;min-height:50px;padding:12px 44px 12px 15px;color:#263323;font:inherit;font-size:15px;font-weight:650}
-#s5Draft #imamShippingWarehouse:focus-visible{outline:3px solid #8cc63f;outline-offset:2px}
-.imam-warehouse-sheet-preview{margin:10px 0 18px;padding:15px;border:1px solid #d9e7ca;border-radius:14px;background:#f8fbf4;display:grid;gap:10px;color:#253521;font:inherit;font-size:14px}
-.imam-warehouse-sheet-preview .imam-warehouse-sheet-title{font-weight:800;font-size:16px}
-.imam-warehouse-sheet-preview label{font-weight:650;color:#415639}
-.imam-warehouse-sheet-preview .imam-sheet-warehouse,.imam-warehouse-sheet-preview .imam-sheet-courier{width:100%;min-height:44px;appearance:none;-webkit-appearance:none;border-radius:10px;border:1px solid #cbdabc;background:#fff;color:#263323;padding:10px 12px;font:inherit}
-.imam-warehouse-sheet-preview .imam-sheet-shipping-state{line-height:1.45;color:#456436}
+/* R23 — only store and checkout HEADER choose warehouse. Existing order sheets remain untouched. */
+#s5Draft .imam-r23-courier-button{width:100%;min-height:48px;display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #e1e8d9;border-radius:12px;background:#fff;padding:12px 14px;color:#253323;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+#s5Draft .imam-r23-courier-button>span{display:flex;align-items:center;gap:10px}
+#s5Draft .imam-r23-courier-button i:first-child{color:#79ad35}
+#s5Draft .imam-r23-courier-button>i{font-size:12px;color:#728364}
+#s5Draft #imamShippingCourier[hidden],#s5Draft #imamShippingCheck[hidden],#s5Draft #imamShippingStatus[hidden]{display:none}
+#s5Draft .imam-shipping-panel{gap:9px;margin-top:10px}
+#s5Draft .imam-shipping-options{gap:0}
+#s5Draft .imam-shipping-option-selected{display:flex;justify-content:space-between;align-items:center;border:0;border-radius:9px;background:#eff7e7;box-shadow:none;padding:11px 13px;color:#334b24;font-size:13px}
+#s5Draft .imam-shipping-option-selected strong,#s5Draft .imam-shipping-option-selected b{font-size:13px;font-weight:650}
+#s5Draft .imam-shipping-status{padding:9px 12px;font-size:12px;border-radius:10px}
+#s5Draft .ref-checkout-header{display:flex;align-items:center;gap:8px}
+#s5Draft .imam-r23-header-origin{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;max-width:49%;padding:8px 9px;margin-left:auto;border:1px solid #e6eccf;border-radius:30px;background:#f5f9ec;color:#416b25;font:inherit;font-size:11px;font-weight:650;cursor:pointer;white-space:nowrap}
+#s5Draft .imam-r23-header-origin span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#s5Draft .imam-r23-header-origin>i:last-child{font-size:9px}
+#s5Draft #refCheckoutWarning:empty{display:none}
+#s5Draft #refCheckoutShippingDisclaimer,#s5Draft #refCheckoutShippingPotential{display:none}
+#refModalContent select[data-imam-r23-enhanced][hidden]{display:none}
+#refModalContent .imam-r23-field-button{width:100%;min-height:44px;margin-top:7px;padding:10px 13px;border:1px solid #dfe7d5;border-radius:10px;background:#fff;text-align:left;color:#293c24;font:inherit;font-size:14px;cursor:pointer}
+#whOriginDropdown[hidden]{display:none}
+#whOriginToggle[aria-haspopup="dialog"]{cursor:pointer}
+body.imam-r23-modal-open{overflow:hidden}
+.imam-r23-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(11,17,12,.46);display:flex;align-items:flex-end;justify-content:center;animation:imamR23Fade .16s ease}
+.imam-r23-sheet{width:100%;max-width:520px;max-height:min(66dvh,570px);min-height:160px;border-radius:22px 22px 0 0;padding:0;background:#fff;color:#1f2920;font-family:inherit;box-shadow:0 -8px 30px rgba(0,0,0,.12);overflow:hidden;display:flex;flex-direction:column;touch-action:pan-y;animation:imamR23Rise .19s ease}
+.imam-r23-handle{width:37px;height:4px;border-radius:999px;background:#d7dbd6;margin:12px auto 9px;flex:none}
+.imam-r23-sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 18px 15px;border-bottom:1px solid #f0f2ee}
+.imam-r23-sheet-head h2{font-size:17px;line-height:1.2;font-weight:750;margin:0}
+.imam-r23-close{width:32px;height:32px;border:0;border-radius:50%;background:#f2f4ef;color:#273327;font-size:23px;cursor:pointer}
+.imam-r23-sheet-body{overflow-y:auto;overscroll-behavior:contain;padding:7px 16px 24px}
+.imam-r23-choice{width:100%;min-height:60px;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 10px;border:0;border-bottom:1px solid #f0f2ee;background:#fff;color:#243025;font:inherit;text-align:left;cursor:pointer}
+.imam-r23-choice:active{background:#f5f9f0}
+.imam-r23-choice.is-selected{color:#669e2c;background:#f8fbf3}
+.imam-r23-choice-copy{display:grid;gap:4px}
+.imam-r23-choice b{font-size:14px;font-weight:700}
+.imam-r23-choice small{font-size:11px;color:#7b8877}
+.imam-r23-choice>i{font-size:17px;color:#d5dad0}
+.imam-r23-choice.is-selected>i{color:#8cc63f}
+.imam-r23-empty{font-size:13px;margin:20px 5px;color:#677367}
+.imam-r23-retry{width:100%;padding:12px;border-radius:10px;border:0;background:#8cc63f;font:inherit;font-weight:650}
+.imam-r23-header-origin:focus-visible,.imam-r23-courier-button:focus-visible,.imam-r23-choice:focus-visible{outline:2px solid #8cc63f;outline-offset:2px}
+@keyframes imamR23Fade{from{opacity:0}to{opacity:1}}
+@keyframes imamR23Rise{from{transform:translateY(20px)}to{transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.imam-r23-overlay,.imam-r23-sheet{animation:none}}

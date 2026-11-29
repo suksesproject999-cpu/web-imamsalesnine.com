@@ -315,7 +315,7 @@ function terms(v){
   root.querySelector('#v43TermsValue').textContent=amount;
   root.querySelector('#v43TermsMaximum').textContent=v.maxDiscount==null?'Tidak dicantumkan':money(v.maxDiscount);
   root.querySelector('#v43TermsLimit').textContent=v.limit||'Batas penggunaan tidak dicantumkan.';
-  root.querySelector('#v43TermsShipping').textContent=shipping?'Voucher ongkir baru dihitung setelah admin menetapkan ongkos kirim. Potongan maksimal sebesar ongkir sebenarnya.':'Voucher produk mengurangi total produk yang memenuhi syarat.';
+  root.querySelector('#v43TermsShipping').textContent=shipping?'Potongan voucher ongkir mengikuti biaya pengiriman yang dipilih.':'Voucher produk mengurangi total produk yang memenuhi syarat.';
   root.querySelector('#v43TermsOk').onclick=openVoucher;
  });
 }
