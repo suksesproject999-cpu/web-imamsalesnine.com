@@ -33,6 +33,8 @@ function showModal(html,init){
  modal.hidden=true;
  content.innerHTML=html;
  if(init)init(content);
+ // IMAMSTORE_R31_PREPAINT_RINCIAN: prepare checkout figures before any sheet movement.
+ document.dispatchEvent(new CustomEvent('imamstore:reference-modal-prepared',{detail:{kind:content.querySelector('h2')?.textContent?.trim()||''}}));
  modalPanel.scrollTop=0;
  const breakdown=content.querySelector('h2')?.textContent?.trim()==='Rincian Pesanan';
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;

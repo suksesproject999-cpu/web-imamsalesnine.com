@@ -1125,15 +1125,14 @@ if(addressSummary)new MutationObserver(()=>{
  if(shippingUi.option&&shippingUi.signature!==shippingSignature())clearShipping('');
  queueCheckoutRefresh(true);
 }).observe(addressSummary,{childList:true,characterData:true,subtree:true});
-// The legacy summary sheet may be inserted dynamically; synchronize once per open.
-let sheetTimer=0;
-const sheetHost=$('refModalContent');
-if(sheetHost)new MutationObserver(()=>{
-  if(!checkoutPanel?.classList.contains('open'))return;
-  clearTimeout(sheetTimer);sheetTimer=setTimeout(()=>{
-   try{enhanceAddressSelect();syncSheetSummary()}catch(e){console.warn('Rincian',e)}
-  },100);
-}).observe(sheetHost,{childList:true});
+// IMAMSTORE_R31_PREPAINT_RINCIAN: one direct update while the original modal is still hidden.
+document.addEventListener('imamstore:reference-modal-prepared',e=>{
+ if(!checkoutPanel?.classList.contains('open'))return;
+ try{
+  enhanceAddressSelect();
+  if(e.detail?.kind==='Rincian Pesanan')syncSheetSummary();
+ }catch(err){console.warn('[ImamStore] Rincian belum tersinkron',err)}
+});
 if(note)note.textContent='';
 if(lastOpen)queueCheckoutRefresh(true);
 window.imamstoreOriginalCheckout=Object.freeze({ready,submit,version:'v51-r14-secure-transport-ready'});
