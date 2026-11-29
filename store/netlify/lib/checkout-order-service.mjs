@@ -11,14 +11,14 @@ import {CHECKOUT_VOUCHERS} from './checkout-vouchers.mjs';
 import {usageForVoucher} from './checkout-voucher-usage.mjs';
 import {allocationPlan,stockPatches} from './checkout-stock.mjs';
 import {verifyOption,shippingTotals,ShippingError,parcelItems} from './shipping-quote.mjs';
-import {warehouseAssignments,warehouseGroups,autoShippingCartReady} from './multiwarehouse-plan.mjs';
+import {selectedWarehouseGroups,autoShippingCartReady} from './multiwarehouse-plan.mjs';
 import {verifyMultiShippingOption} from './multiwarehouse-final.mjs';
 
 const ID=/^[A-Za-z0-9_-]{1,120}$/;
 const NONCE=/^[A-Za-z0-9_-]{16,100}$/;
 const CUSTOMER_FIELDS=['nama','wa','email','provinsi','kota','kodepos','alamat'];
 const ALLOWED_QUOTE=['action','items','voucherCodes'];
-const ALLOWED_CREATE=[...ALLOWED_QUOTE,'requestId','customer','ekspedisi','catatan','quoteHash','shippingQuoteToken'];
+const ALLOWED_CREATE=[...ALLOWED_QUOTE,'requestId','customer','ekspedisi','catatan','quoteHash','shippingQuoteToken','warehouseId'];
 const OWN=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const hash=s=>createHash('sha256').update(s).digest('hex');
 export class CheckoutServerError extends Error{
@@ -63,8 +63,9 @@ function normalize(body,creating){
  if(typeof body.quoteHash!=='string'||!/^[a-f0-9]{64}$/.test(body.quoteHash))fail('QUOTE_HASH_REQUIRED');
  if(!str(body.ekspedisi,1,100)||!body.ekspedisi.trim()||!str(body.catatan,0,500))fail('SHIPPING_INVALID');
  if(body.shippingQuoteToken!==undefined && (typeof body.shippingQuoteToken!=='string'||body.shippingQuoteToken.length>3000))fail('SHIPPING_QUOTE_INVALID');
+ if(body.warehouseId!==undefined && (typeof body.warehouseId!=='string'||!/^[A-Za-z0-9_-]{2,40}$/.test(body.warehouseId)))fail('SHIPPING_WAREHOUSE_REQUIRED');
  return {...request,requestId:body.requestId,quoteHash:body.quoteHash,customer:customerCheck(body.customer),
-   ekspedisi:body.ekspedisi.trim(),catatan:body.catatan.trim(),shippingQuoteToken:body.shippingQuoteToken||null};
+   ekspedisi:body.ekspedisi.trim(),catatan:body.catatan.trim(),shippingQuoteToken:body.shippingQuoteToken||null,warehouseId:body.warehouseId||null};
 }
 function indexSeed(seed){
  if(!Array.isArray(seed))fail('SEED_CATALOG_UNAVAILABLE',503);
@@ -180,7 +181,7 @@ function payloadDigest(data){
  const codes=data.voucherCodes||{};
  return hash(JSON.stringify({items:data.items,voucherCodes:{product:codes.product||'',shipping:codes.shipping||''},
   customer:data.customer,ekspedisi:data.ekspedisi,catatan:data.catatan,quoteHash:data.quoteHash,
-   ...(data.shippingQuoteToken?{shippingQuoteToken:data.shippingQuoteToken}:{})}));
+   ...(data.shippingQuoteToken?{shippingQuoteToken:data.shippingQuoteToken}:{}),...(data.warehouseId?{warehouseId:data.warehouseId}:{})}));
 }
 // R3: a customer-facing 12-character order number, while Firestore document ID
 // remains stable for stock reservations, voucher claims and request idempotency.
@@ -226,7 +227,7 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
    process.env.IMAMSTORE_MULTIWAREHOUSE_FINAL_ENABLED==='true';
  const ready=multiEnabled&&autoShippingCartReady(quote.items,products);
  return {...summary(quote),voucherUsage:Object.fromEntries(usages),
-  finalShippingRequired:multiEnabled?ready:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true',
+  finalShippingRequired:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true',
   multiWarehouseFinal:ready};
 }
 /** Read-only, authenticated voucher balance for the customer's voucher sheet. */
@@ -293,8 +294,8 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   // Re-evaluate exactly the same readiness predicate as the quote read,
   // against freshly verified CMS product/variant records INSIDE this transaction.
   // If ANY item lacks metadata, keep the entire cart in legacy confirmation.
-  const finalShipping=multiEnabled?autoShippingCartReady(quote.items,products):
-    process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true';
+  const finalShipping=process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true';
+  if(multiEnabled&&!autoShippingCartReady(quote.items,products))fail('PRODUCT_WEIGHT_UNAVAILABLE',409);
   let payableTotals={...quote.totals},shippingRecord=null;
   if(finalShipping && process.env.IMAMSTORE_MULTIWAREHOUSE_FINAL_ENABLED==='true'){
    // R17B: verify an offer covering EVERY warehouse, not the R13 one-origin token.
@@ -302,11 +303,11 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
    if(!req.shippingQuoteToken)fail('SHIPPING_QUOTE_REQUIRED',409);
    let groups,verified;
    try{
-    const ids=[...new Set(warehouseAssignments(quote.items,products))];
-    const refs=ids.map(id=>db.collection('store_warehouses').doc(id));
-    const docs=await Promise.all(refs.map(ref=>tx.get(ref)));
-    const warehouses=new Map(ids.map((id,i)=>[id,docs[i].exists?docs[i].data():null]));
-    groups=warehouseGroups(quote.items,products,warehouses);
+    if(!req.warehouseId)fail('SHIPPING_WAREHOUSE_REQUIRED',409);
+    const warehouseRef=db.collection('store_warehouses').doc(req.warehouseId);
+    const warehouseDoc=await tx.get(warehouseRef);
+    const warehouses=new Map([[req.warehouseId,warehouseDoc.exists?warehouseDoc.data():null]]);
+    groups=selectedWarehouseGroups(quote.items,products,req.warehouseId,warehouses);
     verified=verifyMultiShippingOption({secret:process.env.IMAMSTORE_SHIPPING_SECRET,
      token:req.shippingQuoteToken,uid,quoteHash:quoteHash(quote),destinationPostal:req.customer.kodepos,
      groups,productTotal:quote.totals.totalBayar,
@@ -315,7 +316,8 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
    if(req.ekspedisi!==verified.label)fail('SHIPPING_COURIER_MISMATCH',409);
    payableTotals={...quote.totals,shippingFee:verified.totals.shippingFee,
     shippingDiscount:verified.totals.shippingDiscount,totalBayar:verified.totals.total};
-   shippingRecord={provider:'biteship',mode:'multi-warehouse',label:verified.label,
+   shippingRecord={provider:'biteship',mode:'customer-selected-warehouse',label:verified.label,
+    warehouseId:req.warehouseId,warehouseName:groups[0].warehouseLabel,
     fee:verified.totals.shippingFee,discount:verified.totals.shippingDiscount,
     insuranceFee:verified.insuranceFee,
     packages:verified.packages.map(p=>({warehouseId:p.warehouseId,

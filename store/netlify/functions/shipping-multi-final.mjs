@@ -7,7 +7,7 @@ import catalogSeed from '../../produk.json' with {type:'json'};
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
 import {quoteForUser} from '../lib/checkout-order-service.mjs';
 import {ShippingError,biteshipRates} from '../lib/shipping-quote.mjs';
-import {warehouseAssignments,warehouseGroups} from '../lib/multiwarehouse-plan.mjs';
+import {selectedWarehouseGroups} from '../lib/multiwarehouse-plan.mjs';
 import {parcelFingerprint,buildMultiShippingOptions} from '../lib/multiwarehouse-final.mjs';
 const ORIGINS=new Set(['https://store.imamsales.com','https://store.imamsalesnine.com']);
 const STAGING_CONTEXTS=new Set(['deploy-preview','branch-deploy']);
@@ -49,7 +49,8 @@ export default async function handler(request){
  let body;try{const raw=await request.text();if(Buffer.byteLength(raw)>6000)throw Error('TOO_LARGE');body=JSON.parse(raw)}
  catch{return reply(400,{success:false,code:'INVALID_REQUEST'},origin)}
  if(!body||typeof body!=='object'||Array.isArray(body)||
-  Object.keys(body).some(k=>!['items','voucherCodes','destinationPostal'].includes(k))||
+  Object.keys(body).some(k=>!['items','voucherCodes','destinationPostal','warehouseId'].includes(k))||
+  !/^[A-Za-z0-9_-]{2,40}$/.test(String(body.warehouseId||''))||
   !/^\d{5}$/.test(String(body.destinationPostal||'')))return reply(400,{success:false,code:'DESTINATION_REQUIRED'},origin);
  try{
   const {auth,db}=getPresenceFirebase();
@@ -66,10 +67,10 @@ export default async function handler(request){
   const snapshots=await Promise.all(ids.map(id=>db.collection('cms_products').doc(id).get()));
   const seedMap=new Map(catalogSeed.map(p=>[String(p.id),p]));
   const products=new Map(ids.map((id,i)=>[id,{...(seedMap.get(id)||{}),...(snapshots[i].exists?snapshots[i].data():{}),id}]));
-  const warehouses=[...new Set(warehouseAssignments(q.items,products))];
-  const warehouseSnaps=await Promise.all(warehouses.map(id=>db.collection('store_warehouses').doc(id).get()));
-  const warehouseMap=new Map(warehouses.map((id,i)=>[id,warehouseSnaps[i].exists?warehouseSnaps[i].data():null]));
-  const groups=warehouseGroups(q.items,products,warehouseMap);
+  const warehouseId=String(body.warehouseId);
+  const warehouseSnap=await db.collection('store_warehouses').doc(warehouseId).get();
+  const warehouseMap=new Map([[warehouseId,warehouseSnap.exists?warehouseSnap.data():null]]);
+  const groups=selectedWarehouseGroups(q.items,products,warehouseId,warehouseMap);
   const fingerprint=parcelFingerprint(groups);
   const insured=process.env.IMAMSTORE_SHIPPING_INSURANCE_ENABLED==='true';
   const couriers=process.env.IMAMSTORE_SHIPPING_COURIERS||'jnt,jne';
@@ -78,7 +79,7 @@ export default async function handler(request){
   if(typeof secret!=='string'||secret.length<32||!apiKey)return reply(503,{success:false,code:'SHIPPING_PROVIDER_NOT_CONFIGURED'},origin);
   const now=Date.now(),destinationPostal=String(body.destinationPostal);
   const cacheKey=hash(JSON.stringify({uid,quoteHash:q.quoteHash,destinationPostal,
-   fingerprint,insured,couriers,policy:'two-carriers-no-fallback-r21'}));
+   fingerprint,warehouseId,insured,couriers,policy:'customer-warehouse-selected-r22'}));
   // One server-owned document per buyer: bounded Firestore usage, no ever-growing cache collection.
   const ref=db.collection('checkout_shipping_quote_state').doc(hash('r17b:'+uid));
   const getCached=data=>data?.cacheKey===cacheKey&&data?.cacheExpiresAt>now+10_000&&Array.isArray(data?.options)?data.options:null;
@@ -114,14 +115,14 @@ export default async function handler(request){
    }
   }
   return reply(200,{success:true,finalPaymentReady:true,quoteHash:q.quoteHash,
-   parcelCount:groups.length,options,
+   warehouseId,warehouseName:groups[0].warehouseLabel,parcelCount:groups.length,options,
    message:'Tarif resmi sementara, berlaku sampai waktu yang tercantum. Periksa total sebelum membuat pesanan.'},origin);
  }catch(err){
   const code=err instanceof ShippingError?err.code:
    String(err?.code||'').startsWith('VOUCHER_')?'VOUCHER_UNAVAILABLE':'SHIPPING_UNAVAILABLE';
   const status=err instanceof ShippingError?err.status:503;
-  const messages={SHIPPING_WAREHOUSE_REQUIRED:'Gudang asal salah satu produk belum tersedia.',
-   SHIPPING_WAREHOUSE_UNAVAILABLE:'Gudang pengiriman belum siap.',PRODUCT_WEIGHT_UNAVAILABLE:'Berat kirim produk belum lengkap.',
+  const messages={SHIPPING_WAREHOUSE_REQUIRED:'Pilih lokasi pengiriman terlebih dahulu.',
+   SHIPPING_WAREHOUSE_UNAVAILABLE:'Lokasi pengiriman ini sedang tidak tersedia.',PRODUCT_WEIGHT_UNAVAILABLE:'Berat kirim produk belum lengkap.',
    SHIPPING_NO_SERVICE:'Belum ada J&T/JNE untuk salah satu paket.',SHIPPING_PROVIDER_UNAVAILABLE:'Tarif ekspedisi belum tersedia.',
    SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Ongkir sedang tidak tersedia. Hubungi toko sebelum membayar.',
    SHIPPING_VARIANT_NOT_FOUND:'Varian produk berubah. Periksa kembali keranjang.'};

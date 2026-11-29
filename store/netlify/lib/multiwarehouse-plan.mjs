@@ -67,9 +67,8 @@ export function previewTotals(productTotal,groups,shippingVoucherPotential){
 export function autoShippingCartReady(verifiedItems,productDocuments){
  if(!Array.isArray(verifiedItems)||verifiedItems.length<1||verifiedItems.length>10)return false;
  try{
-  const assigned=warehouseAssignments(verifiedItems,productDocuments);
   const parcels=parcelItems(verifiedItems,productDocuments,{allowMultiWarehouse:true});
-  return assigned.length===verifiedItems.length&&parcels.length===verifiedItems.length;
+  return parcels.length===verifiedItems.length;
  }catch(e){
   if(e instanceof ShippingError && [
    'SHIPPING_WAREHOUSE_REQUIRED','PRODUCT_WEIGHT_UNAVAILABLE',
@@ -77,4 +76,18 @@ export function autoShippingCartReady(verifiedItems,productDocuments){
   ].includes(e.code))return false;
   throw e;
  }
+}
+
+/** R22: buyer selects ONE store-configured, active fulfillment location for the whole order.
+ * Product data NEVER selects the warehouse. Product/variant weights remain trusted on server.
+ */
+export function selectedWarehouseGroups(verifiedItems,productDocuments,warehouseId,warehouseDocuments){
+ if(!WAREHOUSE_ID.test(String(warehouseId||'')))reject('SHIPPING_WAREHOUSE_REQUIRED');
+ const warehouse=warehouseDocuments.get(warehouseId);
+ if(!warehouse||warehouse.active!==true||!POSTAL.test(String(warehouse.originPostal||'')))reject('SHIPPING_WAREHOUSE_UNAVAILABLE');
+ if(String(warehouse.id||warehouseId)!==warehouseId)reject('SHIPPING_WAREHOUSE_ID_CONFLICT',503);
+ const items=parcelItems(verifiedItems,productDocuments,{allowMultiWarehouse:true});
+ if(items.length!==verifiedItems.length)reject('SHIPPING_GROUPS_INVALID');
+ return [{warehouseId,originPostal:String(warehouse.originPostal),
+  warehouseLabel:String(warehouse.name||warehouse.city||warehouseId).slice(0,70),items}];
 }
