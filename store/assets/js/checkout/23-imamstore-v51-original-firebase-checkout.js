@@ -65,7 +65,7 @@ const secureTexts={
  AUTH_REQUIRED:'Silakan login ulang sebelum membuat pesanan.',
  ORDER_RATE_LIMITED:'Terlalu banyak pesanan. Silakan coba lagi nanti.',
  ORDER_ALREADY_CLOSED:'Pesanan sebelumnya sudah dibatalkan atau kedaluwarsa. Buka keranjang lalu buat pesanan baru.',
- QUOTE_RATE_LIMITED:'Layanan sedang sibuk. Coba lagi.',
+ QUOTE_RATE_LIMITED:'Terlalu banyak permintaan. Silakan coba lagi nanti.',
  CHECKOUT_UNAVAILABLE:'Pesanan belum dapat diproses. Silakan coba kembali beberapa saat lagi.',
  SHIPPING_QUOTE_REQUIRED:'Pilih kurir dan pastikan biaya pengiriman sudah dihitung.',
  SHIPPING_QUOTE_EXPIRED:'Tarif pengiriman sudah kedaluwarsa. Pilih kurir lagi.',
@@ -79,11 +79,9 @@ const secureTexts={
  SHIPPING_WAREHOUSE_UNAVAILABLE:'Pengiriman produk ini sedang tidak tersedia. Silakan hubungi toko.',
  SHIPPING_GROUPS_INVALID:'Ada produk yang belum dapat dikirim. Silakan hubungi toko.',
  SHIPPING_NO_SERVICE:'JNE dan J&T Express belum tersedia untuk seluruh pesanan. Silakan hubungi toko.',
- SHIPPING_RATE_LIMITED:'Layanan ongkir sedang sibuk. Coba lagi.',
+ SHIPPING_RATE_LIMITED:'Terlalu banyak pemeriksaan ongkir. Silakan coba beberapa menit lagi.',
  SHIPPING_PROVIDER_UNAVAILABLE:'Tarif ekspedisi sedang tidak tersedia. Coba lagi atau hubungi toko.',
- SHIPPING_PROVIDER_RATE_LIMITED:'Ongkir sedang sibuk. Coba kembali beberapa saat lagi.',
- SHIPPING_COURIER_NOT_ACTIVATED:'Ekspedisi belum aktif. Silakan pilih layanan lain.',
- SHIPPING_ROUTE_UNAVAILABLE:'Pengiriman belum tersedia untuk alamat ini.',
+  SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Layanan ongkir belum tersedia. Coba lagi nanti.',
  SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Ongkir sedang tidak tersedia. Hubungi toko sebelum melakukan pembayaran.',
  SHIPPING_CART_NOT_READY:'Biaya pengiriman belum tersedia untuk seluruh pesanan. Silakan hubungi toko.',
  PRODUCT_WEIGHT_UNAVAILABLE:'Pengiriman produk ini belum dapat dihitung. Silakan hubungi toko.',
@@ -454,9 +452,12 @@ function renderShippingOffers(rates,signature,quote){
 // One verified quote + one rates request, launched concurrently. No polling or
 // automatic retries on failure: this prevents rate-limit storms. Only signed,
 // non-expired offers may reach the payable total.
+let pauseRateUntil=0;
 let lastAutoAttempt='';let autoTimer=0;
 async function checkShipping(forceRefresh=false){
  if(shippingUi.loading||busy||committed)return;
+ const now=Date.now();
+ if(now<pauseRateUntil){shippingMessage('Pemeriksaan ongkir sedang dibatasi. Coba beberapa saat lagi.','warning');return;}
  if(!forceRefresh&&restoreSignedRateCache())return;
  if(!warehouseSelected()){shippingMessage('Pilih lokasi pengiriman.','warning');return;}
  if(!courierSelected()){shippingMessage('Pilih JNE atau J&T Express.','warning');return;}
@@ -497,6 +498,8 @@ async function checkShipping(forceRefresh=false){
  }catch(err){
   if(serial===shippingUi.serial){
    const code=String(err?.apiCode||'');
+   if(code==='SHIPPING_RATE_LIMITED'||code==='QUOTE_RATE_LIMITED')pauseRateUntil=Date.now()+60000;
+   else if(code==='SHIPPING_PROVIDER_QUOTA_EXHAUSTED')pauseRateUntil=Date.now()+180000;
    const message=err?.name==='AbortError'?'Ongkir belum tersedia. Coba lagi.':
     code==='SHIPPING_PROVIDER_QUOTA_EXHAUSTED'?'Layanan ongkir sedang tidak tersedia. Silakan coba lagi nanti.':
     err?.publicMessage||'Tarif belum tersedia. Coba lagi nanti.';
@@ -516,7 +519,7 @@ function scheduleAutomaticQuote(force=false,delay=80){
  clearTimeout(autoTimer);
  autoTimer=setTimeout(()=>{
   const active=$('s5Draft')?.classList.contains('open');
-  if(!active||!warehouseSelected()||!courierSelected()||!address()||busy||committed)return;
+  if(!active||!warehouseSelected()||!courierSelected()||!address()||busy||committed||Date.now()<pauseRateUntil)return;
   const user=firebase?.auth?.()?.currentUser;if(!user||user.isAnonymous)return;
   if(shippingOfferReady())return;
   if(shippingUi.loading){

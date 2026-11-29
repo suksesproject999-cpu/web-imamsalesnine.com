@@ -26,8 +26,8 @@ export function courierOptions(pricing,requireInsurance=false){
  if(!Array.isArray(pricing))return [];
  const seen=new Set();const options=[];
  for(const r of pricing){
-  const company=String(r.courier_code||r.company||'').trim().toLowerCase();
-  const service=String(r.courier_service_code||'').trim().toLowerCase();
+  const company=String(r.courier_code||r.company||'').toLowerCase();
+  const service=String(r.courier_service_code||'').toLowerCase();
   const price=r.price;
   if(!serviceAllowed(company,service))continue;
   const insuranceFee=r.insurance_fee??0,codFee=r.cash_on_delivery_fee??0;
@@ -92,19 +92,6 @@ export function verifyOption(secret,token,uid,quoteHash,destinationPostal,now=Da
  if(!serviceAllowed(payload.courier,payload.service))fail('SHIPPING_SERVICE_NOT_ALLOWED',409);
  return payload;
 }
-/* R29: metadata-only cause classification. Do not log response objects,
-   address, parcel contents, account keys, or raw API responses. */
-export function jntEzDiagnostic(pricing,requireInsurance=false){
- const rows=Array.isArray(pricing)?pricing:[];
- const jnt=rows.filter(row=>String(row?.courier_code||row?.company||'').trim().toLowerCase()==='jnt');
- const ez=jnt.filter(row=>String(row?.courier_service_code||'').trim().toLowerCase()==='ez');
- if(!ez.length)return jnt.length?'ez_not_returned':'jnt_not_returned';
- if(courierOptions(ez,requireInsurance).some(o=>o.code==='jnt'&&o.serviceCode==='ez'))return 'available';
- if(requireInsurance&&ez.every(row=>row.available_for_insurance!==true||!Number.isSafeInteger(row.insurance_fee)))return 'insurance_not_supported';
- if(ez.every(row=>row.cash_on_delivery_fee!=null&&Number(row.cash_on_delivery_fee)!==0))return 'cod_fee_present';
- if(ez.every(row=>!integer(row.price,0,100000000)))return 'invalid_rate';
- return 'rejected_by_rate_policy';
-}
 export async function biteshipRates({originPostal,destinationPostal,couriers,items,apiKey,insuranceValue=0,fetchImpl=fetch}){
  if(!POSTAL.test(String(originPostal))||!POSTAL.test(String(destinationPostal)))fail('POSTAL_REQUIRED',422);
  if(!COURIER.test(String(couriers||'')))fail('COURIERS_NOT_CONFIGURED',503);
@@ -138,9 +125,6 @@ export async function biteshipRates({originPostal,destinationPostal,couriers,ite
   // Biteship code 40200000 means Rates quota exhausted / insufficient wallet.
   // This is NOT an invalid address; do not keep retrying or invent a tariff.
   if(httpStatus===402&&providerCode==='40200000')fail('SHIPPING_PROVIDER_QUOTA_EXHAUSTED',503);
-  if(httpStatus===429)fail('SHIPPING_PROVIDER_RATE_LIMITED',429);
-  if(providerCode==='40001070')fail('SHIPPING_COURIER_NOT_ACTIVATED',503);
-  if(providerCode==='40001010')fail('SHIPPING_ROUTE_UNAVAILABLE',422);
   fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
  }
  let data;
@@ -153,13 +137,14 @@ export async function biteshipRates({originPostal,destinationPostal,couriers,ite
   fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
  }
  const options=courierOptions(data.pricing,insuranceValue>0);
- // J&T may be missing from a successful combined JNE/J&T provider response.
- // This is not proof of nationwide coverage or of a programming error.
- const jntReason=jntEzDiagnostic(data.pricing,insuranceValue>0);
- console.info('[ImamStore shipping] jnt_ez_diagnostic reason='+jntReason+
-  ' returned='+(jntReason!=='jnt_not_returned'&&jntReason!=='ez_not_returned')+
-  ' eligible='+(jntReason==='available')+
-  ' insurance_requested='+(insuranceValue>0));
+ // Metadata-only diagnostics. The live account's activation and route coverage
+ // can ONLY be determined by Biteship, not by assumptions about J&T's network.
+ const rows=Array.isArray(data.pricing)?data.pricing:[];
+ const rawJntEz=rows.some(r=>String(r?.courier_code||r?.company||'').toLowerCase()==='jnt'&&
+   String(r?.courier_service_code||'').toLowerCase()==='ez');
+ const eligibleJntEz=options.some(o=>o.code==='jnt'&&o.serviceCode==='ez');
+ console.info('[ImamStore shipping] jnt_ez_diagnostic returned='+rawJntEz+
+  ' eligible='+eligibleJntEz+' insurance_requested='+(insuranceValue>0));
  if(!options.length){
   console.warn('[ImamStore shipping] no_allowed_services');
   fail('SHIPPING_NO_SERVICE',422);
