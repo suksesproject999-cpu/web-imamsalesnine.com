@@ -452,12 +452,10 @@ function renderShippingOffers(rates,signature,quote){
 // One verified quote + one rates request, launched concurrently. No polling or
 // automatic retries on failure: this prevents rate-limit storms. Only signed,
 // non-expired offers may reach the payable total.
-let pauseRateUntil=0;
+/* CLEAN_R28_NO_CUSTOMER_COOLDOWN */
 let lastAutoAttempt='';let autoTimer=0;
 async function checkShipping(forceRefresh=false){
  if(shippingUi.loading||busy||committed)return;
- const now=Date.now();
- if(now<pauseRateUntil){shippingMessage('Pemeriksaan ongkir sedang dibatasi. Coba beberapa saat lagi.','warning');return;}
  if(!forceRefresh&&restoreSignedRateCache())return;
  if(!warehouseSelected()){shippingMessage('Pilih lokasi pengiriman.','warning');return;}
  if(!courierSelected()){shippingMessage('Pilih JNE atau J&T Express.','warning');return;}
@@ -498,8 +496,6 @@ async function checkShipping(forceRefresh=false){
  }catch(err){
   if(serial===shippingUi.serial){
    const code=String(err?.apiCode||'');
-   if(code==='SHIPPING_RATE_LIMITED'||code==='QUOTE_RATE_LIMITED')pauseRateUntil=Date.now()+60000;
-   else if(code==='SHIPPING_PROVIDER_QUOTA_EXHAUSTED')pauseRateUntil=Date.now()+180000;
    const message=err?.name==='AbortError'?'Ongkir belum tersedia. Coba lagi.':
     code==='SHIPPING_PROVIDER_QUOTA_EXHAUSTED'?'Layanan ongkir sedang tidak tersedia. Silakan coba lagi nanti.':
     err?.publicMessage||'Tarif belum tersedia. Coba lagi nanti.';
@@ -519,7 +515,7 @@ function scheduleAutomaticQuote(force=false,delay=80){
  clearTimeout(autoTimer);
  autoTimer=setTimeout(()=>{
   const active=$('s5Draft')?.classList.contains('open');
-  if(!active||!warehouseSelected()||!courierSelected()||!address()||busy||committed||Date.now()<pauseRateUntil)return;
+  if(!active||!warehouseSelected()||!courierSelected()||!address()||busy||committed)return;
   const user=firebase?.auth?.()?.currentUser;if(!user||user.isAnonymous)return;
   if(shippingOfferReady())return;
   if(shippingUi.loading){

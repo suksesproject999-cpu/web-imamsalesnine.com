@@ -93,7 +93,8 @@ export default async function handler(request){
     const windowStart=Number(data?.windowStart)||0;
     const reset=now-windowStart>=5*60_000||windowStart>now;
     const count=reset?0:Number(data?.requestCount)||0;
-    if(count>=3)return {limited:true};
+    /* CLEAN_R28_REQUEST_BUDGET */
+    if(count>=30)return {limited:true};
     tx.set(ref,{uid,windowStart:reset?now:windowStart,requestCount:count+1},{merge:true});
     return {allowed:true};
    });

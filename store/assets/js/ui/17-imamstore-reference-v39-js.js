@@ -6,38 +6,49 @@ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]')||[]}catch
 const products=()=>{try{return typeof window.imamstoreV29?.products==='function'?window.imamstoreV29.products():[]}catch{return []}};
 let selectedAddress=null,cartEdit=false,modalReturnFocus=null;
 const modal=document.createElement('div');modal.className='ref-modal';modal.hidden=true;modal.innerHTML='<div class="ref-modal-panel" role="dialog" aria-modal="true"><div class="ref-drag-handle" aria-hidden="true"></div><button class="ref-modal-close" aria-label="Tutup">×</button><div id="refModalContent"></div></div>';document.body.append(modal);
-/* R28 MODAL ENTRY */
+/* CLEAN_R28_SINGLE_MODAL_OWNER */
+// V42 is the sole swipe/drag owner; this module only handles entry/exit.
+const modalPanel=modal.querySelector('.ref-modal-panel');
 let entryAnimation=null;
+function cancelEntry(){
+ if(entryAnimation){const running=entryAnimation;entryAnimation=null;running.cancel();}
+}
 function closeModal(){
- if(entryAnimation){entryAnimation.cancel();entryAnimation=null;}
- modal.hidden=true;modal.classList.remove('ref-fullpage');modal.querySelector('.ref-modal-panel').style.transform='';
- document.body.style.removeProperty('overflow');if(modalReturnFocus?.isConnected)modalReturnFocus.focus();
+ cancelEntry();modal.hidden=true;modal.classList.remove('ref-fullpage');
+ modalPanel.style.removeProperty('transition');modalPanel.style.removeProperty('transform');
+ document.body.style.removeProperty('overflow');
+ if(modalReturnFocus?.isConnected)modalReturnFocus.focus();
 }
-function showModal(html,init){modalReturnFocus=document.activeElement;$('refModalContent').innerHTML=html;modal.hidden=false;document.body.style.overflow='hidden';if(init)init($('refModalContent'))}
-// Animate exactly once when an existing sheet opens, including voucher sheets
-// opened by V43 directly. Height and internal scroll remain unchanged.
-new MutationObserver(()=>{
- if(modal.hidden||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
- const panel=modal.querySelector('.ref-modal-panel');if(!panel||!panel.animate)return;
- if(entryAnimation)entryAnimation.cancel();
- entryAnimation=panel.animate([
-  {transform:'translate3d(0,100%,0)',opacity:.98},
-  {transform:'translate3d(0,0,0)',opacity:1}
- ],{duration:255,easing:'cubic-bezier(.2,.85,.25,1)',fill:'both'});
- entryAnimation.addEventListener('finish',()=>{entryAnimation?.cancel();entryAnimation=null;},{once:true});
-}).observe(modal,{attributes:true,attributeFilter:['hidden']});
+function showModal(html,init){
+ modalReturnFocus=document.activeElement;
+ cancelEntry();
+ // Assemble the whole sheet before exposing a single frame to the customer.
+ modal.hidden=true;
+ modalPanel.style.removeProperty('transition');modalPanel.style.removeProperty('transform');
+ const content=$('refModalContent');content.innerHTML=html;
+ if(init)init(content);
+ modalPanel.scrollTop=0;
+ const isBreakdown=content.querySelector('h2')?.textContent?.trim()==='Rincian Pesanan';
+ const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+ const animate=isBreakdown&&!reduced&&typeof modalPanel.animate==='function';
+ if(animate){modalPanel.style.transition='none';modalPanel.style.transform='translate3d(0,100%,0)';}
+ modal.hidden=false;document.body.style.overflow='hidden';
+ if(!animate)return;
+ const running=modalPanel.animate([
+  {transform:'translate3d(0,100%,0)'},
+  {transform:'translate3d(0,0,0)'}
+ ],{duration:245,easing:'cubic-bezier(.2,.82,.2,1)',fill:'both'});
+ entryAnimation=running;
+ running.finished.then(()=>{
+  if(entryAnimation!==running)return;
+  // Keep the final position while giving gesture ownership back to V42.
+  modalPanel.style.transform='translate3d(0,0,0)';
+  entryAnimation=null;running.cancel();
+  modalPanel.style.removeProperty('transition');
+ },()=>{});
+}
 modal.querySelector('.ref-modal-close').onclick=closeModal;modal.addEventListener('click',e=>{if(e.target===modal)closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.hidden)closeModal()});
-function swipeSheet(panel,close){
- const handle=panel.querySelector('.ref-drag-handle')||panel;
- let start=null,dy=0,active=false;
- handle.addEventListener('touchstart',e=>{if(e.touches.length!==1)return;const t=e.touches[0];start={y:t.clientY,x:t.clientX,time:performance.now()};dy=0;active=false;panel.style.transition='none'},{passive:true});
- handle.addEventListener('touchmove',e=>{if(!start||e.touches.length!==1)return;const t=e.touches[0],dx=t.clientX-start.x;dy=t.clientY-start.y;if(dy>0&&Math.abs(dy)>Math.abs(dx)*1.25){active=true;panel.style.transform='translate3d(0,'+Math.min(dy,window.innerHeight)+'px,0)'}},{passive:true});
- function finish(){if(!start)return;const elapsed=Math.max(1,performance.now()-start.time),dismiss=active&&(dy>110||(dy>55&&dy/elapsed>.55));panel.style.transition='transform .24s cubic-bezier(.2,.8,.2,1)';if(dismiss){panel.style.transform='translate3d(0,100%,0)';setTimeout(()=>{close();panel.style.transform=''},240)}else panel.style.transform='';start=null;dy=0;active=false}
- handle.addEventListener('touchend',finish,{passive:true});handle.addEventListener('touchcancel',finish,{passive:true});
-}
-swipeSheet(modal.querySelector('.ref-modal-panel'),closeModal);
-// Swipe panel pembelian dikelola sekali oleh v42 whole-sheet controller.
-// Tidak lagi dipasang handler swipe pembelian kedua di sini.
+// Removed local swipeSheet and duplicate purchase swipe. V42 owns gesture.
 function currentSum(){
  const lines=read().filter(x=>window.imamstoreV43?.isSelected?.(x.key)!==false);
  return {count:lines.reduce((n,x)=>n+Math.max(0,Number(x.qty)||0),0),sum:lines.reduce((n,x)=>n+Math.max(0,Number(x.qty)||0)*Math.max(0,Number(x.harga)||0),0)};
