@@ -6,8 +6,26 @@ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]')||[]}catch
 const products=()=>{try{return typeof window.imamstoreV29?.products==='function'?window.imamstoreV29.products():[]}catch{return []}};
 let selectedAddress=null,cartEdit=false,modalReturnFocus=null;
 const modal=document.createElement('div');modal.className='ref-modal';modal.hidden=true;modal.innerHTML='<div class="ref-modal-panel" role="dialog" aria-modal="true"><div class="ref-drag-handle" aria-hidden="true"></div><button class="ref-modal-close" aria-label="Tutup">×</button><div id="refModalContent"></div></div>';document.body.append(modal);
-function closeModal(){modal.hidden=true;modal.classList.remove('ref-fullpage');modal.querySelector('.ref-modal-panel').style.transform='';document.body.style.removeProperty('overflow');if(modalReturnFocus?.isConnected)modalReturnFocus.focus()}
+/* R28 MODAL ENTRY */
+let entryAnimation=null;
+function closeModal(){
+ if(entryAnimation){entryAnimation.cancel();entryAnimation=null;}
+ modal.hidden=true;modal.classList.remove('ref-fullpage');modal.querySelector('.ref-modal-panel').style.transform='';
+ document.body.style.removeProperty('overflow');if(modalReturnFocus?.isConnected)modalReturnFocus.focus();
+}
 function showModal(html,init){modalReturnFocus=document.activeElement;$('refModalContent').innerHTML=html;modal.hidden=false;document.body.style.overflow='hidden';if(init)init($('refModalContent'))}
+// Animate exactly once when an existing sheet opens, including voucher sheets
+// opened by V43 directly. Height and internal scroll remain unchanged.
+new MutationObserver(()=>{
+ if(modal.hidden||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
+ const panel=modal.querySelector('.ref-modal-panel');if(!panel||!panel.animate)return;
+ if(entryAnimation)entryAnimation.cancel();
+ entryAnimation=panel.animate([
+  {transform:'translate3d(0,100%,0)',opacity:.98},
+  {transform:'translate3d(0,0,0)',opacity:1}
+ ],{duration:255,easing:'cubic-bezier(.2,.85,.25,1)',fill:'both'});
+ entryAnimation.addEventListener('finish',()=>{entryAnimation?.cancel();entryAnimation=null;},{once:true});
+}).observe(modal,{attributes:true,attributeFilter:['hidden']});
 modal.querySelector('.ref-modal-close').onclick=closeModal;modal.addEventListener('click',e=>{if(e.target===modal)closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.hidden)closeModal()});
 function swipeSheet(panel,close){
  const handle=panel.querySelector('.ref-drag-handle')||panel;

@@ -10,6 +10,8 @@
  const CODES=Object.freeze({'Voucher Belanja':'BELANJA50','Diskon Produk 10%':'DISKON10','Diskon Ongkir':'ONGKIR5'});
  const LIMIT=5;
  let balance=null,version=0,pending='',loading=false,savedOnly=false,timer=0;
+ /* R28 VOUCHER CACHE */
+ let verifiedUid='',verifiedAt=0,statusRequest=null;
  const user=()=>{const u=window.firebase?.auth?.()?.currentUser;return u&&!u.isAnonymous?u:null};
  const create=(tag,cls,value)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=String(value);return el};
  const isValid=v=>v&&v.limit===LIMIT&&['used','reserved','remaining'].every(k=>Number.isSafeInteger(v[k])&&v[k]>=0)
@@ -87,7 +89,7 @@
    card.hidden=savedOnly&&!isSaved;if(card.hidden)continue;visible++;
    if(!logged){updateCard(card,'Simpan untuk nanti · gunakan langsung di checkout.','Simpan','save');continue}
    if(pending===card.dataset.walletCode){updateCard(card,'Memperbarui daftar voucher…','Menyimpan…','loading',true);continue}
-   if(loading){updateCard(card,'Memeriksa status voucher…','Memuat…','loading',true);continue}
+   if(loading&&!isValid(b)){updateCard(card,'Memuat voucher…','Memuat…','loading',true);continue}
    if(!isValid(b)){updateCard(card,'Jatah belum dapat diperiksa.','Coba Lagi','retry',false,'error');continue}
    const held=b.reserved,remaining=b.remaining;
    let status=b.status==='expired'?'Masa berlaku berakhir':remaining===0?
@@ -105,7 +107,7 @@
   }else if(empty)empty.hidden=true;
  }
  async function api(action,code,account){
-  const timeout=12000;
+  const timeout=7000;
   let tokenTimer;
   const token=await Promise.race([account.getIdToken(),new Promise((_,reject)=>{tokenTimer=setTimeout(()=>{const e=new Error('TIMEOUT');e.code='TIMEOUT';reject(e)},timeout)})]).finally(()=>clearTimeout(tokenTimer));
   const controller=new AbortController();const id=setTimeout(()=>controller.abort(),timeout);
@@ -117,20 +119,34 @@
    return data;
   }finally{clearTimeout(id)}
  }
- async function refresh(){
-  const account=user(),current=account?.uid||'',myVersion=++version;
-  balance=null;loading=!!account;notice('');render();
-  if(!account){loading=false;render();return}
-  try{
-   const res=await api('voucher_status',null,account);
-   if(myVersion!==version||user()?.uid!==current)return;
-   if(!res.vouchers||!Object.values(CODES).every(code=>isValid(res.vouchers[code])))throw new Error('INVALID_STATUS');
-   balance=res.vouchers;
-  }catch(e){if(myVersion===version)notice('Status voucher belum dapat dimuat. Coba lagi sebentar.','error')}
-  finally{if(myVersion===version){loading=false;render()}}
+ async function refresh(force=false){
+  const account=user(),current=account?.uid||'';
+  if(statusRequest?.uid===current)return statusRequest.promise;
+  const validCache=current&&current===verifiedUid&&balance&&
+    Object.values(CODES).every(code=>isValid(balance[code]));
+  // Display previously verified counts instantly. Never cache them across users
+  // or store them as a redemption claim; checkout server remains authoritative.
+  if(!force&&validCache&&Date.now()-verifiedAt<45000){loading=false;render();return;}
+  const myVersion=++version;
+  if(current!==verifiedUid){balance=null;verifiedAt=0;verifiedUid='';}
+  loading=!!account;notice('');render();
+  if(!account){loading=false;render();return;}
+  const promise=(async()=>{
+   try{
+    const res=await api('voucher_status',null,account);
+    if(myVersion!==version||user()?.uid!==current)return;
+    if(!res.vouchers||!Object.values(CODES).every(code=>isValid(res.vouchers[code])))throw new Error('INVALID_STATUS');
+    balance=res.vouchers;verifiedUid=current;verifiedAt=Date.now();
+   }catch(e){if(myVersion===version){
+    if(!validCache)notice('Voucher belum berhasil diperiksa. Coba lagi.','error');
+   }}finally{if(myVersion===version){loading=false;render();}}
+  })();
+  statusRequest={uid:current,promise};
+  try{await promise}finally{if(statusRequest?.promise===promise)statusRequest=null;}
  }
  async function changeSaved(code,wantSaved){
-  if(pending||loading)return;
+  if(pending)return;
+  if(loading&&statusRequest)await statusRequest.promise;
   let account=user();
   if(!account){
    if(typeof window.nexaiRequireCustomerLogin!=='function'){toast('Masuk untuk menyimpan voucher.','error');return}
@@ -157,7 +173,7 @@
   const button=event.target.closest('.iwc-action');if(!button||button.disabled)return;
   const mode=button.dataset.state,code=button.dataset.code;
   if(!Object.values(CODES).includes(code))return;
-  if(mode==='retry')void refresh();
+  if(mode==='retry')void refresh(true);
   if(mode==='save'||mode==='unsave')void changeSaved(code,mode==='save');
  });
  // Only direct card replacements, not mutations to card internals.

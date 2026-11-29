@@ -81,6 +81,7 @@ const secureTexts={
  SHIPPING_NO_SERVICE:'JNE dan J&T Express belum tersedia untuk seluruh pesanan. Silakan hubungi toko.',
  SHIPPING_RATE_LIMITED:'Terlalu banyak pemeriksaan ongkir. Silakan coba beberapa menit lagi.',
  SHIPPING_PROVIDER_UNAVAILABLE:'Tarif ekspedisi sedang tidak tersedia. Coba lagi atau hubungi toko.',
+  SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Layanan ongkir belum tersedia. Coba lagi nanti.',
  SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Ongkir sedang tidak tersedia. Hubungi toko sebelum melakukan pembayaran.',
  SHIPPING_CART_NOT_READY:'Biaya pengiriman belum tersedia untuk seluruh pesanan. Silakan hubungi toko.',
  PRODUCT_WEIGHT_UNAVAILABLE:'Pengiriman produk ini belum dapat dihitung. Silakan hubungi toko.',
@@ -391,7 +392,7 @@ function setupShippingUi(){
   if(shippingUi.offers.length&&shippingUi.signature===shippingSignature()&&shippingUi.quoteHash)showCourierOffer();
   else{shippingUi.option=null;updateOfficialTotals();scheduleAutomaticQuote(true);}
  });
- $('imamShippingCheck')?.addEventListener('click',()=>{lastAutoAttempt='';void checkShipping()});
+ $('imamShippingCheck')?.addEventListener('click',()=>{lastAutoAttempt='';void checkShipping(true)});
  const bodyTerms=$('refTermsBody'),footerTerms=$('refTermsFooter');
  if(bodyTerms&&footerTerms){
   const row=bodyTerms.closest('label')||bodyTerms.parentElement;
@@ -447,74 +448,88 @@ function renderShippingOffers(rates,signature,quote){
  saveSignedRateCache(signature,quote.quoteHash,shippingUi.offers);
  showCourierOffer();
 }
-async function checkShipping(){
- if(shippingUi.loading){shippingUi.pendingAuto=true;return;}
- if(busy||committed)return;
- if(!warehouseSelected()){shippingMessage('Pilih lokasi pengiriman terlebih dahulu.','warning');return;}
- if(!courierSelected()){shippingMessage('Pilih JNE atau J&T Express terlebih dahulu.','warning');return;}
+/* R28 SINGLE FLIGHT */
+// One verified quote + one rates request, launched concurrently. No polling or
+// automatic retries on failure: this prevents rate-limit storms. Only signed,
+// non-expired offers may reach the payable total.
+let pauseRateUntil=0;
+let lastAutoAttempt='';let autoTimer=0;
+async function checkShipping(forceRefresh=false){
+ if(shippingUi.loading||busy||committed)return;
+ const now=Date.now();
+ if(now<pauseRateUntil){shippingMessage('Pemeriksaan ongkir sedang dibatasi. Coba beberapa saat lagi.','warning');return;}
+ if(!forceRefresh&&restoreSignedRateCache())return;
+ if(!warehouseSelected()){shippingMessage('Pilih lokasi pengiriman.','warning');return;}
+ if(!courierSelected()){shippingMessage('Pilih JNE atau J&T Express.','warning');return;}
  const lines=selected(),a=address();
- if(!lines.length||lines.length>10){shippingMessage('Pilih 1–10 jenis produk terlebih dahulu.','warning');return}
+ if(!lines.length||lines.length>10){shippingMessage('Pilih 1–10 jenis produk.','warning');return;}
  const issues=window.imamstoreCustomerCheckoutR7?.validateSavedAddress(a)||[];
- if(issues.length){if($('s5Draft')?.classList.contains('open')){shippingMessage('Lengkapi alamat pengiriman terlebih dahulu.','warning');}return}
+ if(issues.length){shippingMessage('Lengkapi alamat pengiriman.','warning');return;}
  const user=firebase?.auth?.()?.currentUser;
- if(!user||user.isAnonymous){if($('s5Draft')?.classList.contains('open'))shippingMessage('Masuk ke akun untuk melihat tarif.','warning');return}
+ if(!user||user.isAnonymous){shippingMessage('Masuk ke akun untuk melihat ongkir.','warning');return;}
  const {items,serverLines,problems}=collectCheckoutLines(lines);
- if(problems.length){shippingMessage(problems.slice(0,2).join(' · '),'warning');return}
- const voucher=window.imamstoreV43?.getVouchers?.()||{},voucherCodes={product:String(voucher.product?.id||''),shipping:String(voucher.shipping?.id||'')};
+ if(problems.length){shippingMessage(problems.slice(0,2).join(' · '),'warning');return;}
+ const voucher=window.imamstoreV43?.getVouchers?.()||{};
+ const voucherCodes={product:String(voucher.product?.id||''),shipping:String(voucher.shipping?.id||'')};
  const signature=shippingSignature(),serial=++shippingUi.serial;
  const inflight=new AbortController();shippingUi.inflight=inflight;shippingUi.requestSignature=signature;
- const deadline=setTimeout(()=>inflight.abort(),12000);
+ const deadline=setTimeout(()=>inflight.abort(),9000);
  shippingUi.loading=true;shippingUi.pendingAuto=false;shippingUi.option=null;shippingUi.quoteHash='';shippingUi.signature='';shippingUi.offers=[];
  refresh();
- const trigger=$('imamShippingCheck');if(trigger){trigger.disabled=true;trigger.textContent='Menghitung ongkir…';}
- shippingMessage('Sedang memeriksa ongkos kirim…');
+ const trigger=$('imamShippingCheck');if(trigger){trigger.disabled=true;trigger.textContent='Menghitung…';}
+ shippingMessage('Menghitung ongkir…','loading');
  try{
-  const quote=await secureCall(user,{action:'quote',items:serverLines,voucherCodes},inflight.signal);
+  const body={items:serverLines,voucherCodes,destinationPostal:String(a.postal||a.kodepos||''),warehouseId:warehouseSelected()};
+  // Both calls validate the cart independently on the server; no price is
+  // accepted unless both return the same quote hash and totals match locally.
+  const [quote,rates]=await Promise.all([
+    secureCall(user,{action:'quote',items:serverLines,voucherCodes},inflight.signal),
+    shippingRatesCall(user,body,true,inflight.signal)
+  ]);
   if(serial!==shippingUi.serial)return;
-  if(signature!==shippingSignature()){clearShipping('Alamat, voucher atau produk berubah. Periksa ongkir kembali.');return;}
+  if(signature!==shippingSignature()){clearShipping('Pesanan berubah. Pilih pengiriman kembali.');return;}
   const pricing=($('s5Draft')?.classList.contains('open')?window.imamstoreV43?.checkoutTotals?.():window.imamstoreV43?.cartTotals?.())||{};
   if(quote.items?.length!==items.length||quote.totals?.subtotal!==items.reduce((n,x)=>n+x.harga*x.qty,0)||
      quote.totals?.productDiscount!==Number(pricing.productDiscount||0))throw secureError('QUOTE_CHANGED');
-  shippingUi.signature=signature;
-  const body={items:serverLines,voucherCodes,destinationPostal:String(a.postal||a.kodepos||''),warehouseId:warehouseSelected()};
   if(!quote.finalShippingRequired||!quote.multiWarehouseFinal)throw secureError('SHIPPING_FINAL_NOT_ENABLED');
-  shippingUi.mode='required';refresh();
-  const rates=await shippingRatesCall(user,body,true,inflight.signal);
-  if(serial!==shippingUi.serial)return;
-  if(signature!==shippingSignature()){clearShipping('Alamat, voucher atau produk berubah. Periksa ongkir kembali.');return;}
   if(!rates?.finalPaymentReady||rates.quoteHash!==quote.quoteHash)throw secureError('SHIPPING_QUOTE_INVALID');
+  shippingUi.mode='required';
   renderShippingOffers(rates,signature,quote);
- }catch(err){if(serial===shippingUi.serial){
-  const msg=err?.name==='AbortError'?'Ongkir belum berhasil diperiksa. Coba lagi.':err?.publicMessage||'Tarif belum tersedia. Periksa kembali alamat pengiriman.';
-  clearShipping(msg);
- }}finally{
-  clearTimeout(deadline);if(shippingUi.inflight===inflight)shippingUi.inflight=null;
-  // An older request may finish AFTER the customer changes warehouse.
-  // Never allow that response to clear the newer request's loading state.
+ }catch(err){
+  if(serial===shippingUi.serial){
+   const code=String(err?.apiCode||'');
+   if(code==='SHIPPING_RATE_LIMITED'||code==='QUOTE_RATE_LIMITED')pauseRateUntil=Date.now()+60000;
+   else if(code==='SHIPPING_PROVIDER_QUOTA_EXHAUSTED')pauseRateUntil=Date.now()+180000;
+   const message=err?.name==='AbortError'?'Ongkir belum tersedia. Coba lagi.':
+    code==='SHIPPING_PROVIDER_QUOTA_EXHAUSTED'?'Layanan ongkir sedang tidak tersedia. Silakan coba lagi nanti.':
+    err?.publicMessage||'Tarif belum tersedia. Coba lagi nanti.';
+   clearShipping(message);
+  }
+ }finally{
+  clearTimeout(deadline);
+  if(shippingUi.inflight===inflight)shippingUi.inflight=null;
   if(serial===shippingUi.serial){
    shippingUi.loading=false;
    if(trigger){trigger.disabled=false;trigger.innerHTML='<i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Coba Lagi';}
    refresh();
-   if(shippingUi.pendingAuto){shippingUi.pendingAuto=false;scheduleAutomaticQuote(true,0);}
   }
  }
 }
-let lastAutoAttempt='';let autoTimer=0;
-function scheduleAutomaticQuote(force=false,delay=90){
+function scheduleAutomaticQuote(force=false,delay=80){
  clearTimeout(autoTimer);
  autoTimer=setTimeout(()=>{
   const active=$('s5Draft')?.classList.contains('open');
-  if(!active||!warehouseSelected()||!courierSelected()||!address()||busy||committed)return;
+  if(!active||!warehouseSelected()||!courierSelected()||!address()||busy||committed||Date.now()<pauseRateUntil)return;
   const user=firebase?.auth?.()?.currentUser;if(!user||user.isAnonymous)return;
   if(shippingOfferReady())return;
   if(shippingUi.loading){
    if(shippingUi.requestSignature===shippingSignature())return;
-   clearShipping(''); // A new cart/warehouse/address invalidates the request in flight.
+   clearShipping('');
   }
   if(restoreSignedRateCache())return;
-  const signature=shippingSignature()+'|'+courierSelected();
+  const signature=shippingSignature(); // one provider request serves JNE and J&T together
   if(!force&&lastAutoAttempt===signature)return;
-  lastAutoAttempt=signature;void checkShipping();
+  lastAutoAttempt=signature;void checkShipping(false);
  },delay);
 }
 function validQuote(q,requested,localItems,localTotals,localVouchers){
