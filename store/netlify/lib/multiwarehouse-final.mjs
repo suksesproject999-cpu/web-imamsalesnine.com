@@ -29,9 +29,8 @@ const cleanOption=o=>{
  !integer(o.shippingEligibleFee,0,o.price-o.insuranceFee))fail('SHIPPING_SERVICE_NOT_ALLOWED',409);
  return {code:o.code,service:o.serviceCode,price:o.price,insuranceFee:o.insuranceFee,eligibleFee:o.shippingEligibleFee};
 };
-const compareCombo=a=>a.map(o=>o.warehouseId+':'+o.code+':'+o.service+':'+o.price).join('|');
 
-/** Return at most three sensible choices, not 2^N combinations for 10 origins.
+/** Return at most two unambiguous courier choices.
  * Each offer signs EVERY parcel and the global discount once.
  */
 export function buildMultiShippingOptions({secret,uid,quoteHash,destinationPostal,groups,productTotal,potential,now=Date.now()}){
@@ -39,35 +38,37 @@ export function buildMultiShippingOptions({secret,uid,quoteHash,destinationPosta
  const parcelHash=parcelFingerprint(groups);
  if(!integer(productTotal,0,100000000000)||!integer(potential,0,100000000))fail('SHIPPING_AMOUNT_INVALID');
  for(const group of groups)if(!Array.isArray(group.options)||!group.options.length)fail('SHIPPING_NO_SERVICE',422);
- const strategies=[
-  {label:'Ongkir hemat',pick:opts=>[...opts].sort((a,b)=>a.price-b.price)[0]},
-  {label:'Utamakan J&T',pick:opts=>opts.find(o=>o.code==='jnt'&&o.serviceCode==='ez')||[...opts].sort((a,b)=>a.price-b.price)[0]},
-  {label:'Utamakan JNE',pick:opts=>opts.find(o=>o.code==='jne'&&o.serviceCode==='reg')||[...opts].sort((a,b)=>a.price-b.price)[0]}
- ];
- const results=[],seen=new Set(),expiresAt=now+5*60_000;
- for(const strategy of strategies){
+ // Two named couriers only. Never silently replace a customer's choice with
+ // another provider (including multi-warehouse orders).
+ const services=[{code:'jne',service:'reg',name:'JNE REG'},
+  {code:'jnt',service:'ez',name:'J&T Express EZ'}];
+ const results=[],expiresAt=now+5*60_000;
+ for(const strategy of services){
+  // Offer this courier only if it serves EVERY warehouse in the order.
+  if(groups.some(group=>!group.options.some(o=>o.code===strategy.code&&o.serviceCode===strategy.service)))continue;
   const legs=groups.map(group=>{
-   const o=strategy.pick(group.options);const normalized=cleanOption(o);
+   const o=group.options.find(x=>x.code===strategy.code&&x.serviceCode===strategy.service);
+   const normalized=cleanOption(o);
    return {warehouseId:group.warehouseId,originPostal:String(group.originPostal),
     warehouseLabel:String(group.warehouseLabel||group.warehouseId).slice(0,70),...normalized,
     duration:String(o.duration||'').slice(0,40)};
   });
-  const signature=compareCombo(legs);if(seen.has(signature))continue;seen.add(signature);
   const fee=legs.reduce((n,o)=>n+o.price,0);
   const insuranceFee=legs.reduce((n,o)=>n+o.insuranceFee,0);
   const eligibleFee=legs.reduce((n,o)=>n+o.eligibleFee,0);
   const totals=shippingTotals(productTotal,fee,potential,eligibleFee);
-  const label=strategy.label+(legs.length>1?' · '+legs.length+' paket':'');
+  const label=strategy.name+(legs.length>1?' · '+legs.length+' paket':'');
   const signed={version:1,kind:'multi-warehouse-final',uid,quoteHash,destinationPostal:String(destinationPostal),
    parcelHash,productTotal,price:totals.shippingFee,discount:totals.shippingDiscount,
    insuranceFee,eligibleFee,label,expiresAt,
    packages:legs.map(({warehouseId,code,service,price,insuranceFee,eligibleFee})=>({warehouseId,code,service,price,insuranceFee,eligibleFee}))};
   const quoteToken=signOption(secret,signed);
   if(quoteToken.length>3000)fail('SHIPPING_TOO_MANY_WAREHOUSES',422);
-  results.push({id:'multi-'+results.length,label,price:totals.shippingFee,shippingDiscount:totals.shippingDiscount,
+  results.push({id:strategy.code,label,courierCode:strategy.code,price:totals.shippingFee,shippingDiscount:totals.shippingDiscount,
    productTotal:totals.productTotal,total:totals.total,insuranceFee,expiresAt,quoteToken,
    parcels:legs.map(x=>({...x,courier:x.code==='jnt'?'J&T Express':'JNE',serviceName:x.service.toUpperCase()}))});
  }
+ if(!results.length)fail('SHIPPING_NO_SERVICE',422);
  return results;
 }
 
@@ -92,6 +93,11 @@ export function verifyMultiShippingOption({secret,token,uid,quoteHash,destinatio
  if(!Array.isArray(signed.packages)||signed.packages.length!==groups.length||
     typeof signed.label!=='string'||signed.label.length<1||signed.label.length>100||
     /[\x00-\x1f\x7f]/.test(signed.label))fail('SHIPPING_QUOTE_INVALID');
+ // A signed offer cannot contain a different courier in another parcel.
+ const courierCode=signed.packages[0]?.code;
+ const courierName=courierCode==='jne'?'JNE REG':courierCode==='jnt'?'J&T Express EZ':null;
+ if(!courierName||signed.packages.some(p=>p.code!==courierCode)||
+   signed.label!==courierName+(groups.length>1?' · '+groups.length+' paket':''))fail('SHIPPING_COURIER_MISMATCH');
  const sorted=[...groups].sort((a,b)=>a.warehouseId.localeCompare(b.warehouseId));
  let fee=0,insured=0,eligible=0;
  for(let i=0;i<sorted.length;i++){

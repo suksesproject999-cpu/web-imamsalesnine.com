@@ -78,7 +78,7 @@ export default async function handler(request){
   if(typeof secret!=='string'||secret.length<32||!apiKey)return reply(503,{success:false,code:'SHIPPING_PROVIDER_NOT_CONFIGURED'},origin);
   const now=Date.now(),destinationPostal=String(body.destinationPostal);
   const cacheKey=hash(JSON.stringify({uid,quoteHash:q.quoteHash,destinationPostal,
-   fingerprint,insured,couriers}));
+   fingerprint,insured,couriers,policy:'two-carriers-no-fallback-r21'}));
   // One server-owned document per buyer: bounded Firestore usage, no ever-growing cache collection.
   const ref=db.collection('checkout_shipping_quote_state').doc(hash('r17b:'+uid));
   const getCached=data=>data?.cacheKey===cacheKey&&data?.cacheExpiresAt>now+10_000&&Array.isArray(data?.options)?data.options:null;

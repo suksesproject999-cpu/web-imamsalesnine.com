@@ -1,5 +1,5 @@
 /* ImamStore R19 — one in-page courier selector. Scoped styles; avoids selector overrides. */
-#s5Draft .imam-shipping-panel{display:grid;gap:12px;margin-top:14px;font-family:inherit;color:#233020}
+#s5Draft .imam-shipping-panel{display:grid;gap:14px;margin-top:14px;font-family:inherit;color:#233020}
 #s5Draft .imam-shipping-lead{font-size:14px;line-height:1.55;color:#52634c;margin:0}
 #s5Draft .imam-shipping-check{width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:10px;border:1px solid #8cc63f;background:#8cc63f;color:#1b2e15;border-radius:12px;font:inherit;font-size:15px;font-weight:750;cursor:pointer;transition:transform .16s ease,filter .16s ease,box-shadow .16s ease}
 #s5Draft .imam-shipping-check:active{transform:scale(.982);filter:brightness(.94)}
@@ -10,7 +10,7 @@
 #s5Draft .imam-shipping-status[data-state="warning"]{background:#fff8e8;border-color:#f1dfb2;color:#75551d}
 #s5Draft .imam-shipping-status[data-state="ready"]{background:#eaf6dc;border-color:#c8dda8;color:#365d21}
 #s5Draft .imam-shipping-options{display:grid;gap:10px}
-#s5Draft .imam-shipping-option{display:grid;gap:6px;width:100%;text-align:left;border:1px solid #dce6d2;background:#fff;border-radius:14px;padding:14px;color:#263323;font:inherit;cursor:pointer;transition:border-color .16s,background .16s,transform .16s}
+#s5Draft .imam-shipping-option{display:grid;gap:7px;width:100%;text-align:left;border:1px solid #c6dca7;background:#f0f8e5;border-radius:14px;padding:15px;color:#263323;font:inherit}
 #s5Draft .imam-shipping-option strong{font-size:15px;line-height:1.4;font-weight:750}
 #s5Draft .imam-shipping-option span{font-size:13px;color:#526848}
 #s5Draft .imam-shipping-option small{font-size:12px;line-height:1.5;color:#687365}
@@ -27,3 +27,16 @@
 
 /* The existing browser select is retained for legacy orders, hidden only for signed final offers. */
 #s5Draft .imam-shipping-final-mode #refShipping{display:none}
+
+/* R21: one clearly labelled two-courier dropdown, no browser-default closed styling. */
+#s5Draft .imam-shipping-courier-row{display:grid;gap:8px}
+#s5Draft .imam-shipping-courier-row>label{font-size:14px;font-weight:750;color:#293a25}
+#s5Draft .imam-shipping-courier-wrap{position:relative}
+#s5Draft .imam-shipping-courier-wrap::after{content:'';position:absolute;right:18px;top:44%;width:9px;height:9px;border-right:2px solid #64863b;border-bottom:2px solid #64863b;transform:rotate(45deg);pointer-events:none}
+#s5Draft #imamShippingCourier{appearance:none;-webkit-appearance:none;border:1px solid #c6d3be;border-radius:12px;background:#fff;width:100%;min-height:50px;padding:12px 44px 12px 15px;color:#263323;font:inherit;font-size:15px;font-weight:650;box-shadow:0 1px 2px rgba(35,50,25,.05)}
+#s5Draft #imamShippingCourier:focus-visible{outline:3px solid #8cc63f;outline-offset:2px}
+#s5Draft #refShipping{display:none}
+#s5Draft .imam-shipping-option-selected{border:2px solid #8cc63f;background:#edf8dd;box-shadow:0 2px 10px rgba(80,120,30,.09)}
+#s5Draft .imam-shipping-option-selected strong{font-size:15px}
+#s5Draft .imam-shipping-option-selected span{font-size:13px;color:#446737}
+#s5Draft .imam-shipping-option-selected small{font-size:12px;color:#596a53}
