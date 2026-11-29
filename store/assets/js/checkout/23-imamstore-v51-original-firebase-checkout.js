@@ -122,7 +122,7 @@ function shippingMessage(message,state='info'){
 }
 function updateOfficialTotals(){
  if(!shippingStageActive())return;
- if(!$('#imamShippingDiscountValue')){
+ if(!$('imamShippingDiscountValue')){
   const fee=$('imamShippingFeeValue'),feeRow=fee?.parentElement;
   if(feeRow){const row=document.createElement('div'),text=document.createElement('span'),value=document.createElement('b');
    text.textContent='Diskon ongkir';value.id='imamShippingDiscountValue';row.append(text,value);feeRow.after(row);}
@@ -135,7 +135,7 @@ function updateOfficialTotals(){
  if(fee)fee.textContent=o?money(o.price):'Belum dihitung';
  if(discount)discount.textContent=o?'−'+money(o.shippingDiscount):'Belum dihitung';
  if(due){due.textContent=o?money(o.total):Number.isFinite(productOnly)?money(productOnly)+' · belum termasuk ongkir':'Belum termasuk ongkir';}
- if(footer)footer.textContent=o?money(o.total):'Ongkir belum dihitung';
+ if(footer)footer.textContent=o?money(o.total):($('imamShippingOptions')?.children.length?'Pilih tarif pengiriman':'Ongkir belum dihitung');
  const label=$('imamShippingTotalHint');if(label)label.textContent=o?'Total satu kali pembayaran':'Subtotal sementara · belum dapat dibayar';
  /* Legacy select remains available when server-final shipping is disabled. */
  if(!busy&&!committed)button.textContent=o?'Buat Pesanan · '+money(o.total):'Buat Pesanan';
