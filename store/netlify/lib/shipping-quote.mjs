@@ -45,7 +45,7 @@ export function courierOptions(pricing,requireInsurance=false){
 const weightKeys=['shippingWeightGrams','weightGrams','beratGram','berat_gram'];
 function weightOf(p){for(const k of weightKeys){if(p?.[k]!=null&&p[k]!==''){const n=Number(p[k]);if(integer(n,1,1000000))return n;}}return null}
 const dims=['length','width','height'];
-export function parcelItems(verifiedItems,productDocuments){
+export function parcelItems(verifiedItems,productDocuments,options={}){
  if(!Array.isArray(verifiedItems)||!verifiedItems.length||verifiedItems.length>10)fail('ITEMS_INVALID');
  return verifiedItems.map(item=>{
   const id=String(item.productId||'');const qty=Number(item.qty);
@@ -54,6 +54,11 @@ export function parcelItems(verifiedItems,productDocuments){
   if(!p)fail('PRODUCT_NOT_FOUND',422);
   let variant=null;
   if(item.variantId&&item.variantId!=='default'&&Array.isArray(p.varian))variant=p.varian.find(x=>String(x?.variantId||'')===String(item.variantId));
+  // R17A safety: a product with an assigned warehouse must never be priced
+  // through the old single-origin R13 payment flow. Multi-origin quotes use an
+  // explicit read-only planner; final checkout must migrate separately.
+  if(!options.allowMultiWarehouse && (p.shippingWarehouseId||variant?.shippingWarehouseId))
+   fail('SHIPPING_MULTI_WAREHOUSE_UNSUPPORTED',409);
   const grams=weightOf(variant)||weightOf(p);
   if(!grams)fail('PRODUCT_WEIGHT_UNAVAILABLE',422);
   const result={name:String(item.nama||p.nama||'Produk').slice(0,160),value:item.harga,quantity:qty,weight:grams};
