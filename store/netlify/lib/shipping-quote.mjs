@@ -6,6 +6,17 @@ import {createHmac,timingSafeEqual} from 'node:crypto';
 const POSTAL=/^\d{5}$/;
 const COURIER=/^[a-z0-9,_-]{2,180}$/;
 const ID=/^[A-Za-z0-9_-]{1,120}$/;
+// R16: supported services for bank-transfer checkout, same policy for quote and create.
+const SELECTED_SERVICES=Object.freeze({jnt:'ez',jne:'reg'});
+const SERVICE_LABELS=Object.freeze({'jnt:ez':['J&T Express','EZ'],'jne:reg':['JNE','REG']});
+export const serviceAllowed=(courier,service)=>
+ Object.prototype.hasOwnProperty.call(SELECTED_SERVICES,courier)&&SELECTED_SERVICES[courier]===service;
+function courierSelection(couriers){
+ const values=String(couriers||'').split(',').map(s=>s.trim().toLowerCase());
+ if(values.length<1||values.length>2||new Set(values).size!==values.length||
+    values.some(v=>!Object.prototype.hasOwnProperty.call(SELECTED_SERVICES,v)))fail('COURIERS_NOT_CONFIGURED',503);
+ return values.join(',');
+}
 export class ShippingError extends Error {
  constructor(code,status=400){super(code);this.name='ShippingError';this.code=code;this.status=status}
 }
@@ -18,13 +29,14 @@ export function courierOptions(pricing,requireInsurance=false){
   const company=String(r.courier_code||r.company||'').toLowerCase();
   const service=String(r.courier_service_code||'').toLowerCase();
   const price=r.price;
+  if(!serviceAllowed(company,service))continue;
   const insuranceFee=r.insurance_fee??0,codFee=r.cash_on_delivery_fee??0;
   if(requireInsurance && (r.available_for_insurance!==true||!Number.isSafeInteger(r.insurance_fee)))continue;
   if(!/^[a-z0-9_-]{2,40}$/.test(company)||!/^[a-z0-9_-]{1,40}$/.test(service)||
     !integer(price,0,100000000)||!integer(insuranceFee,0,100000000)||
     !integer(codFee,0,100000000)||codFee!==0||insuranceFee+codFee>price)continue;
   const key=company+':'+service;if(seen.has(key))continue;seen.add(key);
-  options.push({id:key,courier:String(r.courier_name||company).slice(0,70),service:String(r.courier_service_name||service).slice(0,70),code:company,
+  options.push({id:key,courier:SERVICE_LABELS[key][0],service:SERVICE_LABELS[key][1],code:company,
    serviceCode:service,price,insuranceFee,shippingEligibleFee:price-insuranceFee-codFee,
    duration:String(r.duration||r.shipment_duration_range||'').slice(0,60)});
  }
@@ -72,14 +84,16 @@ export function verifyOption(secret,token,uid,quoteHash,destinationPostal,now=Da
  if(payload.uid!==uid||payload.quoteHash!==quoteHash||payload.destinationPostal!==destinationPostal)fail('SHIPPING_QUOTE_MISMATCH');
  if(!integer(payload.expiresAt,now+1,now+600000))fail('SHIPPING_QUOTE_EXPIRED',409);
  if(!integer(payload.price,0,100000000)||!integer(payload.discount,0,payload.price))fail('SHIPPING_QUOTE_INVALID');
+ if(!serviceAllowed(payload.courier,payload.service))fail('SHIPPING_SERVICE_NOT_ALLOWED',409);
  return payload;
 }
 export async function biteshipRates({originPostal,destinationPostal,couriers,items,apiKey,insuranceValue=0,fetchImpl=fetch}){
  if(!POSTAL.test(String(originPostal))||!POSTAL.test(String(destinationPostal)))fail('POSTAL_REQUIRED',422);
  if(!COURIER.test(String(couriers||'')))fail('COURIERS_NOT_CONFIGURED',503);
+ const selectedCouriers=courierSelection(couriers);
  if(!apiKey)fail('SHIPPING_PROVIDER_NOT_CONFIGURED',503);
  if(!integer(insuranceValue,0,100000000))fail('INSURANCE_AMOUNT_INVALID',422);
- const request={origin_postal_code:Number(originPostal),destination_postal_code:Number(destinationPostal),couriers,items,
+ const request={origin_postal_code:Number(originPostal),destination_postal_code:Number(destinationPostal),couriers:selectedCouriers,items,
   ...(insuranceValue>0?{courier_insurance:insuranceValue}:{})};
  let response;
  try{response=await fetchImpl('https://api.biteship.com/v1/rates/couriers',{

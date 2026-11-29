@@ -1,5 +1,5 @@
-/** Shipping prices are for evaluation until full R12 final invoice cutover.
- * This endpoint NEVER creates orders or authorizes a bank transfer.
+/** Authenticated courier quote endpoint. Does not create an order or accept payment.
+ * The order endpoint separately verifies the signed token when final shipping is enabled.
  */
 import catalogSeed from '../../produk.json' with {type:'json'};
 import {createHash} from 'node:crypto';
@@ -58,7 +58,7 @@ export default async function handler(request){
   const insured=process.env.IMAMSTORE_SHIPPING_INSURANCE_ENABLED==='true';
   const insuranceValue=insured?items.reduce((n,i)=>n+i.value*i.quantity,0):0;
   const options=await biteshipRates({originPostal:process.env.IMAMSTORE_ORIGIN_POSTAL,
-   destinationPostal:body.destinationPostal,couriers:process.env.IMAMSTORE_SHIPPING_COURIERS||'jne,sicepat,anteraja',
+   destinationPostal:body.destinationPostal,couriers:process.env.IMAMSTORE_SHIPPING_COURIERS||'jnt,jne',
    items,apiKey:process.env.BITESHIP_API_KEY,insuranceValue});
   const productTotal=q.totals.totalBayar;
   const potential=Number(q.vouchers?.shipping?.potentialDiscount||0);
@@ -81,6 +81,7 @@ export default async function handler(request){
   const status=err instanceof ShippingError?err.status:503;
   const messages={PRODUCT_WEIGHT_UNAVAILABLE:'Berat produk belum lengkap. Hubungi toko untuk bantuan.',
    SHIPPING_NO_SERVICE:'Belum ada layanan pengiriman untuk alamat ini.',POSTAL_REQUIRED:'Kode pos pengiriman perlu diperiksa.',
+   COURIERS_NOT_CONFIGURED:'Pilihan ekspedisi sedang diperbarui. Silakan coba lagi nanti.',
    SHIPPING_PROVIDER_NOT_CONFIGURED:'Pilihan pengiriman sedang disiapkan toko.',
    SHIPPING_PROVIDER_UNAVAILABLE:'Tarif pengiriman belum dapat diperiksa. Coba lagi nanti.'};
   return reply(status,{success:false,code,message:messages[code]||'Tarif pengiriman belum tersedia. Silakan coba lagi.'},origin);
