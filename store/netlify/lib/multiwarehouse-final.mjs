@@ -1,0 +1,110 @@
+/** ImamStore R17B - signed whole-cart multi-origin courier offer.
+ * This is the ONLY multi-origin pricing contract accepted by checkout.
+ * No customer-provided price or warehouse assignment is trusted.
+ */
+import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
+import {ShippingError,signOption,shippingTotals,serviceAllowed,integer} from './shipping-quote.mjs';
+const fail=(code,status=409)=>{throw new ShippingError(code,status)};
+const wid=/^[A-Za-z0-9_-]{2,40}$/;
+const postal=/^\d{5}$/;
+const same=(a,b)=>a===b;
+const fp=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+
+/** Documents and package lines are from the server's verified catalog and warehouses. */
+export function parcelFingerprint(groups){
+ if(!Array.isArray(groups)||!groups.length||groups.length>10)fail('SHIPPING_GROUPS_INVALID');
+ const ids=new Set();
+ const values=groups.map(g=>{
+  if(!wid.test(String(g.warehouseId||''))||!postal.test(String(g.originPostal||''))||
+     !Array.isArray(g.items)||g.items.length<1||ids.has(g.warehouseId))fail('SHIPPING_GROUPS_INVALID');
+  ids.add(g.warehouseId);
+  return {warehouseId:g.warehouseId,originPostal:String(g.originPostal),items:g.items};
+ });
+ values.sort((a,b)=>a.warehouseId.localeCompare(b.warehouseId));
+ return fp(values);
+}
+const cleanOption=o=>{
+ if(!o||!serviceAllowed(o.code,o.serviceCode)||
+ !integer(o.price,0,100000000)||!integer(o.insuranceFee,0,o.price)||
+ !integer(o.shippingEligibleFee,0,o.price-o.insuranceFee))fail('SHIPPING_SERVICE_NOT_ALLOWED',409);
+ return {code:o.code,service:o.serviceCode,price:o.price,insuranceFee:o.insuranceFee,eligibleFee:o.shippingEligibleFee};
+};
+const compareCombo=a=>a.map(o=>o.warehouseId+':'+o.code+':'+o.service+':'+o.price).join('|');
+
+/** Return at most three sensible choices, not 2^N combinations for 10 origins.
+ * Each offer signs EVERY parcel and the global discount once.
+ */
+export function buildMultiShippingOptions({secret,uid,quoteHash,destinationPostal,groups,productTotal,potential,now=Date.now()}){
+ if(typeof uid!=='string'||!uid||!/^[a-f0-9]{64}$/.test(String(quoteHash))||!postal.test(String(destinationPostal)))fail('SHIPPING_QUOTE_INVALID');
+ const parcelHash=parcelFingerprint(groups);
+ if(!integer(productTotal,0,100000000000)||!integer(potential,0,100000000))fail('SHIPPING_AMOUNT_INVALID');
+ for(const group of groups)if(!Array.isArray(group.options)||!group.options.length)fail('SHIPPING_NO_SERVICE',422);
+ const strategies=[
+  {label:'Ongkir hemat',pick:opts=>[...opts].sort((a,b)=>a.price-b.price)[0]},
+  {label:'Utamakan J&T',pick:opts=>opts.find(o=>o.code==='jnt'&&o.serviceCode==='ez')||[...opts].sort((a,b)=>a.price-b.price)[0]},
+  {label:'Utamakan JNE',pick:opts=>opts.find(o=>o.code==='jne'&&o.serviceCode==='reg')||[...opts].sort((a,b)=>a.price-b.price)[0]}
+ ];
+ const results=[],seen=new Set(),expiresAt=now+5*60_000;
+ for(const strategy of strategies){
+  const legs=groups.map(group=>{
+   const o=strategy.pick(group.options);const normalized=cleanOption(o);
+   return {warehouseId:group.warehouseId,originPostal:String(group.originPostal),
+    warehouseLabel:String(group.warehouseLabel||group.warehouseId).slice(0,70),...normalized,
+    duration:String(o.duration||'').slice(0,40)};
+  });
+  const signature=compareCombo(legs);if(seen.has(signature))continue;seen.add(signature);
+  const fee=legs.reduce((n,o)=>n+o.price,0);
+  const insuranceFee=legs.reduce((n,o)=>n+o.insuranceFee,0);
+  const eligibleFee=legs.reduce((n,o)=>n+o.eligibleFee,0);
+  const totals=shippingTotals(productTotal,fee,potential,eligibleFee);
+  const label=strategy.label+(legs.length>1?' · '+legs.length+' paket':'');
+  const signed={version:1,kind:'multi-warehouse-final',uid,quoteHash,destinationPostal:String(destinationPostal),
+   parcelHash,productTotal,price:totals.shippingFee,discount:totals.shippingDiscount,
+   insuranceFee,eligibleFee,label,expiresAt,
+   packages:legs.map(({warehouseId,code,service,price,insuranceFee,eligibleFee})=>({warehouseId,code,service,price,insuranceFee,eligibleFee}))};
+  const quoteToken=signOption(secret,signed);
+  if(quoteToken.length>3000)fail('SHIPPING_TOO_MANY_WAREHOUSES',422);
+  results.push({id:'multi-'+results.length,label,price:totals.shippingFee,shippingDiscount:totals.shippingDiscount,
+   productTotal:totals.productTotal,total:totals.total,insuranceFee,expiresAt,quoteToken,
+   parcels:legs.map(x=>({...x,courier:x.code==='jnt'?'J&T Express':'JNE',serviceName:x.service.toUpperCase()}))});
+ }
+ return results;
+}
+
+/** Revalidate signature and current warehouse/parcel fingerprint inside order transaction. */
+export function verifyMultiShippingOption({secret,token,uid,quoteHash,destinationPostal,groups,productTotal,potential,now=Date.now()}){
+ if(typeof token!=='string'||token.length>3000||token.split('.').length!==2)fail('SHIPPING_QUOTE_INVALID');
+ const [encoded,tag]=token.split('.');if(!/^[A-Za-z0-9_-]+$/.test(encoded)||!/^[a-f0-9]{64}$/.test(tag))fail('SHIPPING_QUOTE_INVALID');
+ if(typeof secret!=='string'||secret.length<32)fail('QUOTE_SIGNATURE_NOT_CONFIGURED',503);
+ const canonical=Buffer.from(encoded,'base64url');
+ if(canonical.length>2500||canonical.toString('base64url')!==encoded)fail('SHIPPING_QUOTE_INVALID');
+ const digest=createHmac('sha256',secret).update(canonical.toString('utf8')).digest('hex');
+ if(!timingSafeEqual(Buffer.from(tag,'hex'),Buffer.from(digest,'hex')))fail('SHIPPING_QUOTE_INVALID');
+ let signed;try{signed=JSON.parse(canonical.toString('utf8'))}catch{fail('SHIPPING_QUOTE_INVALID')}
+ if(signed.kind!=='multi-warehouse-final'||signed.version!==1||
+    !same(signed.uid,uid)||!same(signed.quoteHash,quoteHash)||
+    !same(signed.destinationPostal,destinationPostal))fail('SHIPPING_QUOTE_MISMATCH');
+ if(!integer(signed.expiresAt,now+1,now+600000))fail('SHIPPING_QUOTE_EXPIRED');
+ if(!same(signed.parcelHash,parcelFingerprint(groups)))fail('SHIPPING_PARCEL_CHANGED');
+ if(!same(signed.productTotal,productTotal)||!integer(signed.price,0,1000000000)||
+    !integer(signed.discount,0,signed.price)||!integer(signed.insuranceFee,0,signed.price)||
+    !integer(signed.eligibleFee,0,signed.price-signed.insuranceFee))fail('SHIPPING_QUOTE_MISMATCH');
+ if(!Array.isArray(signed.packages)||signed.packages.length!==groups.length||
+    typeof signed.label!=='string'||signed.label.length<1||signed.label.length>100||
+    /[\x00-\x1f\x7f]/.test(signed.label))fail('SHIPPING_QUOTE_INVALID');
+ const sorted=[...groups].sort((a,b)=>a.warehouseId.localeCompare(b.warehouseId));
+ let fee=0,insured=0,eligible=0;
+ for(let i=0;i<sorted.length;i++){
+  const row=signed.packages[i];if(!row||row.warehouseId!==sorted[i].warehouseId||
+    !serviceAllowed(row.code,row.service)||!integer(row.price,0,100000000)||
+    !integer(row.insuranceFee,0,row.price)||
+    !integer(row.eligibleFee,0,row.price-row.insuranceFee))fail('SHIPPING_QUOTE_INVALID');
+  fee+=row.price;insured+=row.insuranceFee;eligible+=row.eligibleFee;
+ }
+ if(fee!==signed.price||insured!==signed.insuranceFee||eligible!==signed.eligibleFee)fail('SHIPPING_QUOTE_INVALID');
+ const totals=shippingTotals(productTotal,fee,potential,eligible);
+ if(totals.shippingDiscount!==signed.discount)fail('SHIPPING_QUOTE_MISMATCH');
+ return {label:signed.label,totals,packages:signed.packages.map((p,i)=>({...p,
+   originPostal:sorted[i].originPostal,warehouseLabel:sorted[i].warehouseLabel||p.warehouseId})),
+   expiresAt:signed.expiresAt,insuranceFee:insured};
+}

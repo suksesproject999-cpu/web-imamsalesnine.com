@@ -11,6 +11,8 @@ import {CHECKOUT_VOUCHERS} from './checkout-vouchers.mjs';
 import {usageForVoucher} from './checkout-voucher-usage.mjs';
 import {allocationPlan,stockPatches} from './checkout-stock.mjs';
 import {verifyOption,shippingTotals,ShippingError,parcelItems} from './shipping-quote.mjs';
+import {warehouseAssignments,warehouseGroups} from './multiwarehouse-plan.mjs';
+import {verifyMultiShippingOption} from './multiwarehouse-final.mjs';
 
 const ID=/^[A-Za-z0-9_-]{1,120}$/;
 const NONCE=/^[A-Za-z0-9_-]{16,100}$/;
@@ -219,7 +221,9 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
  const products=prepareProducts(req.items,seed,map);
  const quote=quoteFor(req,products,entitlementsFromUsage(usages),now);
  return {...summary(quote),voucherUsage:Object.fromEntries(usages),
-  finalShippingRequired:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true'};
+  finalShippingRequired:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true',
+  multiWarehouseFinal:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true' &&
+   process.env.IMAMSTORE_MULTIWAREHOUSE_FINAL_ENABLED==='true'};
 }
 /** Read-only, authenticated voucher balance for the customer's voucher sheet. */
 export async function voucherStatusForUser({db,uid,now=Date.now(),voucherLedgerReady=false}){
@@ -282,7 +286,33 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   // from a five-minute HMAC courier quote bound to UID, product quote and postal code.
   const finalShipping=process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true';
   let payableTotals={...quote.totals},shippingRecord=null;
-  if(finalShipping){
+  if(finalShipping && process.env.IMAMSTORE_MULTIWAREHOUSE_FINAL_ENABLED==='true'){
+   // R17B: verify an offer covering EVERY warehouse, not the R13 one-origin token.
+   // The extra warehouse reads happen inside the SAME transaction before writes.
+   if(!req.shippingQuoteToken)fail('SHIPPING_QUOTE_REQUIRED',409);
+   let groups,verified;
+   try{
+    const ids=[...new Set(warehouseAssignments(quote.items,products))];
+    const refs=ids.map(id=>db.collection('store_warehouses').doc(id));
+    const docs=await Promise.all(refs.map(ref=>tx.get(ref)));
+    const warehouses=new Map(ids.map((id,i)=>[id,docs[i].exists?docs[i].data():null]));
+    groups=warehouseGroups(quote.items,products,warehouses);
+    verified=verifyMultiShippingOption({secret:process.env.IMAMSTORE_SHIPPING_SECRET,
+     token:req.shippingQuoteToken,uid,quoteHash:quoteHash(quote),destinationPostal:req.customer.kodepos,
+     groups,productTotal:quote.totals.totalBayar,
+     potential:Number(quote.vouchers?.shipping?.potentialDiscount||0),now:Date.now()});
+   }catch(e){if(e instanceof ShippingError)fail(e.code,e.status);throw e}
+   if(req.ekspedisi!==verified.label)fail('SHIPPING_COURIER_MISMATCH',409);
+   payableTotals={...quote.totals,shippingFee:verified.totals.shippingFee,
+    shippingDiscount:verified.totals.shippingDiscount,totalBayar:verified.totals.total};
+   shippingRecord={provider:'biteship',mode:'multi-warehouse',label:verified.label,
+    fee:verified.totals.shippingFee,discount:verified.totals.shippingDiscount,
+    insuranceFee:verified.insuranceFee,
+    packages:verified.packages.map(p=>({warehouseId:p.warehouseId,
+     warehouseLabel:p.warehouseLabel,originPostal:p.originPostal,
+     courier:p.code,service:p.service,fee:p.price,insuranceFee:p.insuranceFee})),
+    quoteExpiresAt:new Date(verified.expiresAt)};
+  }else if(finalShipping){
    if(!req.shippingQuoteToken)fail('SHIPPING_QUOTE_REQUIRED',409);
    let signed;
    try{signed=verifyOption(process.env.IMAMSTORE_SHIPPING_SECRET,req.shippingQuoteToken,uid,

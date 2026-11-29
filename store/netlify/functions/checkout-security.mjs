@@ -87,6 +87,12 @@ const MESSAGES={
  SHIPPING_INSURANCE_MISMATCH:'Biaya perlindungan pengiriman berubah. Pilih kurir kembali.',
  SHIPPING_FINAL_NOT_ENABLED:'Pengiriman otomatis belum dapat digunakan untuk pesanan ini.',
  SHIPPING_PROVIDER_UNAVAILABLE:'Tarif pengiriman belum dapat diperiksa. Coba beberapa saat lagi.',
+ SHIPPING_WAREHOUSE_REQUIRED:'Gudang pengiriman salah satu produk belum dipilih. Hubungi toko.',
+ SHIPPING_WAREHOUSE_UNAVAILABLE:'Gudang produk sedang tidak melayani pengiriman. Hubungi toko.',
+ SHIPPING_GROUPS_INVALID:'Data paket pengiriman belum sesuai. Hubungi toko.',
+ SHIPPING_NO_SERVICE:'J&T/JNE belum tersedia untuk salah satu paket.',
+ SHIPPING_SERVICE_NOT_ALLOWED:'Pilihan jasa pengiriman berubah. Pilih kembali.',
+ SHIPPING_TOO_MANY_WAREHOUSES:'Jumlah pengiriman terlalu banyak untuk satu pesanan.',
 };
 function respond(status,obj,origin=''){
  const h=new Headers({'Content-Type':'application/json; charset=utf-8',
