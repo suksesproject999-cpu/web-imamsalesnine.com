@@ -64,12 +64,12 @@
 #whOriginToggle[aria-haspopup="dialog"]{cursor:pointer}
 body.imam-r23-modal-open{overflow:hidden}
 .imam-r23-overlay{position:fixed;inset:0;z-index:2147483000;background:rgba(11,17,12,.46);display:flex;align-items:flex-end;justify-content:center;animation:imamR23Fade .16s ease}
-.imam-r23-sheet{width:100%;max-width:520px;max-height:min(66dvh,570px);min-height:160px;border-radius:22px 22px 0 0;padding:0;background:#fff;color:#1f2920;font-family:inherit;box-shadow:0 -8px 30px rgba(0,0,0,.12);overflow:hidden;display:flex;flex-direction:column;touch-action:pan-y;animation:imamR23Rise .19s ease}
+.imam-r23-sheet{width:100%;max-width:520px;height:min(64dvh,540px);max-height:calc(100dvh - env(safe-area-inset-top, 0px) - 14px);min-height:160px;border-radius:22px 22px 0 0;padding:0;background:#fff;color:#1f2920;font-family:inherit;box-shadow:0 -8px 30px rgba(0,0,0,.12);overflow:hidden;display:flex;flex-direction:column;touch-action:pan-y;animation:imamR23Rise .19s ease}
 .imam-r23-handle{width:37px;height:4px;border-radius:999px;background:#d7dbd6;margin:12px auto 9px;flex:none}
 .imam-r23-sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 18px 15px;border-bottom:1px solid #f0f2ee}
 .imam-r23-sheet-head h2{font-size:17px;line-height:1.2;font-weight:750;margin:0}
 .imam-r23-close{width:32px;height:32px;border:0;border-radius:50%;background:#f2f4ef;color:#273327;font-size:23px;cursor:pointer}
-.imam-r23-sheet-body{overflow-y:auto;overscroll-behavior:contain;padding:7px 16px 24px}
+.imam-r23-sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:7px 16px calc(20px + env(safe-area-inset-bottom, 0px))}
 .imam-r23-choice{width:100%;min-height:60px;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 10px;border:0;border-bottom:1px solid #f0f2ee;background:#fff;color:#243025;font:inherit;text-align:left;cursor:pointer}
 .imam-r23-choice:active{background:#f5f9f0}
 .imam-r23-choice.is-selected{color:#669e2c;background:#f8fbf3}
@@ -84,3 +84,8 @@ body.imam-r23-modal-open{overflow:hidden}
 @keyframes imamR23Fade{from{opacity:0}to{opacity:1}}
 @keyframes imamR23Rise{from{transform:translateY(20px)}to{transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.imam-r23-overlay,.imam-r23-sheet{animation:none}}
+
+/* R24: the footer is either the signed payment total or an explicit pending state. */
+#s5Draft #refCheckoutFooterTotal[data-shipping-ready="false"]{font-size:clamp(11px,3.2vw,14px);letter-spacing:-.02em;color:#b14c34;line-height:1.25}
+#s5Draft #refCheckoutFooterTotal[data-shipping-ready="true"]{font-size:inherit;color:inherit}
+.imam-r23-sheet-body:focus-visible{outline:2px solid #8cc63f;outline-offset:-2px}

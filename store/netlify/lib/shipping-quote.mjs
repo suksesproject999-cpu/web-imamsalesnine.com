@@ -137,6 +137,14 @@ export async function biteshipRates({originPostal,destinationPostal,couriers,ite
   fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
  }
  const options=courierOptions(data.pricing,insuranceValue>0);
+ // Metadata-only diagnostics. The live account's activation and route coverage
+ // can ONLY be determined by Biteship, not by assumptions about J&T's network.
+ const rows=Array.isArray(data.pricing)?data.pricing:[];
+ const rawJntEz=rows.some(r=>String(r?.courier_code||r?.company||'').toLowerCase()==='jnt'&&
+   String(r?.courier_service_code||'').toLowerCase()==='ez');
+ const eligibleJntEz=options.some(o=>o.code==='jnt'&&o.serviceCode==='ez');
+ console.info('[ImamStore shipping] jnt_ez_diagnostic returned='+rawJntEz+
+  ' eligible='+eligibleJntEz+' insurance_requested='+(insuranceValue>0));
  if(!options.length){
   console.warn('[ImamStore shipping] no_allowed_services');
   fail('SHIPPING_NO_SERVICE',422);

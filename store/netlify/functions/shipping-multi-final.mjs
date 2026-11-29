@@ -107,6 +107,8 @@ export default async function handler(request){
       couriers,items:group.items,apiKey,insuranceValue});
      return {...group,options:rates};
     }));
+    const offeredCodes=new Set(priced.flatMap(group=>group.options.map(o=>o.code)));
+    console.info('[ImamStore shipping] allowed_services_available jne='+offeredCodes.has('jne')+' jnt='+offeredCodes.has('jnt')+' insurance='+insured);
     options=buildMultiShippingOptions({secret,uid,quoteHash:q.quoteHash,destinationPostal,
      groups:priced,productTotal:q.totals.totalBayar,
      potential:Number(q.vouchers?.shipping?.potentialDiscount||0),now:Date.now()});
@@ -115,6 +117,7 @@ export default async function handler(request){
    }
   }
   return reply(200,{success:true,finalPaymentReady:true,quoteHash:q.quoteHash,
+   couriersAvailable:{jne:options.some(o=>o.courierCode==='jne'),jnt:options.some(o=>o.courierCode==='jnt')},
    warehouseId,warehouseName:groups[0].warehouseLabel,parcelCount:groups.length,options,
    message:'Tarif resmi sementara, berlaku sampai waktu yang tercantum. Periksa total sebelum membuat pesanan.'},origin);
  }catch(err){

@@ -7,7 +7,8 @@ const panels=()=>[
  {panel:document.querySelector('#imamstoreLiveOriginalDetail #nineSpecOverlay .nine-spec-sheet'),close:()=>window.nineCloseSpecs?.()},
  {panel:document.querySelector('.ref-modal:not([hidden]) .ref-modal-panel'),close:()=>window.imamstoreReferenceV38?.closeModal?.()},
  {panel:document.querySelector('#imamstoreOriginalPurchase:not([hidden]) .imamstore-purchase-panel'),close:()=>window.imamstoreCommerceSheet?.close?.()},
- ...[...document.querySelectorAll('.v38-overlay[aria-hidden="false"] .v38-sheet')].map(panel=>({panel,close:()=>panel.querySelector('[data-v38-close]')?.click()}))
+ ...[...document.querySelectorAll('.v38-overlay[aria-hidden="false"] .v38-sheet')].map(panel=>({panel,close:()=>panel.querySelector('[data-v38-close]')?.click()})),
+ ...[...document.querySelectorAll('.imam-r23-overlay .imam-r23-sheet')].map(panel=>({panel,close:()=>panel.querySelector('.imam-r23-close')?.click()}))
  ].filter(x=>x.panel?.isConnected&&x.panel.getClientRects().length);
 function stop(){if(!drag)return;cancelAnimationFrame(drag.raf);drag.panel.style.transition='';drag.panel.style.transform='';drag=null}
 document.addEventListener('touchstart',e=>{
