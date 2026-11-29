@@ -96,18 +96,48 @@ export async function biteshipRates({originPostal,destinationPostal,couriers,ite
  if(!POSTAL.test(String(originPostal))||!POSTAL.test(String(destinationPostal)))fail('POSTAL_REQUIRED',422);
  if(!COURIER.test(String(couriers||'')))fail('COURIERS_NOT_CONFIGURED',503);
  const selectedCouriers=courierSelection(couriers);
- if(!apiKey)fail('SHIPPING_PROVIDER_NOT_CONFIGURED',503);
+ if(!apiKey){console.warn('[ImamStore shipping] provider_key_missing');fail('SHIPPING_PROVIDER_NOT_CONFIGURED',503);}
  if(!integer(insuranceValue,0,100000000))fail('INSURANCE_AMOUNT_INVALID',422);
  const request={origin_postal_code:Number(originPostal),destination_postal_code:Number(destinationPostal),couriers:selectedCouriers,items,
   ...(insuranceValue>0?{courier_insurance:insuranceValue}:{})};
+ // Diagnostics are deliberately metadata-only. Never log the API key, request
+ // payload (which may contain product information), raw provider body, or URL.
+ console.info('[ImamStore shipping] provider_request_started');
  let response;
  try{response=await fetchImpl('https://api.biteship.com/v1/rates/couriers',{
   method:'POST',headers:{Authorization:apiKey,'Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(7500)});
- }catch{fail('SHIPPING_PROVIDER_UNAVAILABLE',503)}
- if(!response.ok)fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
- let data;try{data=await response.json()}catch{fail('SHIPPING_PROVIDER_UNAVAILABLE',503)}
- if(data?.success!==true)fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
+ }catch{
+  console.warn('[ImamStore shipping] network_or_timeout');
+  fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
+ }
+ // Only use safe fields from provider errors. Deliberately discard messages,
+ // addresses, raw JSON and any possible echoed headers or credentials.
+ if(!response.ok){
+  let providerCode='none';
+  try{
+   const body=await response.json();
+   const raw=body?.error_code??body?.error?.code??body?.code;
+   const candidate=String(raw??'');
+   if(/^[A-Za-z0-9_-]{1,40}$/.test(candidate))providerCode=candidate;
+  }catch{};
+  const httpStatus=Number.isSafeInteger(response.status)&&response.status>=100&&response.status<=599?response.status:'unknown';
+  console.warn(`[ImamStore shipping] provider_http_error status=${httpStatus} code=${providerCode}`);
+  fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
+ }
+ let data;
+ try{data=await response.json()}catch{
+  console.warn('[ImamStore shipping] provider_invalid_json');
+  fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
+ }
+ if(data?.success!==true){
+  console.warn('[ImamStore shipping] provider_rejected_response');
+  fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
+ }
  const options=courierOptions(data.pricing,insuranceValue>0);
- if(!options.length)fail('SHIPPING_NO_SERVICE',422);
+ if(!options.length){
+  console.warn('[ImamStore shipping] no_allowed_services');
+  fail('SHIPPING_NO_SERVICE',422);
+ }
+ console.info('[ImamStore shipping] provider_rates_ok');
  return options;
 }
