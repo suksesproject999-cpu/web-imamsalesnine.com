@@ -3,6 +3,7 @@
  * Firestore cache and per-UID counters bound provider costs across function instances.
  */
 import {createHash} from 'node:crypto';
+import {getSignedOffers} from '../lib/shipping-quote-cache.mjs';
 import catalogSeed from '../../produk.json' with {type:'json'};
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
 import {quoteForUser} from '../lib/checkout-order-service.mjs';
@@ -80,28 +81,11 @@ export default async function handler(request){
   const now=Date.now(),destinationPostal=String(body.destinationPostal);
   const cacheKey=hash(JSON.stringify({uid,quoteHash:q.quoteHash,destinationPostal,
    fingerprint,warehouseId,insured,couriers,policy:'customer-warehouse-selected-r22'}));
-  // One server-owned document per buyer: bounded Firestore usage, no ever-growing cache collection.
-  const ref=db.collection('checkout_shipping_quote_state').doc(hash('r17b:'+uid));
-  const getCached=data=>data?.cacheKey===cacheKey&&data?.cacheExpiresAt>now+10_000&&Array.isArray(data?.options)?data.options:null;
-  const current=await ref.get();
-  let options=getCached(current.exists?current.data():null);
-  if(!options){
-   // Atomic, cross-instance rate limiting before any paid Biteship request.
-   const state=await db.runTransaction(async tx=>{
-    const snap=await tx.get(ref),data=snap.exists?snap.data():{};
-    const cached=getCached(data);if(cached)return {cached};
-    const windowStart=Number(data?.windowStart)||0;
-    const reset=now-windowStart>=5*60_000||windowStart>now;
-    const count=reset?0:Number(data?.requestCount)||0;
-    /* CLEAN_R28_REQUEST_BUDGET */
-    if(count>=30)return {limited:true};
-    tx.set(ref,{uid,windowStart:reset?now:windowStart,requestCount:count+1},{merge:true});
-    return {allowed:true};
-   });
-   if(state.limited)return reply(429,{success:false,code:'SHIPPING_RATE_LIMITED',message:'Silakan coba lagi dalam beberapa menit.'},origin);
-   options=state.cached;
-   if(!options){
-    // Quote each actual fulfillment origin. These API requests may be billed.
+   /* R33 MULTI-KEY SIGNED RATE CACHE */
+   // Keep the last six still-valid combinations in one bounded Firestore document.
+   // Concurrent identical requests share a server lease instead of charging Biteship twice.
+   const ref=db.collection('checkout_shipping_quote_state').doc(hash('r17b:'+uid));
+   const options=await getSignedOffers({db,ref,uid,key:cacheKey,compute:async()=>{
     const priced=await Promise.all(groups.map(async group=>{
      const insuranceValue=insured?group.items.reduce((n,i)=>n+i.value*i.quantity,0):0;
      const rates=await biteshipRates({originPostal:group.originPostal,destinationPostal,
@@ -110,14 +94,13 @@ export default async function handler(request){
     }));
     const offeredCodes=new Set(priced.flatMap(group=>group.options.map(o=>o.code)));
     console.info('[ImamStore shipping] allowed_services_available jne='+offeredCodes.has('jne')+' jnt='+offeredCodes.has('jnt')+' insurance='+insured);
-    options=buildMultiShippingOptions({secret,uid,quoteHash:q.quoteHash,destinationPostal,
+    return buildMultiShippingOptions({secret,uid,quoteHash:q.quoteHash,destinationPostal,
      groups:priced,productTotal:q.totals.totalBayar,
      potential:Number(q.vouchers?.shipping?.potentialDiscount||0),now:Date.now()});
-    // Cache only signed offers and their expiration; never credentials/provider response bodies.
-    await ref.set({cacheKey,cacheExpiresAt:Math.min(...options.map(o=>o.expiresAt)),options},{merge:true});
-   }
-  }
+   }});
   return reply(200,{success:true,finalPaymentReady:true,quoteHash:q.quoteHash,
+   verifiedQuote:{quoteHash:q.quoteHash,items:q.items,totals:q.totals,
+    finalShippingRequired:q.finalShippingRequired,multiWarehouseFinal:q.multiWarehouseFinal},
    couriersAvailable:{jne:options.some(o=>o.courierCode==='jne'),jnt:options.some(o=>o.courierCode==='jnt')},
    warehouseId,warehouseName:groups[0].warehouseLabel,parcelCount:groups.length,options,
    message:'Tarif resmi sementara, berlaku sampai waktu yang tercantum. Periksa total sebelum membuat pesanan.'},origin);

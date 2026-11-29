@@ -79,7 +79,10 @@ const secureTexts={
  SHIPPING_WAREHOUSE_UNAVAILABLE:'Pengiriman produk ini sedang tidak tersedia. Silakan hubungi toko.',
  SHIPPING_GROUPS_INVALID:'Ada produk yang belum dapat dikirim. Silakan hubungi toko.',
  SHIPPING_NO_SERVICE:'JNE dan J&T Express belum tersedia untuk seluruh pesanan. Silakan hubungi toko.',
- SHIPPING_RATE_LIMITED:'Terlalu banyak pemeriksaan ongkir. Silakan coba beberapa menit lagi.',
+ SHIPPING_RATE_LIMITED:'Ongkir sedang sibuk. Silakan coba kembali.',
+ SHIPPING_PROVIDER_RATE_LIMITED:'Ekspedisi sedang sibuk. Silakan coba kembali.',
+ SHIPPING_COURIER_NOT_ACTIVATED:'Ekspedisi belum dapat digunakan saat ini.',
+ SHIPPING_ROUTE_UNAVAILABLE:'Layanan ini belum tersedia untuk alamat tujuan.',
  SHIPPING_PROVIDER_UNAVAILABLE:'Tarif ekspedisi sedang tidak tersedia. Coba lagi atau hubungi toko.',
   SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Layanan ongkir belum tersedia. Coba lagi nanti.',
  SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Ongkir sedang tidak tersedia. Hubungi toko sebelum melakukan pembayaran.',
@@ -182,7 +185,7 @@ function saveSignedRateCache(signature,quoteHash,offers){
  const expiry=Math.min(...offers.map(o=>Number(o.expiresAt)||0));
  if(!signature||!/^[a-f0-9]{64}$/.test(String(quoteHash))||!offers.length||expiry<Date.now()+5000)return;
  signedRateCache.delete(signature);signedRateCache.set(signature,{quoteHash,offers,expiry});
- while(signedRateCache.size>4)signedRateCache.delete(signedRateCache.keys().next().value);
+ while(signedRateCache.size>6)signedRateCache.delete(signedRateCache.keys().next().value);
 }
 function restoreSignedRateCache(){
  const signature=shippingSignature(),cached=signedRateCache.get(signature);
@@ -471,19 +474,19 @@ async function checkShipping(forceRefresh=false){
  const voucherCodes={product:String(voucher.product?.id||''),shipping:String(voucher.shipping?.id||'')};
  const signature=shippingSignature(),serial=++shippingUi.serial;
  const inflight=new AbortController();shippingUi.inflight=inflight;shippingUi.requestSignature=signature;
- const deadline=setTimeout(()=>inflight.abort(),9000);
+ const deadline=setTimeout(()=>inflight.abort(),15000);
  shippingUi.loading=true;shippingUi.pendingAuto=false;shippingUi.option=null;shippingUi.quoteHash='';shippingUi.signature='';shippingUi.offers=[];
  refresh();
  const trigger=$('imamShippingCheck');if(trigger){trigger.disabled=true;trigger.textContent='Menghitung…';}
  shippingMessage('Menghitung ongkir…','loading');
  try{
   const body={items:serverLines,voucherCodes,destinationPostal:String(a.postal||a.kodepos||''),warehouseId:warehouseSelected()};
-  // Both calls validate the cart independently on the server; no price is
-  // accepted unless both return the same quote hash and totals match locally.
-  const [quote,rates]=await Promise.all([
-    secureCall(user,{action:'quote',items:serverLines,voucherCodes},inflight.signal),
-    shippingRatesCall(user,body,true,inflight.signal)
-  ]);
+  /* R33 VERIFIED QUOTE SINGLE REQUEST */
+  // shipping-multi-final validates cart, vouchers, origin, destination and provider
+  // before signing the two courier offers. No redundant checkout-security quote call.
+  const rates=await shippingRatesCall(user,body,true,inflight.signal);
+  const quote=rates?.verifiedQuote;
+  if(!quote||quote.quoteHash!==rates.quoteHash)throw secureError('SHIPPING_QUOTE_INVALID');
   if(serial!==shippingUi.serial)return;
   if(signature!==shippingSignature()){clearShipping('Pesanan berubah. Pilih pengiriman kembali.');return;}
   const pricing=($('s5Draft')?.classList.contains('open')?window.imamstoreV43?.checkoutTotals?.():window.imamstoreV43?.cartTotals?.())||{};
