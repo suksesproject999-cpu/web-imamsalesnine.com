@@ -6,46 +6,59 @@ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]')||[]}catch
 const products=()=>{try{return typeof window.imamstoreV29?.products==='function'?window.imamstoreV29.products():[]}catch{return []}};
 let selectedAddress=null,cartEdit=false,modalReturnFocus=null;
 const modal=document.createElement('div');modal.className='ref-modal';modal.hidden=true;modal.innerHTML='<div class="ref-modal-panel" role="dialog" aria-modal="true"><div class="ref-drag-handle" aria-hidden="true"></div><button class="ref-modal-close" aria-label="Tutup">×</button><div id="refModalContent"></div></div>';document.body.append(modal);
-/* CLEAN_R28_SINGLE_MODAL_OWNER */
-// V42 is the sole swipe/drag owner; this module only handles entry/exit.
+/* IMAMSTORE_R30_SINGLE_SHEET_TRANSITION */
+// One CSS transition. V42 alone manages touch/swipe.
 const modalPanel=modal.querySelector('.ref-modal-panel');
-let entryAnimation=null;
-function cancelEntry(){
- if(entryAnimation){const running=entryAnimation;entryAnimation=null;running.cancel();}
+let entryFrame=0, entrySerial=0, endEntry=null;
+function resetEntry(){
+ entrySerial++;
+ if(entryFrame){cancelAnimationFrame(entryFrame);entryFrame=0;}
+ if(endEntry){modalPanel.removeEventListener('transitionend',endEntry);endEntry=null;}
+ modalPanel.style.transition='none';
+ modalPanel.style.removeProperty('transform');
 }
 function closeModal(){
- cancelEntry();modal.hidden=true;modal.classList.remove('ref-fullpage');
- modalPanel.style.removeProperty('transition');modalPanel.style.removeProperty('transform');
+ resetEntry();
+ modal.hidden=true;
+ modal.classList.remove('ref-fullpage');
+ modalPanel.style.removeProperty('transition');
  document.body.style.removeProperty('overflow');
  if(modalReturnFocus?.isConnected)modalReturnFocus.focus();
 }
 function showModal(html,init){
  modalReturnFocus=document.activeElement;
- cancelEntry();
- // Assemble the whole sheet before exposing a single frame to the customer.
+ resetEntry();
+ const content=$('refModalContent');
+ // Build the entire content while hidden; avoid displaying half-built totals.
  modal.hidden=true;
- modalPanel.style.removeProperty('transition');modalPanel.style.removeProperty('transform');
- const content=$('refModalContent');content.innerHTML=html;
+ content.innerHTML=html;
  if(init)init(content);
  modalPanel.scrollTop=0;
- const isBreakdown=content.querySelector('h2')?.textContent?.trim()==='Rincian Pesanan';
+ const breakdown=content.querySelector('h2')?.textContent?.trim()==='Rincian Pesanan';
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
- const animate=isBreakdown&&!reduced&&typeof modalPanel.animate==='function';
- if(animate){modalPanel.style.transition='none';modalPanel.style.transform='translate3d(0,100%,0)';}
- modal.hidden=false;document.body.style.overflow='hidden';
- if(!animate)return;
- const running=modalPanel.animate([
-  {transform:'translate3d(0,100%,0)'},
-  {transform:'translate3d(0,0,0)'}
- ],{duration:245,easing:'cubic-bezier(.2,.82,.2,1)',fill:'both'});
- entryAnimation=running;
- running.finished.then(()=>{
-  if(entryAnimation!==running)return;
-  // Keep the final position while giving gesture ownership back to V42.
+ const animate=breakdown&&!reduced;
+ if(animate)modalPanel.style.transform='translate3d(0,100%,0)';
+ modal.hidden=false;
+ document.body.style.overflow='hidden';
+ if(!animate){modalPanel.style.removeProperty('transition');return;}
+ // Commit the offscreen frame before the transform transition begins.
+ void modalPanel.offsetHeight;
+ const serial=entrySerial;
+ entryFrame=requestAnimationFrame(()=>{
+  entryFrame=0;
+  if(serial!==entrySerial||modal.hidden)return;
+  modalPanel.style.transition='transform 255ms cubic-bezier(.22,.8,.25,1)';
+  endEntry=e=>{
+   if(e.target!==modalPanel||e.propertyName!=='transform')return;
+   modalPanel.removeEventListener('transitionend',endEntry);
+   endEntry=null;
+   if(serial!==entrySerial)return;
+   // Keep transform at zero: no WAAPI cancel that can snap the panel back.
+   modalPanel.style.transition='none';
+  };
+  modalPanel.addEventListener('transitionend',endEntry);
   modalPanel.style.transform='translate3d(0,0,0)';
-  entryAnimation=null;running.cancel();
-  modalPanel.style.removeProperty('transition');
- },()=>{});
+ });
 }
 modal.querySelector('.ref-modal-close').onclick=closeModal;modal.addEventListener('click',e=>{if(e.target===modal)closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.hidden)closeModal()});
 // Removed local swipeSheet and duplicate purchase swipe. V42 owns gesture.
