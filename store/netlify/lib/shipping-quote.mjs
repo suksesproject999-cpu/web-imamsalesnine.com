@@ -11,17 +11,22 @@ export class ShippingError extends Error {
 }
 const fail=(code,status)=>{throw new ShippingError(code,status)};
 export function integer(v,min=0,max=1000000000){return Number.isSafeInteger(v)&&v>=min&&v<=max;}
-export function courierOptions(pricing){
+export function courierOptions(pricing,requireInsurance=false){
  if(!Array.isArray(pricing))return [];
  const seen=new Set();const options=[];
  for(const r of pricing){
   const company=String(r.courier_code||r.company||'').toLowerCase();
   const service=String(r.courier_service_code||'').toLowerCase();
   const price=r.price;
-  if(!/^[a-z0-9_-]{2,40}$/.test(company)||!/^[a-z0-9_-]{1,40}$/.test(service)||!integer(price,0,100000000))continue;
+  const insuranceFee=r.insurance_fee??0,codFee=r.cash_on_delivery_fee??0;
+  if(requireInsurance && (r.available_for_insurance!==true||!Number.isSafeInteger(r.insurance_fee)))continue;
+  if(!/^[a-z0-9_-]{2,40}$/.test(company)||!/^[a-z0-9_-]{1,40}$/.test(service)||
+    !integer(price,0,100000000)||!integer(insuranceFee,0,100000000)||
+    !integer(codFee,0,100000000)||codFee!==0||insuranceFee+codFee>price)continue;
   const key=company+':'+service;if(seen.has(key))continue;seen.add(key);
   options.push({id:key,courier:String(r.courier_name||company).slice(0,70),service:String(r.courier_service_name||service).slice(0,70),code:company,
-   serviceCode:service,price,duration:String(r.duration||r.shipment_duration_range||'').slice(0,60)});
+   serviceCode:service,price,insuranceFee,shippingEligibleFee:price-insuranceFee-codFee,
+   duration:String(r.duration||r.shipment_duration_range||'').slice(0,60)});
  }
  return options.sort((a,b)=>a.price-b.price).slice(0,30);
 }
@@ -44,9 +49,10 @@ export function parcelItems(verifiedItems,productDocuments){
   return result;
  });
 }
-export function shippingTotals(productTotal,providerPrice,potential){
- if(!integer(productTotal,0,100000000000)||!integer(providerPrice,0,100000000)||!integer(potential,0,100000000))fail('AMOUNT_INVALID');
- const applied=Math.min(providerPrice,potential);
+export function shippingTotals(productTotal,providerPrice,potential,shippingEligibleFee=providerPrice){
+ if(!integer(productTotal,0,100000000000)||!integer(providerPrice,0,100000000)||
+    !integer(potential,0,100000000)||!integer(shippingEligibleFee,0,providerPrice))fail('AMOUNT_INVALID');
+ const applied=Math.min(shippingEligibleFee,potential);
  return Object.freeze({productTotal,shippingFee:providerPrice,shippingDiscount:applied,total:productTotal+providerPrice-applied});
 }
 function signature(secret,payload){return createHmac('sha256',secret).update(JSON.stringify(payload)).digest('hex')}
@@ -68,11 +74,13 @@ export function verifyOption(secret,token,uid,quoteHash,destinationPostal,now=Da
  if(!integer(payload.price,0,100000000)||!integer(payload.discount,0,payload.price))fail('SHIPPING_QUOTE_INVALID');
  return payload;
 }
-export async function biteshipRates({originPostal,destinationPostal,couriers,items,apiKey,fetchImpl=fetch}){
+export async function biteshipRates({originPostal,destinationPostal,couriers,items,apiKey,insuranceValue=0,fetchImpl=fetch}){
  if(!POSTAL.test(String(originPostal))||!POSTAL.test(String(destinationPostal)))fail('POSTAL_REQUIRED',422);
  if(!COURIER.test(String(couriers||'')))fail('COURIERS_NOT_CONFIGURED',503);
  if(!apiKey)fail('SHIPPING_PROVIDER_NOT_CONFIGURED',503);
- const request={origin_postal_code:Number(originPostal),destination_postal_code:Number(destinationPostal),couriers,items};
+ if(!integer(insuranceValue,0,100000000))fail('INSURANCE_AMOUNT_INVALID',422);
+ const request={origin_postal_code:Number(originPostal),destination_postal_code:Number(destinationPostal),couriers,items,
+  ...(insuranceValue>0?{courier_insurance:insuranceValue}:{})};
  let response;
  try{response=await fetchImpl('https://api.biteship.com/v1/rates/couriers',{
   method:'POST',headers:{Authorization:apiKey,'Content-Type':'application/json'},body:JSON.stringify(request),signal:AbortSignal.timeout(7500)});
@@ -80,7 +88,7 @@ export async function biteshipRates({originPostal,destinationPostal,couriers,ite
  if(!response.ok)fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
  let data;try{data=await response.json()}catch{fail('SHIPPING_PROVIDER_UNAVAILABLE',503)}
  if(data?.success!==true)fail('SHIPPING_PROVIDER_UNAVAILABLE',503);
- const options=courierOptions(data.pricing);
+ const options=courierOptions(data.pricing,insuranceValue>0);
  if(!options.length)fail('SHIPPING_NO_SERVICE',422);
  return options;
 }

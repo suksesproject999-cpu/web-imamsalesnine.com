@@ -108,17 +108,18 @@ function showInvoice(data,{preservePosition=false}={}){
  const hasPotential=rawPotential!==null&&rawPotential!==undefined&&
   Number.isSafeInteger(Number(rawPotential))&&Number(rawPotential)>=0;
  line(breakdown,'Voucher ongkir',shippingName||'Tidak digunakan');
- line(breakdown,'Diskon ongkir diterapkan',shippingSelected&&appliedShipping===0?'Belum diterapkan':rupiah(appliedShipping));
- if(shippingSelected){
+ const shippingFee=Number.isSafeInteger(totals.shippingFee)&&totals.shippingFee>=0?totals.shippingFee:null;
+ line(breakdown,'Diskon ongkir diterapkan',shippingFee===null&&shippingSelected&&appliedShipping===0?'Belum diterapkan':rupiah(appliedShipping));
+ if(shippingSelected&&shippingFee===null){
   line(breakdown,'Potensi diskon ongkir',hasPotential?
    'Hingga '+rupiah(rawPotential)+' (menunggu biaya pengiriman)':
    'Menunggu konfirmasi biaya pengiriman');
  }
 
- line(breakdown,'Ongkos kirim',Number.isFinite(Number(data.shippingCost))&&data.shippingCost!==undefined?rupiah(data.shippingCost):'Dikonfirmasi penjual');
- const total=el('div','nexai-invoice-line nexai-invoice-total');total.append(el('span','','Total produk setelah diskon'),el('strong','',rupiah(totals.totalBayar)));breakdown.append(total);
+ line(breakdown,'Ongkos kirim',shippingFee!==null?rupiah(shippingFee):Number.isFinite(Number(data.shippingCost))&&data.shippingCost!==undefined?rupiah(data.shippingCost):'Dikonfirmasi penjual');
+ const total=el('div','nexai-invoice-line nexai-invoice-total');total.append(el('span','',shippingFee!==null?'Total pembayaran final':'Total produk setelah diskon'),el('strong','',rupiah(totals.totalBayar)));breakdown.append(total);
  if(data.catatan){const notes=section('Catatan pelanggan');notes.append(el('p','nexai-invoice-footnote',data.catatan))}
- const foot=el('p','nexai-invoice-footnote','Total produk di atas belum termasuk biaya kirim. Potongan ongkir final mengikuti biaya pengiriman yang dikonfirmasi penjual. Ini bukan bukti pembayaran; nomor pesanan bukan nomor resi.');
+ const foot=el('p','nexai-invoice-footnote',shippingFee!==null?'Total pembayaran sudah termasuk biaya kirim setelah diskon yang tercatat. Ini bukan bukti transfer; nomor pesanan bukan nomor resi.':'Total produk di atas belum termasuk biaya kirim. Potongan ongkir final mengikuti biaya pengiriman yang dikonfirmasi penjual. Ini bukan bukti pembayaran; nomor pesanan bukan nomor resi.');
  invoiceBody.append(foot);
  const copy=el('button','nexai-invoice-primary','Salin nomor pesanan');copy.type='button';copy.addEventListener('click',()=>copyId(id,copy));invoiceBody.append(copy);reportAction(data,invoiceBody);
  invoice.hidden=false;

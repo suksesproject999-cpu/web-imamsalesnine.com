@@ -10,12 +10,13 @@ import {quoteCheckout,CheckoutQuoteError,MAX_CHECKOUT_LINES} from './checkout-qu
 import {CHECKOUT_VOUCHERS} from './checkout-vouchers.mjs';
 import {usageForVoucher} from './checkout-voucher-usage.mjs';
 import {allocationPlan,stockPatches} from './checkout-stock.mjs';
+import {verifyOption,shippingTotals,ShippingError,parcelItems} from './shipping-quote.mjs';
 
 const ID=/^[A-Za-z0-9_-]{1,120}$/;
 const NONCE=/^[A-Za-z0-9_-]{16,100}$/;
 const CUSTOMER_FIELDS=['nama','wa','email','provinsi','kota','kodepos','alamat'];
 const ALLOWED_QUOTE=['action','items','voucherCodes'];
-const ALLOWED_CREATE=[...ALLOWED_QUOTE,'requestId','customer','ekspedisi','catatan','quoteHash'];
+const ALLOWED_CREATE=[...ALLOWED_QUOTE,'requestId','customer','ekspedisi','catatan','quoteHash','shippingQuoteToken'];
 const OWN=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const hash=s=>createHash('sha256').update(s).digest('hex');
 export class CheckoutServerError extends Error{
@@ -59,8 +60,9 @@ function normalize(body,creating){
  if(typeof body.requestId!=='string'||!NONCE.test(body.requestId))fail('REQUEST_ID_INVALID');
  if(typeof body.quoteHash!=='string'||!/^[a-f0-9]{64}$/.test(body.quoteHash))fail('QUOTE_HASH_REQUIRED');
  if(!str(body.ekspedisi,1,100)||!body.ekspedisi.trim()||!str(body.catatan,0,500))fail('SHIPPING_INVALID');
+ if(body.shippingQuoteToken!==undefined && (typeof body.shippingQuoteToken!=='string'||body.shippingQuoteToken.length>3000))fail('SHIPPING_QUOTE_INVALID');
  return {...request,requestId:body.requestId,quoteHash:body.quoteHash,customer:customerCheck(body.customer),
-   ekspedisi:body.ekspedisi.trim(),catatan:body.catatan.trim()};
+   ekspedisi:body.ekspedisi.trim(),catatan:body.catatan.trim(),shippingQuoteToken:body.shippingQuoteToken||null};
 }
 function indexSeed(seed){
  if(!Array.isArray(seed))fail('SEED_CATALOG_UNAVAILABLE',503);
@@ -168,13 +170,15 @@ function summary(quote){return {quoteHash:quoteHash(quote),version:quote.version
  totals:quote.totals,vouchers:quote.vouchers,stockStatus:quote.stockStatus,
  warnings:quote.warnings,shippingPotential:quote.shippingPotential};}
 function receipt(order,duplicate=false){return {orderId:order.orderId,orderNumber:order.orderNumber||order.orderId,totals:order.totals,
-  items:order.items,vouchers:order.vouchers,duplicate,checkoutStatus:order.status,
+  items:order.items,vouchers:order.vouchers,...(order.shipping?{shipping:order.shipping}:{}),
+  duplicate,checkoutStatus:order.status,
   paymentDueAt:order.paymentDueAt?.toDate?.()?.toISOString?.()||
    (order.paymentDueAt instanceof Date?order.paymentDueAt.toISOString():null)};}
 function payloadDigest(data){
  const codes=data.voucherCodes||{};
  return hash(JSON.stringify({items:data.items,voucherCodes:{product:codes.product||'',shipping:codes.shipping||''},
-  customer:data.customer,ekspedisi:data.ekspedisi,catatan:data.catatan,quoteHash:data.quoteHash}));
+  customer:data.customer,ekspedisi:data.ekspedisi,catatan:data.catatan,quoteHash:data.quoteHash,
+   ...(data.shippingQuoteToken?{shippingQuoteToken:data.shippingQuoteToken}:{})}));
 }
 // R3: a customer-facing 12-character order number, while Firestore document ID
 // remains stable for stock reservations, voucher claims and request idempotency.
@@ -214,7 +218,8 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
  const map=new Map(productRefs.map((x,i)=>[x.id,docs[i]]));
  const products=prepareProducts(req.items,seed,map);
  const quote=quoteFor(req,products,entitlementsFromUsage(usages),now);
- return {...summary(quote),voucherUsage:Object.fromEntries(usages)};
+ return {...summary(quote),voucherUsage:Object.fromEntries(usages),
+  finalShippingRequired:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true'};
 }
 /** Read-only, authenticated voucher balance for the customer's voucher sheet. */
 export async function voucherStatusForUser({db,uid,now=Date.now(),voucherLedgerReady=false}){
@@ -273,6 +278,40 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   const quote=quoteFor(req,products,entitlementsFromUsage(usages),Date.now());
   // Prevent price / voucher / variant changes between quote and order creation.
   if(quoteHash(quote)!==req.quoteHash)fail('QUOTE_CHANGED',409);
+  // R13: shipping total is NEVER accepted as a browser number. It is reconstructed
+  // from a five-minute HMAC courier quote bound to UID, product quote and postal code.
+  const finalShipping=process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true';
+  let payableTotals={...quote.totals},shippingRecord=null;
+  if(finalShipping){
+   if(!req.shippingQuoteToken)fail('SHIPPING_QUOTE_REQUIRED',409);
+   let signed;
+   try{signed=verifyOption(process.env.IMAMSTORE_SHIPPING_SECRET,req.shippingQuoteToken,uid,
+     quoteHash(quote),req.customer.kodepos,Date.now());}
+   catch(e){if(e instanceof ShippingError)fail(e.code,e.status);throw e}
+   const parcel=parcelItems(quote.items,products);
+   const parcelHash=hash(JSON.stringify(parcel));
+   if(signed.parcelHash!==parcelHash || signed.originPostal!==process.env.IMAMSTORE_ORIGIN_POSTAL)
+    fail('SHIPPING_PARCEL_CHANGED',409);
+   const insuranceValue=process.env.IMAMSTORE_SHIPPING_INSURANCE_ENABLED==='true'
+    ?parcel.reduce((n,i)=>n+i.value*i.quantity,0):0;
+   if(signed.insuranceValue!==insuranceValue)fail('SHIPPING_INSURANCE_MISMATCH',409);
+   if(!Number.isSafeInteger(signed.insuranceFee)||signed.insuranceFee<0||
+      !Number.isSafeInteger(signed.shippingEligibleFee)||signed.shippingEligibleFee<0||
+      signed.insuranceFee+signed.shippingEligibleFee>signed.price)fail('SHIPPING_QUOTE_INVALID',409);
+   const label=String(signed.label||'');
+   if(!label||label.length>100||/[\x00-\x1f\x7f]/.test(label)||label!==req.ekspedisi)fail('SHIPPING_COURIER_MISMATCH',409);
+   let shippingTotal;
+   try{shippingTotal=shippingTotals(quote.totals.totalBayar,signed.price,
+      Number(quote.vouchers?.shipping?.potentialDiscount||0),signed.shippingEligibleFee);}
+   catch(e){if(e instanceof ShippingError)fail(e.code,e.status);throw e}
+   if(shippingTotal.shippingDiscount!==signed.discount)fail('SHIPPING_QUOTE_MISMATCH',409);
+   payableTotals={...quote.totals,shippingFee:shippingTotal.shippingFee,
+     shippingDiscount:shippingTotal.shippingDiscount,totalBayar:shippingTotal.total};
+   shippingRecord={provider:'biteship',courier:signed.courier,service:signed.service,label,
+     fee:shippingTotal.shippingFee,discount:shippingTotal.shippingDiscount,insuranceFee:signed.insuranceFee,
+     quotedAt:new Date(signed.expiresAt-5*60000),quoteExpiresAt:new Date(signed.expiresAt)};
+  }else if(req.shippingQuoteToken){fail('SHIPPING_FINAL_NOT_ENABLED',409)}
+
   const rateSnap=snapshots[snapshots.length-1];
   const count=rateSnap.exists?rateSnap.data()?.count:0;
   if(!Number.isSafeInteger(count)||count<0||count>=6)fail('ORDER_RATE_LIMITED',429);
@@ -285,7 +324,8 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   // Time is authoritative server time. Legacy R1 orders without dueAt are excluded from auto-expiry.
   const paymentDueAt=expiryEnabled?new Date(Date.now()+60*60_000):null;
   const order={orderId:meta.order.id,orderNumber:meta.orderNumber,uid,customer:req.customer,ekspedisi:req.ekspedisi,
-   catatan:req.catatan,items:quote.orderItems.map(i=>({...i})),totals:{...quote.totals},
+   catatan:req.catatan,items:quote.orderItems.map(i=>({...i})),totals:payableTotals,
+   ...(shippingRecord?{shipping:shippingRecord}:{}),
    vouchers:{...quote.vouchers},status:'checkout_created',channel:'whatsapp',
    createdAt:timestamp,updatedAt:timestamp,...(paymentDueAt?{paymentDueAt}:{})};
   for(const [id,patch] of stockWrites)tx.set(db.collection('cms_products').doc(id),patch,{merge:true});

@@ -14528,6 +14528,7 @@ function getTotals(order){
   shippingVoucherName:maybe(shippingName ?? t.voucherOngkir ?? order.voucherOngkir,''),
   shippingPotential,
   shippingDiscount:Number(t.shippingDiscount ?? t.diskonOngkir ?? order.shippingDiscount ?? 0)||0,
+  shippingFee:Number.isSafeInteger(t.shippingFee)&&t.shippingFee>=0?t.shippingFee:null,
   totalBayar:Number(t.totalBayar ?? t.total ?? order.totalBayar ?? 0)||0
  };
 }
@@ -14560,17 +14561,17 @@ function field(label,value){const wrap=el('div','nine-kv');wrap.append(el('stron
    ['Voucher produk',t.productVoucherName||'-'],
    ['Diskon produk','- '+money(t.productDiscount)],
    ['Voucher ongkir',t.shippingVoucherName||'Tidak digunakan'],
-   ['Diskon ongkir diterapkan',t.shippingVoucherName!=='-'&&t.shippingDiscount===0?
+   ['Diskon ongkir diterapkan',t.shippingFee===null&&t.shippingVoucherName!=='-'&&t.shippingDiscount===0?
     'Belum diterapkan':'- '+money(t.shippingDiscount)],
-   ...(t.shippingVoucherName!=='-'?[[
+   ...(t.shippingFee===null && t.shippingVoucherName!=='-'?[[
     'Potensi diskon ongkir',t.shippingPotential!==null?
       'Hingga '+money(t.shippingPotential)+' (menunggu biaya pengiriman)':
       'Menunggu konfirmasi biaya pengiriman'
    ]]:[]),
-   ['Ongkos kirim',maybe(order.ongkirLabel||order.shipping?.costLabel||order.shippingCostLabel,'Dikonfirmasi penjual')],
+   ['Ongkos kirim',t.shippingFee!==null?money(t.shippingFee):maybe(order.ongkirLabel||order.shipping?.costLabel||order.shippingCostLabel,'Dikonfirmasi penjual')],
   ];
   lines.forEach(([k,v])=>{const line=el('div','nine-summary-line');line.append(el('span','',k),el('strong','',String(v)));box.append(line);});
-  const total=el('div','nine-summary-line total');total.append(el('span','','Total produk setelah diskon'),el('strong','',money(t.totalBayar)));box.append(total);
+  const total=el('div','nine-summary-line total');total.append(el('span','',t.shippingFee!==null?'Total pembayaran final':'Total produk setelah diskon'),el('strong','',money(t.totalBayar)));box.append(total);
   return box;
  }
  // R3: Order status uses a keyboard-friendly dialog, never the browser's native select UI.

@@ -78,6 +78,15 @@ const MESSAGES={
  LINE_COUNT_INVALID:'Maksimal 10 jenis produk per pesanan.',
  CUSTOMER_INVALID:'Alamat dan data penerima perlu diperiksa.',
  SHIPPING_INVALID:'Pilihan ekspedisi atau catatan tidak sesuai.',
+ SHIPPING_QUOTE_REQUIRED:'Pilih pengiriman dan periksa total pembayaran terlebih dahulu.',
+ SHIPPING_QUOTE_EXPIRED:'Tarif pengiriman sudah berubah atau melewati batas waktu. Periksa lagi tarifnya.',
+ SHIPPING_QUOTE_INVALID:'Tarif pengiriman tidak dapat diverifikasi. Periksa kembali pilihan kurir.',
+ SHIPPING_QUOTE_MISMATCH:'Tarif atau isi pesanan berubah. Pilih kurir kembali.',
+ SHIPPING_COURIER_MISMATCH:'Pilihan kurir berubah. Pilih pengiriman kembali.',
+ SHIPPING_PARCEL_CHANGED:'Berat atau ukuran produk berubah. Periksa kembali ongkir.',
+ SHIPPING_INSURANCE_MISMATCH:'Biaya perlindungan pengiriman berubah. Pilih kurir kembali.',
+ SHIPPING_FINAL_NOT_ENABLED:'Pengiriman otomatis belum dapat digunakan untuk pesanan ini.',
+ SHIPPING_PROVIDER_UNAVAILABLE:'Tarif pengiriman belum dapat diperiksa. Coba beberapa saat lagi.',
 };
 function respond(status,obj,origin=''){
  const h=new Headers({'Content-Type':'application/json; charset=utf-8',
