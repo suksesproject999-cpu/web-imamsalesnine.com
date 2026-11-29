@@ -19,6 +19,11 @@ const termsReady=()=>!!$('refTermsBody')?.checked&&!!$('refTermsFooter')?.checke
 const shippingStageActive=()=>true; // R25: never expose legacy shipping in production checkout
 const ready=()=>!busy&&!committed&&selected().length>0&&shippingOfferReady()&&termsReady();
 function refresh(){
+ if(!$('s5Draft')?.classList.contains('open')){
+   // The cart owns its subtotal and checkout button. No shipping UI work here.
+   if(!busy&&!committed)button.disabled=true;
+   return;
+ }
  if(shippingUi.option&&(!shippingOfferReady()||shippingUi.signature!==shippingSignature()))clearShipping('Alamat, produk, atau voucher berubah. Periksa ongkir kembali.');
  button.disabled=!ready();button.setAttribute('aria-disabled',String(button.disabled));
  const select=$('refShipping');const parent=select?.closest('section');
@@ -271,15 +276,8 @@ function updateVoucherMessage(){
   }
  }
 }
-function syncCartTotals(){
- if(!$('s5Cart')?.classList.contains('open')||$('s5Draft')?.classList.contains('open'))return;
- const offer=shippingOfferReady()?shippingUi.option:null;
- const total=$('s5CartTotal');
- const p=window.imamstoreV43?.cartTotals?.();
- const productOnly=Math.max(0,Number(p?.subtotal||0)-Number(p?.productDiscount||0));
- const next=offer?'Total '+money(offer.total):'Subtotal '+money(productOnly);
- if(total&&total.textContent!==next)total.textContent=next;
-}
+/* R27: total keranjang sepenuhnya dimiliki modul keranjang/V43.
+   Checkout tidak mengubah sticky keranjang atau menghitung ongkir saat masih belanja. */
 function updateOfficialTotals(){
  if(!shippingStageActive())return;
  if(!$('imamShippingDiscountValue')){
@@ -300,7 +298,7 @@ function updateOfficialTotals(){
  const label=$('imamShippingTotalHint');if(label)label.textContent=o?'Total pembayaran':'Total produk';
  if(!busy&&!committed)button.textContent='Buat Pesanan';
  const notice=$('refCheckoutWarning');if(notice&&!busy&&!committed)notice.textContent='';
- updateVoucherMessage();syncSheetSummary();syncCartTotals();
+ updateVoucherMessage();syncSheetSummary();
 }
 function clearShipping(message='Pilih ekspedisi untuk melihat ongkos kirim.'){
  if(shippingUi.inflight){try{shippingUi.inflight.abort()}catch{}shippingUi.inflight=null;}
@@ -368,7 +366,7 @@ function syncSheetSummary(){
    if(value==='Dihitung Admin'||value==='Menunggu admin'||value==='Ongkir dikonfirmasi admin.')el.textContent='—';
   }
  }
- syncHeaderWarehouse();syncCartTotals();
+ syncHeaderWarehouse();
 }
 
 function setupShippingUi(){
@@ -505,7 +503,7 @@ let lastAutoAttempt='';let autoTimer=0;
 function scheduleAutomaticQuote(force=false,delay=90){
  clearTimeout(autoTimer);
  autoTimer=setTimeout(()=>{
-  const active=$('s5Cart')?.classList.contains('open')||$('s5Draft')?.classList.contains('open');
+  const active=$('s5Draft')?.classList.contains('open');
   if(!active||!warehouseSelected()||!courierSelected()||!address()||busy||committed)return;
   const user=firebase?.auth?.()?.currentUser;if(!user||user.isAnonymous)return;
   if(shippingOfferReady())return;
@@ -1059,51 +1057,73 @@ console.warn('[ImamStore R9 developer] Checkout diagnostic (tanpa alamat/nomor t
 if(technicalCode==='permission-denied'&&diagnostic.preflight==='passed') console.warn('[ImamStore R9 developer] Lokal valid, permintaan ditolak server. Periksa Firestore Rules /orders/{orderId}, provider Auth, dan rules yang benar-benar terbit. App Check enforcement yang OFF tidak mematikan Security Rules.');
 const assistanceCode=technicalCode==='permission-denied'?'IS-C02':technicalCode==='failed-precondition'?'IS-C03':technicalCode.startsWith('auth/')?'IS-C04':technicalCode.includes('network')||technicalCode==='unavailable'?'IS-C05':'IS-C01';
 await popup('error',customerMessage.title,customerMessage.text+' Kode bantuan: '+assistanceCode+'.')}finally{busy=false;button.textContent=committed?'Pesanan tercatat':'Buat Pesanan';refresh()}}
-/* Reset guard hanya setelah checkout benar-benar ditutup dan sesi baru dibuka. */
-const checkoutPanel=$('s5Draft');let lastOpen=!!checkoutPanel?.classList.contains('open');
-if(checkoutPanel)new MutationObserver(()=>{
- const now=checkoutPanel.classList.contains('open');
- if(now&&!lastOpen){committed=false;pendingOrderId=null;lastAttemptMeta=null;pendingSecureCreate=null;window.imamstoreCheckoutLastError=null;window.imamstoreCheckoutLastAttempt=null;if(!shippingOfferReady())clearShipping('');button.textContent='Buat Pesanan';if(note)note.textContent='';refresh();scheduleAutomaticQuote()}
- lastOpen=now;
-}).observe(checkoutPanel,{attributes:true,attributeFilter:['class']});
-/* Penangkap awal mencegah handler lain mengirim ulang ketika transaksi sudah commit. */
-checkoutPanel?.addEventListener('click',e=>{
- if(!committed||!e.target.closest('#refPlaceOrder'))return;
- e.preventDefault();e.stopImmediatePropagation();
-},true);
-setupShippingUi();button.onclick=submit;
-const reconcileQuote=()=>{if(shippingUi.option&&shippingUi.signature!==shippingSignature())clearShipping('');
- if(shippingUi.loading&&shippingUi.requestSignature!==shippingSignature())clearShipping('');
- refresh();scheduleAutomaticQuote()};
-document.addEventListener('imamstore:quote-refresh',reconcileQuote);
-window.addEventListener('imamstore:quote-updated',reconcileQuote);
-for(const id of ['refTermsBody','refTermsFooter'])$(id)?.addEventListener('change',refresh);
-for(const id of ['s5CartItems','s5DraftItems']){const el=$(id);if(el)new MutationObserver(()=>{refresh();scheduleAutomaticQuote()}).observe(el,{childList:true,subtree:true})}
-for(const id of ['s5Cart','s5Draft']){const el=$(id);if(el)new MutationObserver(()=>{mountOriginEntrypoints();refresh();scheduleAutomaticQuote()}).observe(el,{attributes:true,attributeFilter:['class']})}
-window.addEventListener('storage',()=>{refresh();scheduleAutomaticQuote()});
-const modalContent=$('refModalContent');if(modalContent)new MutationObserver(()=>queueMicrotask(()=>{enhanceAddressSelect();syncSheetSummary()})).observe(modalContent,{childList:true});
-new MutationObserver(m=>{if(m.some(x=>[...x.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.nf-sheet-backdrop,.ref-modal')||n.querySelector?.('.nf-sheet')))))queueMicrotask(syncSheetSummary)}).observe(document.body,{childList:true});
-// The older cart/checkout view still recalculates DOM totals independently.
-// Reconcile both READY and PENDING states immediately, never flashing a fake total.
-for(const id of ['s5CartTotal','refCheckoutFooterTotal','s5DraftTotal']){
- const node=$(id);if(!node)continue;
- new MutationObserver(()=>{
-  if(id==='s5CartTotal'){syncCartTotals();return;}
-  if(!$('s5Draft')?.classList.contains('open'))return;
-  const offer=shippingOfferReady()?shippingUi.option:null;
-  let expected='';
-  if(id==='refCheckoutFooterTotal')expected=offer?money(offer.total):shippingUi.loading?'Menghitung…':'Menunggu ongkir';
-  else{
-   const base=window.imamstoreV43?.checkoutTotals?.();
-   const subtotal=Number(base?.subtotal)-Number(base?.productDiscount||0);
-   expected=offer?money(offer.total):Number.isFinite(subtotal)?money(subtotal):money(0);
-  }
-  if(node.textContent!==expected)node.textContent=expected;
- }).observe(node,{childList:true,characterData:true,subtree:true});
+/* R27: lifecycle dan events punya satu pemilik. Semua pembaruan
+   merupakan event-driven; tidak ada observer total, observer disabled, atau interval polling. */
+const checkoutPanel=$('s5Draft');
+let lastOpen=Boolean(checkoutPanel?.classList.contains('open'));
+let uiTimer=0;
+function queueCheckoutRefresh(quote=false){
+ if(!checkoutPanel?.classList.contains('open'))return;
+ clearTimeout(uiTimer);
+ uiTimer=setTimeout(()=>{
+  if(!checkoutPanel.classList.contains('open'))return;
+  try{refresh();if(quote)scheduleAutomaticQuote();}
+  catch(e){console.error('[ImamStore] Tampilan checkout gagal diperbarui',e);}
+ },60);
 }
-new MutationObserver(()=>{const blocked=!ready();if(button.disabled!==blocked){button.disabled=blocked;button.setAttribute('aria-disabled',String(blocked));}})
- .observe(button,{attributes:true,attributeFilter:['disabled']});
-setInterval(()=>{refresh();mountOriginEntrypoints()},1800);
-if(note)note.textContent='';refresh();
+if(checkoutPanel){
+ new MutationObserver(()=>{
+  const now=checkoutPanel.classList.contains('open');
+  if(now===lastOpen)return;
+  lastOpen=now;
+  if(now){
+   committed=false;pendingOrderId=null;lastAttemptMeta=null;pendingSecureCreate=null;
+   window.imamstoreCheckoutLastError=null;window.imamstoreCheckoutLastAttempt=null;
+   if(!shippingOfferReady())clearShipping('');
+   button.textContent='Buat Pesanan';if(note)note.textContent='';
+   mountOriginEntrypoints();queueCheckoutRefresh(true);
+  }else{
+   clearTimeout(uiTimer);
+   if(shippingUi.inflight){try{shippingUi.inflight.abort()}catch(_){}}
+   shippingUi.inflight=null;shippingUi.loading=false;
+  }
+ }).observe(checkoutPanel,{attributes:true,attributeFilter:['class']});
+ checkoutPanel.addEventListener('click',e=>{
+   if(!committed||!e.target.closest('#refPlaceOrder'))return;
+   e.preventDefault();e.stopImmediatePropagation();
+ },true);
+}
+setupShippingUi();button.onclick=submit;
+const quoteChanged=()=>{
+ if(!checkoutPanel?.classList.contains('open'))return;
+ if(shippingUi.option&&shippingUi.signature!==shippingSignature())clearShipping('');
+ if(shippingUi.loading&&shippingUi.requestSignature!==shippingSignature())clearShipping('');
+ queueCheckoutRefresh(true);
+};
+document.addEventListener('imamstore:quote-refresh',quoteChanged);
+window.addEventListener('imamstore:quote-updated',quoteChanged);
+document.addEventListener('imamstore:cart-line-updated',quoteChanged);
+document.addEventListener('nine:cartchange',quoteChanged);
+window.addEventListener('storage',quoteChanged);
+for(const id of ['refTermsBody','refTermsFooter'])$(id)?.addEventListener('change',()=>queueCheckoutRefresh(false));
+// The delivery address can change without a localStorage event in the same tab.
+// This observer only READS the address node; it never modifies it.
+const addressSummary=$('refAddressSummary');
+if(addressSummary)new MutationObserver(()=>{
+ if(!checkoutPanel?.classList.contains('open'))return;
+ if(shippingUi.option&&shippingUi.signature!==shippingSignature())clearShipping('');
+ queueCheckoutRefresh(true);
+}).observe(addressSummary,{childList:true,characterData:true,subtree:true});
+// The legacy summary sheet may be inserted dynamically; synchronize once per open.
+let sheetTimer=0;
+const sheetHost=$('refModalContent');
+if(sheetHost)new MutationObserver(()=>{
+  if(!checkoutPanel?.classList.contains('open'))return;
+  clearTimeout(sheetTimer);sheetTimer=setTimeout(()=>{
+   try{enhanceAddressSelect();syncSheetSummary()}catch(e){console.warn('Rincian',e)}
+  },100);
+}).observe(sheetHost,{childList:true});
+if(note)note.textContent='';
+if(lastOpen)queueCheckoutRefresh(true);
 window.imamstoreOriginalCheckout=Object.freeze({ready,submit,version:'v51-r14-secure-transport-ready'});
 })();
