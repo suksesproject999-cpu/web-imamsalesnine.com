@@ -93,11 +93,11 @@ export default async function handler(request){
     const windowStart=Number(data?.windowStart)||0;
     const reset=now-windowStart>=5*60_000||windowStart>now;
     const count=reset?0:Number(data?.requestCount)||0;
-    if(count>=3)return {limited:true};
+    if(count>=30)return {limited:true};
     tx.set(ref,{uid,windowStart:reset?now:windowStart,requestCount:count+1},{merge:true});
     return {allowed:true};
    });
-   if(state.limited)return reply(429,{success:false,code:'SHIPPING_RATE_LIMITED',message:'Silakan coba lagi dalam beberapa menit.'},origin);
+   if(state.limited)return reply(429,{success:false,code:'SHIPPING_RATE_LIMITED',message:'Ongkir sedang sibuk. Silakan coba kembali.'},origin);
    options=state.cached;
    if(!options){
     // Quote each actual fulfillment origin. These API requests may be billed.
@@ -128,6 +128,9 @@ export default async function handler(request){
    SHIPPING_WAREHOUSE_UNAVAILABLE:'Lokasi pengiriman ini sedang tidak tersedia.',PRODUCT_WEIGHT_UNAVAILABLE:'Berat kirim produk belum lengkap.',
    SHIPPING_NO_SERVICE:'Belum ada J&T/JNE untuk salah satu paket.',SHIPPING_PROVIDER_UNAVAILABLE:'Tarif ekspedisi belum tersedia.',
    SHIPPING_PROVIDER_QUOTA_EXHAUSTED:'Ongkir sedang tidak tersedia. Hubungi toko sebelum membayar.',
+   SHIPPING_PROVIDER_RATE_LIMITED:'Ongkir sedang sibuk. Coba kembali beberapa saat lagi.',
+   SHIPPING_COURIER_NOT_ACTIVATED:'Layanan kurir ini belum aktif. Silakan pilih ekspedisi lain.',
+   SHIPPING_ROUTE_UNAVAILABLE:'Belum ada layanan pengiriman untuk alamat ini.',
    SHIPPING_VARIANT_NOT_FOUND:'Varian produk berubah. Periksa kembali keranjang.'};
   return reply(status,{success:false,code,message:messages[code]||'Tarif belum dapat dihitung. Coba lagi atau hubungi toko.'},origin);
  }
