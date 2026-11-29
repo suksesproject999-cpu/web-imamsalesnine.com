@@ -88,22 +88,22 @@ function secureError(code,status=0){
  e.publicMessage=secureTexts[c]||'Checkout belum dapat diproses. Silakan coba kembali.';
  return e;
 }
-async function secureCall(user,body){
+async function secureCall(user,body,signal){
  const token=await user.getIdToken();
  if(!token)throw secureError('SESSION_INVALID',401);
  let response;
  try{response=await fetch(SECURE_API,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-  body:JSON.stringify(body),credentials:'same-origin',cache:'no-store'})}
- catch(_){throw secureError('CHECKOUT_UNAVAILABLE')}
+  body:JSON.stringify(body),credentials:'same-origin',cache:'no-store',signal})}
+ catch(e){if(e?.name==='AbortError')throw e;throw secureError('CHECKOUT_UNAVAILABLE')}
  let data;
  try{data=await response.json()}catch(_){throw secureError('CHECKOUT_UNAVAILABLE',response.status)}
  if(!response.ok||data?.success!==true)throw secureError(data?.code||'CHECKOUT_UNAVAILABLE',response.status);
  return data;
 }
-async function shippingRatesCall(user,body,multiWarehouse=false){
+async function shippingRatesCall(user,body,multiWarehouse=false,signal){
  const token=await user.getIdToken();if(!token)throw secureError('SESSION_INVALID',401);
  let response;try{response=await fetch(multiWarehouse?SHIPPING_MULTI_FINAL_API:SHIPPING_API,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-  body:JSON.stringify(body),cache:'no-store',credentials:'same-origin'});}catch{throw secureError('CHECKOUT_UNAVAILABLE')}
+  body:JSON.stringify(body),cache:'no-store',credentials:'same-origin',signal});}catch(e){if(e?.name==='AbortError')throw e;throw secureError('CHECKOUT_UNAVAILABLE')}
  let data;try{data=await response.json()}catch{throw secureError('CHECKOUT_UNAVAILABLE',response.status)}
  if(!response.ok||!data?.success)throw secureError(data?.code||'CHECKOUT_UNAVAILABLE',response.status);
  return data;
@@ -111,7 +111,7 @@ async function shippingRatesCall(user,body,multiWarehouse=false){
 /* R19: optional pre-order shipping selector, owned by the existing checkout controller.
  * Existing order path stays available ONLY when backend declares final shipping disabled.
  * When backend declares final required, no order can be created without a signed quote. */
-const shippingUi={option:null,quoteHash:'',signature:'',loading:false,pendingAuto:false,mode:'required',serial:0,preview:null,offers:[],warehouses:[],warehouseId:'',warehouseLoaded:false};
+const shippingUi={option:null,quoteHash:'',signature:'',loading:false,pendingAuto:false,mode:'required',serial:0,preview:null,offers:[],warehouses:[],warehouseId:'',warehouseLoaded:false,inflight:null,requestSignature:''};
 // Short-lived, memory-only signed quote cache. Never cache guessed or unsigned prices.
 const signedRateCache=new Map();
 const COURIER_NAMES=Object.freeze({jne:'JNE REG',jnt:'J&T Express EZ'});
@@ -275,7 +275,9 @@ function syncCartTotals(){
  if(!$('s5Cart')?.classList.contains('open')||$('s5Draft')?.classList.contains('open'))return;
  const offer=shippingOfferReady()?shippingUi.option:null;
  const total=$('s5CartTotal');
- const next=offer?'Total '+money(offer.total):'Total Menunggu ongkir';
+ const p=window.imamstoreV43?.cartTotals?.();
+ const productOnly=Math.max(0,Number(p?.subtotal||0)-Number(p?.productDiscount||0));
+ const next=offer?'Total '+money(offer.total):'Subtotal '+money(productOnly);
  if(total&&total.textContent!==next)total.textContent=next;
 }
 function updateOfficialTotals(){
@@ -301,6 +303,8 @@ function updateOfficialTotals(){
  updateVoucherMessage();syncSheetSummary();syncCartTotals();
 }
 function clearShipping(message='Pilih ekspedisi untuk melihat ongkos kirim.'){
+ if(shippingUi.inflight){try{shippingUi.inflight.abort()}catch{}shippingUi.inflight=null;}
+ shippingUi.requestSignature='';
  shippingUi.option=null;shippingUi.quoteHash='';shippingUi.signature='';shippingUi.preview=null;shippingUi.offers=[];
  // Any previous in-flight response belongs to an obsolete origin/cart.
  shippingUi.serial++;shippingUi.loading=false;shippingUi.pendingAuto=false;
@@ -453,19 +457,21 @@ async function checkShipping(){
  const lines=selected(),a=address();
  if(!lines.length||lines.length>10){shippingMessage('Pilih 1–10 jenis produk terlebih dahulu.','warning');return}
  const issues=window.imamstoreCustomerCheckoutR7?.validateSavedAddress(a)||[];
- if(issues.length){shippingMessage('Lengkapi alamat pengiriman sebelum memeriksa ongkir.','warning');await window.imamstoreCustomerCheckoutR7?.promptAddress(issues);return}
+ if(issues.length){if($('s5Draft')?.classList.contains('open')){shippingMessage('Lengkapi alamat pengiriman terlebih dahulu.','warning');}return}
  const user=firebase?.auth?.()?.currentUser;
- if(!user||user.isAnonymous){shippingMessage('Masuk ke akun pelanggan terlebih dahulu.','warning');await window.nexaiRequireCustomerLogin?.();return}
+ if(!user||user.isAnonymous){if($('s5Draft')?.classList.contains('open'))shippingMessage('Masuk ke akun untuk melihat tarif.','warning');return}
  const {items,serverLines,problems}=collectCheckoutLines(lines);
  if(problems.length){shippingMessage(problems.slice(0,2).join(' · '),'warning');return}
  const voucher=window.imamstoreV43?.getVouchers?.()||{},voucherCodes={product:String(voucher.product?.id||''),shipping:String(voucher.shipping?.id||'')};
  const signature=shippingSignature(),serial=++shippingUi.serial;
+ const inflight=new AbortController();shippingUi.inflight=inflight;shippingUi.requestSignature=signature;
+ const deadline=setTimeout(()=>inflight.abort(),12000);
  shippingUi.loading=true;shippingUi.pendingAuto=false;shippingUi.option=null;shippingUi.quoteHash='';shippingUi.signature='';shippingUi.offers=[];
  refresh();
  const trigger=$('imamShippingCheck');if(trigger){trigger.disabled=true;trigger.textContent='Menghitung ongkir…';}
  shippingMessage('Sedang memeriksa ongkos kirim…');
  try{
-  const quote=await secureCall(user,{action:'quote',items:serverLines,voucherCodes});
+  const quote=await secureCall(user,{action:'quote',items:serverLines,voucherCodes},inflight.signal);
   if(serial!==shippingUi.serial)return;
   if(signature!==shippingSignature()){clearShipping('Alamat, voucher atau produk berubah. Periksa ongkir kembali.');return;}
   const pricing=($('s5Draft')?.classList.contains('open')?window.imamstoreV43?.checkoutTotals?.():window.imamstoreV43?.cartTotals?.())||{};
@@ -475,15 +481,16 @@ async function checkShipping(){
   const body={items:serverLines,voucherCodes,destinationPostal:String(a.postal||a.kodepos||''),warehouseId:warehouseSelected()};
   if(!quote.finalShippingRequired||!quote.multiWarehouseFinal)throw secureError('SHIPPING_FINAL_NOT_ENABLED');
   shippingUi.mode='required';refresh();
-  const rates=await shippingRatesCall(user,body,true);
+  const rates=await shippingRatesCall(user,body,true,inflight.signal);
   if(serial!==shippingUi.serial)return;
   if(signature!==shippingSignature()){clearShipping('Alamat, voucher atau produk berubah. Periksa ongkir kembali.');return;}
   if(!rates?.finalPaymentReady||rates.quoteHash!==quote.quoteHash)throw secureError('SHIPPING_QUOTE_INVALID');
   renderShippingOffers(rates,signature,quote);
  }catch(err){if(serial===shippingUi.serial){
-  const msg=err?.publicMessage||'Tarif belum tersedia. Periksa kembali alamat pengiriman.';
+  const msg=err?.name==='AbortError'?'Ongkir belum berhasil diperiksa. Coba lagi.':err?.publicMessage||'Tarif belum tersedia. Periksa kembali alamat pengiriman.';
   clearShipping(msg);
  }}finally{
+  clearTimeout(deadline);if(shippingUi.inflight===inflight)shippingUi.inflight=null;
   // An older request may finish AFTER the customer changes warehouse.
   // Never allow that response to clear the newer request's loading state.
   if(serial===shippingUi.serial){
@@ -502,7 +509,10 @@ function scheduleAutomaticQuote(force=false,delay=90){
   if(!active||!warehouseSelected()||!courierSelected()||!address()||busy||committed)return;
   const user=firebase?.auth?.()?.currentUser;if(!user||user.isAnonymous)return;
   if(shippingOfferReady())return;
-  if(shippingUi.loading){shippingUi.pendingAuto=true;return;}
+  if(shippingUi.loading){
+   if(shippingUi.requestSignature===shippingSignature())return;
+   clearShipping(''); // A new cart/warehouse/address invalidates the request in flight.
+  }
   if(restoreSignedRateCache())return;
   const signature=shippingSignature()+'|'+courierSelected();
   if(!force&&lastAutoAttempt===signature)return;
@@ -1062,7 +1072,9 @@ checkoutPanel?.addEventListener('click',e=>{
  e.preventDefault();e.stopImmediatePropagation();
 },true);
 setupShippingUi();button.onclick=submit;
-const reconcileQuote=()=>{if(shippingUi.option&&shippingUi.signature!==shippingSignature())clearShipping('');refresh();scheduleAutomaticQuote()};
+const reconcileQuote=()=>{if(shippingUi.option&&shippingUi.signature!==shippingSignature())clearShipping('');
+ if(shippingUi.loading&&shippingUi.requestSignature!==shippingSignature())clearShipping('');
+ refresh();scheduleAutomaticQuote()};
 document.addEventListener('imamstore:quote-refresh',reconcileQuote);
 window.addEventListener('imamstore:quote-updated',reconcileQuote);
 for(const id of ['refTermsBody','refTermsFooter'])$(id)?.addEventListener('change',refresh);

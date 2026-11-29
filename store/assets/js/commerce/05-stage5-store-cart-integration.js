@@ -215,11 +215,25 @@
  const current=variantPrice(p,v||null);if(!Number.isFinite(current)||current<=0){warnings.push({code:'price-unknown',name:line.nama,variant:line.varian,key:line.key});continue}
  if(current!==Number(line.harga)){warnings.push({code:'price-changed',name:line.nama,variant:line.varian,key:line.key,oldPrice:line.harga,newPrice:current});continue}
  checked.push({...line,harga:current})}
- if(warnings.length){showCheckoutAvailabilityDialog(warnings);return false}
+ /* IMAMSTORE_R26_NONBLOCKING_CART: open cart checkout without waiting for shipping.
+    Never weaken signed-quote and server-side checkout validation. */
+ if(warnings.length){
+   if(draftOrigin==='detail'){showCheckoutAvailabilityDialog(warnings); return false}
+   const found=new Set(checked.map(x=>String(x.key)));
+   for(const line of data){if(!found.has(String(line.key)))checked.push({...line});}
+   window.__imamstoreCartPreflightWarnings=warnings.slice(0,5);
+ }else window.__imamstoreCartPreflightWarnings=[];
  if(!checked.length)return false;window.__nexaiCheckoutLines=checked.map((x,i)=>({...x,__checkoutLineId:'checkout-'+i+'-'+String(x.key)}));window.__nexaiCheckoutMode=draftOrigin;draftItems=window.__nexaiCheckoutLines;window.imamstoreV43?.beginCheckout?.(draftOrigin);cartPanel.classList.remove('open');draft.classList.add('open');document.body.classList.add('stage4-detail-open');
  let notice=document.getElementById('nineVoucherReconcileNotice');
  if(!notice){notice=document.createElement('div');notice.id='nineVoucherReconcileNotice';notice.setAttribute('role','status');notice.hidden=true;el('s5DraftItems')?.before(notice)}
  notice.hidden=true;notice.textContent='';
+ let preflight=document.getElementById('imamR26CartPreflightNotice');
+ if(!preflight){preflight=document.createElement('p');preflight.id='imamR26CartPreflightNotice';preflight.setAttribute('role','status');
+ preflight.style.cssText='margin:8px 0;padding:10px 12px;border-radius:10px;background:#fff4e5;color:#74420a;font-size:13px';
+ el('s5DraftItems')?.before(preflight);}
+ const changed=window.__imamstoreCartPreflightWarnings||[];
+ preflight.hidden=!changed.length;
+ preflight.textContent=changed.length?'Periksa kembali stok, varian, atau harga produk sebelum membuat pesanan.':'';
  const target=el('s5DraftItems');target.replaceChildren();checked.forEach(x=>target.append(row(x,false)));text('s5DraftTotal','SIMULASI — bukan pesanan. Subtotal (belum termasuk ongkir): '+total(checked));window.imamstoreV43?.publishQuote?.();document.dispatchEvent(new Event('imamstore:quote-refresh'));return true}
  document.addEventListener('imamstore:catalog-updated',()=>{const before=localStorage.getItem(STORAGE);const data=read();if(data.length&&before!==localStorage.getItem(STORAGE)){renderCart();window.imamstoreV43?.sync?.();window.imamstoreRefreshCartBadge?.()}});
  document.addEventListener('imamstore:cart-line-updated',()=>{
