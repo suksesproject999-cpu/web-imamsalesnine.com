@@ -95,7 +95,7 @@
    if(!isValid(b,card.dataset.walletCode)){updateCard(card,'Jatah belum dapat diperiksa.','Coba Lagi','retry',false,'error');continue}
    const held=b.reserved,remaining=b.remaining;
    let status=b.status==='expired'?'Masa berlaku berakhir':remaining===0?
-    (held>0?`Jatah masih dipakai pada ${held} pesanan`:'Jatah 5 kali telah habis'):
+    (held>0?`Jatah masih dipakai pada ${held} pesanan`:`Jatah ${b.limit} kali telah habis`):
     `Sisa ${remaining}/${b.limit}${held>0?` · ${held} dalam pesanan aktif`:''}`;
    if(isSaved)status='Tersimpan · '+status;
    if(isSaved){updateCard(card,status,'Hapus','unsave');continue}

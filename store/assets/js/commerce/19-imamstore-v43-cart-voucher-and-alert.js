@@ -137,7 +137,7 @@ const voucherError=Object.freeze({
  VOUCHER_HISTORY_UNAVAILABLE:'Riwayat penggunaan voucher sedang tidak tersedia. Silakan coba lagi.',
  VOUCHER_HISTORY_TOO_LARGE:'Voucher pada akun ini perlu bantuan toko. Hubungi layanan pelanggan.',
  VOUCHER_ALREADY_USED:'Jatah voucher untuk akun kamu sudah habis.',
- VOUCHER_LIMIT_REACHED:'Voucher ini sudah digunakan 5 kali oleh akun kamu.',
+ VOUCHER_LIMIT_REACHED:'Batas penggunaan voucher ini sudah tercapai.',
  VOUCHER_RESERVED:'Voucher ini masih digunakan pada pesanan lain yang aktif.',
  VOUCHER_MINIMUM_NOT_MET:'Total belanja belum memenuhi minimum penggunaan voucher.',
  VOUCHER_EXPIRED:'Masa berlaku voucher sudah berakhir.',
@@ -363,7 +363,7 @@ function openVoucher(){
  modal('<div class="v43-compact-sheet v43-voucher-sheet">'+
  '<header class="v43-compact-head"><h2>Voucher & Promo</h2><p>Pilih satu voucher produk dan satu voucher ongkir.</p></header>'+
  '<div class="v43-compact-scroll"><div class="ref-v43-voucher-input"><input id="v43VoucherCode" placeholder="Masukkan kode voucher" autocomplete="off" aria-label="Kode voucher"><button type="button" id="v43VoucherApply">Gunakan</button></div><p id="v43VoucherFeedback" role="status" aria-live="polite" hidden></p>'+
- '<div id="v43VoucherList"></div><p class="v43-compact-hint">Setiap jenis voucher dapat digunakan maksimal 5 kali per akun. Pesanan aktif menahan jatah sementara. Potongan ongkir dihitung setelah biaya kirim ditentukan.</p></div>'+
+ '<div id="v43VoucherList"></div></div>'+
  '<footer class="v43-compact-foot"><span id="v43SelectionCount" role="status"></span><button class="ref-green" type="button" id="v43VoucherDone">Selesai</button></footer></div>',root=>{
   const selectedCount=Object.values(chosen).filter(Boolean).length;
   root.querySelector('#v43SelectionCount').textContent=selectedCount?selectedCount+' voucher dipilih':'Belum ada voucher dipilih';
@@ -386,7 +386,8 @@ function openVoucher(){
    row.querySelector('.ref-v43-voucher-icon').innerHTML='<i class="fa-solid '+v.icon+'" aria-hidden="true"></i>';
    const title=row.querySelector('b'); title.textContent=v.name+' · '+(v.type==='product_percent'?v.discount+'%':money(v.discount));
    const expiry=v.expired?new Date(v.expired+'T00:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}):'Tidak dibatasi';
-   row.querySelector('small').textContent='Min. '+money(v.min)+' · Sampai '+expiry;
+   const limitPerAccount=Number(v.maxUsesPerAccount);
+row.querySelector('small').textContent='Min. '+money(v.min)+' · Sampai '+expiry+(Number.isSafeInteger(limitPerAccount)&&limitPerAccount>0?' · Maks. '+limitPerAccount+' kali/akun':'');
    const stateLabel=row.querySelector('.v43-voucher-state');
    stateLabel.textContent=active?'✓ Dipilih':ok?'Siap digunakan':'Belum memenuhi minimum belanja';
    const btn=row.querySelector('.ref-v43-choose');
@@ -421,7 +422,7 @@ function useVoucherCatalog(data){
   id:v.code,name:v.name,description:v.description||'',type:v.type,
   discount:Number(v.discount),min:Number(v.minimumSubtotal),maxDiscount:v.maxDiscount,
   expired:v.expiresOn,icon:v.type==='shipping_fixed'?'fa-truck':v.type==='product_percent'?'fa-percent':'fa-tags',
-  limit:v.maxUsesPerAccount+' Voucher / Akun'
+  maxUsesPerAccount:Number(v.maxUsesPerAccount),limit:'Maksimal '+Number(v.maxUsesPerAccount)+' kali per akun'
  }));
  vouchers=list;
  for(const scope of ['cart','checkout'])for(const slot of ['product','shipping']){
