@@ -6,60 +6,61 @@ const read=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]')||[]}catch
 const products=()=>{try{return typeof window.imamstoreV29?.products==='function'?window.imamstoreV29.products():[]}catch{return []}};
 let selectedAddress=null,cartEdit=false,modalReturnFocus=null;
 const modal=document.createElement('div');modal.className='ref-modal';modal.hidden=true;modal.innerHTML='<div class="ref-modal-panel" role="dialog" aria-modal="true"><div class="ref-drag-handle" aria-hidden="true"></div><button class="ref-modal-close" aria-label="Tutup">×</button><div id="refModalContent"></div></div>';document.body.append(modal);
-/* IMAMSTORE_R30_SINGLE_SHEET_TRANSITION */
-// One CSS transition. V42 alone manages touch/swipe.
+/* IMAMSTORE_R36_UX_CLEAN: modal Rincian uses one soft entry, V42 alone owns drag. */
 const modalPanel=modal.querySelector('.ref-modal-panel');
-let entryFrame=0, entrySerial=0, endEntry=null;
+let entryFrame=0,entrySerial=0,entryEnd=null;
 function resetEntry(){
  entrySerial++;
  if(entryFrame){cancelAnimationFrame(entryFrame);entryFrame=0;}
- if(endEntry){modalPanel.removeEventListener('transitionend',endEntry);endEntry=null;}
+ if(entryEnd){modalPanel.removeEventListener('transitionend',entryEnd);entryEnd=null;}
  modalPanel.style.transition='none';
  modalPanel.style.removeProperty('transform');
+ modalPanel.style.removeProperty('opacity');
+ modalPanel.style.removeProperty('will-change');
 }
 function closeModal(){
- resetEntry();
- modal.hidden=true;
- modal.classList.remove('ref-fullpage');
+ resetEntry();modal.hidden=true;modal.classList.remove('ref-fullpage');
  modalPanel.style.removeProperty('transition');
  document.body.style.removeProperty('overflow');
- if(modalReturnFocus?.isConnected)modalReturnFocus.focus();
+ if(modalReturnFocus?.isConnected)modalReturnFocus.focus({preventScroll:true});
 }
 function showModal(html,init){
  modalReturnFocus=document.activeElement;
- resetEntry();
- const content=$('refModalContent');
- // Build the entire content while hidden; avoid displaying half-built totals.
- modal.hidden=true;
- content.innerHTML=html;
+ resetEntry();modal.hidden=true;
+ const content=$('refModalContent');content.innerHTML=html;
  if(init)init(content);
- // IMAMSTORE_R31_PREPAINT_RINCIAN: prepare checkout figures before any sheet movement.
- document.dispatchEvent(new CustomEvent('imamstore:reference-modal-prepared',{detail:{kind:content.querySelector('h2')?.textContent?.trim()||''}}));
+ // Rincian is completely prepared before it can be seen; preserve R31 sync contract.
+ document.dispatchEvent(new CustomEvent('imamstore:reference-modal-prepared',{
+  detail:{kind:content.querySelector('h2')?.textContent?.trim()||''}
+ }));
  modalPanel.scrollTop=0;
  const breakdown=content.querySelector('h2')?.textContent?.trim()==='Rincian Pesanan';
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
  const animate=breakdown&&!reduced;
- if(animate)modalPanel.style.transform='translate3d(0,100%,0)';
- modal.hidden=false;
- document.body.style.overflow='hidden';
- if(!animate){modalPanel.style.removeProperty('transition');return;}
- // Commit the offscreen frame before the transform transition begins.
- void modalPanel.offsetHeight;
+ if(animate){
+  modalPanel.style.transition='none';
+  modalPanel.style.transform='translate3d(0,22px,0)';
+  modalPanel.style.opacity='0.96';
+  modalPanel.style.willChange='transform,opacity';
+ }
+ modal.hidden=false;document.body.style.overflow='hidden';
+ if(!animate)return;
+ // Commit one initial frame; move only 22px, never spring up from 100% height.
+ void modalPanel.offsetWidth;
  const serial=entrySerial;
  entryFrame=requestAnimationFrame(()=>{
   entryFrame=0;
   if(serial!==entrySerial||modal.hidden)return;
-  modalPanel.style.transition='transform 255ms cubic-bezier(.22,.8,.25,1)';
-  endEntry=e=>{
+  modalPanel.style.transition='transform 300ms cubic-bezier(.22,.76,.18,1),opacity 240ms ease-out';
+  entryEnd=e=>{
    if(e.target!==modalPanel||e.propertyName!=='transform')return;
-   modalPanel.removeEventListener('transitionend',endEntry);
-   endEntry=null;
+   modalPanel.removeEventListener('transitionend',entryEnd);entryEnd=null;
    if(serial!==entrySerial)return;
-   // Keep transform at zero: no WAAPI cancel that can snap the panel back.
    modalPanel.style.transition='none';
+   modalPanel.style.removeProperty('will-change');
   };
-  modalPanel.addEventListener('transitionend',endEntry);
-  modalPanel.style.transform='translate3d(0,0,0)';
+  modalPanel.addEventListener('transitionend',entryEnd);
+  modalPanel.style.transform='translate3d(0,0,0)';modalPanel.style.opacity='1';
  });
 }
 modal.querySelector('.ref-modal-close').onclick=closeModal;modal.addEventListener('click',e=>{if(e.target===modal)closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.hidden)closeModal()});

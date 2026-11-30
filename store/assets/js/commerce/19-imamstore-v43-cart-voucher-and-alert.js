@@ -51,6 +51,29 @@ function alertUI(text){voucherFeedback(text,'error')}
 // Read-only per-account balance; checkout quote/create remain authoritative.
 // No quota is stored in localStorage and no technical backend message reaches customers.
 let voucherUsageSequence=0;
+/* R36.1: one non-authoritative 25-second balance read per account; server validates use. */
+const voucherQuotaCache=new Map();
+async function loadVoucherBalance(user){
+ const key=String(user.uid),old=voucherQuotaCache.get(key);
+ if(old?.until>Date.now()&&old.vouchers)return old.vouchers;
+ if(old?.promise)return old.promise;
+ const promise=(async()=>{
+  const token=await voucherDeadline(user.getIdToken());
+  if(!token)throw new Error('NO_TOKEN');
+  const response=await voucherDeadline(fetch(voucherApi,{method:'POST',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+   body:JSON.stringify({action:'voucher_status'}),cache:'no-store',credentials:'same-origin'}));
+  const body=await voucherDeadline(response.json());
+  if(!response.ok||body?.success!==true||!body?.vouchers)throw new Error('STATUS_UNAVAILABLE');
+  return body.vouchers;
+ })();
+ voucherQuotaCache.set(key,{promise});
+ try{
+  const vouchers=await promise;
+  voucherQuotaCache.set(key,{until:Date.now()+25000,vouchers});
+  return vouchers;
+ }catch(err){voucherQuotaCache.delete(key);throw err}
+}
 async function refreshVoucherUsage(root,subtotal,selectedVouchers){
  const id=++voucherUsageSequence;
  const rows=[...root.querySelectorAll('[data-voucher-code]')];
@@ -62,25 +85,22 @@ async function refreshVoucherUsage(root,subtotal,selectedVouchers){
   if(btn){btn.disabled=!enabled;btn.dataset.allowed=String(enabled)}
  };
  if(!user||user.isAnonymous){
-  for(const row of rows)update(row,'Masuk untuk melihat jatah voucher',row.dataset.eligible==='true');
+  for(const row of rows){
+   const active=row.dataset.isActive==='true',canTry=row.dataset.eligible==='true';
+   update(row,active?'✓ Dipilih':'Masuk untuk melihat jatah voucher',active||canTry);
+  }
   return;
  }
  try{
-  const token=await voucherDeadline(user.getIdToken());
-  if(!token)throw new Error('NO_TOKEN');
-  const response=await voucherDeadline(fetch(voucherApi,{method:'POST',
-   headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-   body:JSON.stringify({action:'voucher_status'}),cache:'no-store',credentials:'same-origin'}));
-  const body=await voucherDeadline(response.json());
-  if(!response.ok||body?.success!==true||!body?.vouchers)throw new Error('STATUS_UNAVAILABLE');
+  const quotas=await loadVoucherBalance(user);
   for(const row of rows){
    const v=vouchers.find(x=>x.id===row.dataset.voucherCode);if(!v)continue;
-   const quota=body.vouchers[v.id];
-   const selected=row.dataset.isActive==='true';
+   const quota=quotas[v.id],selected=row.dataset.isActive==='true';
    const minOk=subtotal>=v.min;
-   const timeOk=Date.now()<=Date.parse(v.expired+'T23:59:59.999+07:00');
+   const timeOk=!v.expired||Date.now()<=Date.parse(v.expired+'T23:59:59.999+07:00');
    if(!quota||!Number.isSafeInteger(quota.remaining))throw new Error('BAD_BALANCE');
-   const available=Math.max(0,quota.remaining),limit=Math.max(0,quota.limit),used=Math.max(0,quota.used),held=Math.max(0,quota.reserved);
+   const available=Math.max(0,quota.remaining),limit=Math.max(0,quota.limit);
+   const used=Math.max(0,quota.used),held=Math.max(0,quota.reserved);
    const actionAllowed=selected||(available>0&&minOk&&timeOk);
    let label;
    if(!timeOk||quota.status==='expired')label='Masa berlaku voucher berakhir';
@@ -94,15 +114,13 @@ async function refreshVoucherUsage(root,subtotal,selectedVouchers){
    update(row,label,actionAllowed);
   }
  }catch(err){
-  // No invented "5 left" claim when a network/auth read fails.
+  // A read-only status failure never freezes a voucher button. Redemption is server-validated.
   for(const row of rows){
-   const active=row.dataset.isActive==='true';
-   const canTry=row.dataset.eligible==='true';
-   update(row,(active?'✓ Dipilih · ':'')+'Jatah belum dapat ditampilkan. Pemeriksaan dilakukan saat digunakan.',active||canTry);
+   const active=row.dataset.isActive==='true',canTry=row.dataset.eligible==='true';
+   update(row,(active?'✓ Dipilih · ':'')+'Jatah diperiksa saat digunakan',active||canTry);
   }
  }
 }
-
 const money=n=>fmt(n);
 let vouchers=[];
 const slotOf=v=>v?.type==='shipping_fixed'?'shipping':'product';
@@ -114,7 +132,6 @@ const resetCheckoutVouchers=()=>{voucherState.checkout={product:null,shipping:nu
 
 // A quote is advisory and not a payment commitment. Checkout always validates again.
 const voucherApi='/.netlify/functions/checkout-security';
-let voucherPending=false;
 const voucherError=Object.freeze({
  VOUCHER_LEDGER_NOT_READY:'Voucher belum dapat digunakan sementara. Coba lagi nanti atau lanjut tanpa voucher.',
  VOUCHER_HISTORY_UNAVAILABLE:'Riwayat penggunaan voucher sedang tidak tersedia. Silakan coba lagi.',
@@ -202,46 +219,70 @@ async function verifyVoucherChoice(v,scope){
   throw customerError('Harga atau potongan telah berubah. Periksa total belanja, lalu coba lagi.');
  return {items,scope};
 }
-function voucherBusy(target,pending){
- const controls=document.querySelectorAll('.v43-voucher-sheet .ref-v43-choose,.v43-voucher-sheet #v43VoucherApply,.v43-voucher-sheet #v43VoucherDone');
- for(const button of controls){
-  if(pending){
-   if(!button.hasAttribute('data-voucher-label'))button.dataset.voucherLabel=button.textContent;
-   button.disabled=true;
-   button.classList.toggle('is-verifying',button===target);
-   if(button===target)button.textContent='Memeriksa…';
-  }else{
-   if(button.dataset.voucherLabel){button.textContent=button.dataset.voucherLabel;delete button.dataset.voucherLabel}
-   button.classList.remove('is-verifying');
-   if(button.classList.contains('ref-v43-choose'))button.disabled=button.dataset.allowed==='false';
-   else button.disabled=false;
+/* IMAMSTORE_R36_UX_CLEAN: immediate choice, no blocking spinner or sheet reopening. */
+const voucherAttempt={cart:{product:0,shipping:0},checkout:{product:0,shipping:0}};
+const verifiedVoucher={cart:{product:null,shipping:null},checkout:{product:null,shipping:null}};
+function paintVoucherSelection(scope){
+ const root=document.querySelector('#refModalContent .v43-voucher-sheet');
+ if(!root||scope!==currentScope())return;
+ const chosen=voucherState[scope];
+ for(const row of root.querySelectorAll('[data-voucher-code]')){
+  const v=vouchers.find(x=>x.id===row.dataset.voucherCode);if(!v)continue;
+  const slot=slotOf(v),active=chosen[slot]?.id===v.id,ok=row.dataset.eligible==='true';
+  row.classList.toggle('is-selected',active);row.dataset.isActive=String(active);
+  const btn=row.querySelector('.ref-v43-choose');
+  if(btn){
+   btn.textContent=active?'Batalkan':ok?'Gunakan':'Belum sesuai';
+   btn.disabled=!active&&!ok;btn.dataset.allowed=String(active||ok);
+   btn.classList.remove('is-verifying');btn.setAttribute('aria-pressed',String(active));
+   btn.setAttribute('aria-label',(active?'Batalkan':'Gunakan')+' '+v.name);
+   btn.onclick=()=>chooseVoucher(v,currentScope(),active,btn);
   }
+  const label=row.querySelector('.v43-voucher-state');
+  if(label){if(active)label.textContent='✓ Dipilih';else if(label.textContent?.startsWith('✓ Dipilih'))label.textContent=ok?'Siap digunakan':'Belum memenuhi minimum belanja';}
  }
- const list=document.getElementById('v43VoucherList');if(list)list.setAttribute('aria-busy',String(pending));
+ const n=Object.values(chosen).filter(Boolean).length;
+ const count=root.querySelector('#v43SelectionCount');
+ if(count)count.textContent=n?n+' voucher dipilih':'Belum ada voucher dipilih';
+}
+function applyVoucherSelection(scope){
+ sync();window.imamstoreReferenceV38?.refresh?.();
+ document.dispatchEvent(new Event('imamstore:quote-refresh'));
+ paintVoucherSelection(scope);
 }
 async function chooseVoucher(v,scope,active,target){
- if(voucherPending)return;
+ if(!v||!['cart','checkout'].includes(scope))return;
+ const slot=slotOf(v),serial=++voucherAttempt[scope][slot];
+ const previous=voucherState[scope][slot];
  if(active){
-  voucherState[scope][slotOf(v)]=null;sync();window.imamstoreReferenceV38?.refresh?.();
-  document.dispatchEvent(new Event('imamstore:quote-refresh'));
-  openVoucher();voucherFeedback('Voucher berhasil dibatalkan.','success');return;
+  voucherState[scope][slot]=null;verifiedVoucher[scope][slot]=null;applyVoucherSelection(scope);
+  voucherFeedback('Voucher dibatalkan.','success');return;
  }
- voucherPending=true;voucherFeedback('', 'info');voucherBusy(target,true);
+ // Login belongs to the existing account manager, never a fake applied coupon.
+ const user=window.firebase?.auth?.()?.currentUser;
+ if(!user||user.isAnonymous){
+  if(typeof window.nexaiRequireCustomerLogin!=='function'){
+   voucherFeedback('Masuk ke akun ImamStore untuk memakai voucher.','error');return;
+  }
+  const ok=await window.nexaiRequireCustomerLogin();
+  if(!ok||serial!==voucherAttempt[scope][slot])return;
+ }
+ const getLines=()=>(scope==='checkout'?checkoutLines():selected());
+ const before=JSON.stringify((getLines()||[]).map(x=>[x.id,x.variantId,x.key,x.qty,x.harga]));
+ voucherState[scope][slot]=v;
+ applyVoucherSelection(scope);
  try{
-  const before=JSON.stringify((scope==='checkout'?checkoutLines():selected()).map(x=>[x.id,x.variantId,x.key,x.qty,x.harga]));
   await verifyVoucherChoice(v,scope);
-  const after=JSON.stringify((scope==='checkout'?checkoutLines():selected()).map(x=>[x.id,x.variantId,x.key,x.qty,x.harga]));
-  if(scope!==currentScope()||before!==after)throw customerError('Isi keranjang berubah. Periksa pilihan produk dan coba voucher lagi.');
-  // If the user closed the sheet while checking, do not silently apply the voucher.
-  if(!document.querySelector('.v43-voucher-sheet')||document.querySelector('.ref-modal')?.hidden)return;
-  voucherState[scope][slotOf(v)]=v;
-  sync();window.imamstoreReferenceV38?.refresh?.();document.dispatchEvent(new Event('imamstore:quote-refresh'));
-  openVoucher();
-  voucherFeedback(slotOf(v)==='shipping'?'Voucher ongkir dipilih. Nilai potongan menunggu biaya pengiriman.':'Voucher dipilih. Potongan tercantum pada ringkasan, jatah digunakan setelah pesanan dibuat.','success');
+  if(serial!==voucherAttempt[scope][slot])return;
+  const after=JSON.stringify((getLines()||[]).map(x=>[x.id,x.variantId,x.key,x.qty,x.harga]));
+  if(scope!==currentScope()||before!==after)throw customerError('Isi keranjang berubah. Periksa kembali voucher.');
+  verifiedVoucher[scope][slot]=v;voucherFeedback('Voucher berhasil dipilih.','success');
  }catch(err){
-  console.warn('[ImamStore voucher diagnostics]',String(err?.code||'unknown'));
+  if(serial!==voucherAttempt[scope][slot])return;
+  if(voucherState[scope][slot]?.id===v.id){voucherState[scope][slot]=verifiedVoucher[scope][slot];applyVoucherSelection(scope);}
+  console.warn('[ImamStore voucher]',String(err?.code||'unavailable'));
   voucherFeedback(voucherErrorMessage(err),'error');
- }finally{voucherPending=false;voucherBusy(target,false)}
+ }
 }
 const eligible=(v,sum)=>!!v&&sum>=Number(v.min||0)&&(!v.expired||Date.now()<=Date.parse(v.expired+'T23:59:59.999+07:00'));
 const voucherValue=(v,sum)=>{if(!eligible(v,sum))return 0;let d=v.type==='product_percent'?Math.floor(sum*Number(v.discount||0)/100):Number(v.discount||0);if(v.maxDiscount!=null)d=Math.min(d,Number(v.maxDiscount));return Math.max(0,Math.min(sum,Math.floor(d)))};
@@ -347,9 +388,9 @@ function openVoucher(){
    const expiry=v.expired?new Date(v.expired+'T00:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}):'Tidak dibatasi';
    row.querySelector('small').textContent='Min. '+money(v.min)+' · Sampai '+expiry;
    const stateLabel=row.querySelector('.v43-voucher-state');
-   stateLabel.textContent=active?'✓ Dipilih · Memeriksa sisa penggunaan…':'Memeriksa sisa penggunaan…';
+   stateLabel.textContent=active?'✓ Dipilih':ok?'Siap digunakan':'Belum memenuhi minimum belanja';
    const btn=row.querySelector('.ref-v43-choose');
-   btn.textContent=active?'Batalkan':ok?'Gunakan':'Belum sesuai';btn.disabled=!active;btn.dataset.allowed=String(active);
+   btn.textContent=active?'Batalkan':ok?'Gunakan':'Belum sesuai';btn.disabled=!active&&!ok;btn.dataset.allowed=String(active||ok);
    btn.setAttribute('aria-pressed',String(active));
    btn.setAttribute('aria-label',(active?'Batalkan':'Gunakan')+' '+v.name);
    btn.onclick=()=>chooseVoucher(v,currentScope(),active,btn);
