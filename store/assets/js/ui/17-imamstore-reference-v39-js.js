@@ -89,6 +89,7 @@ function refreshCart(){
  $('refCartSavings').textContent=[discount?'Hemat '+money(discount):'',q?.shippingVoucher?'Voucher ongkir dipilih':''].filter(Boolean).join(' · ');
  window.imamstoreUnifiedCards?.refresh?.();
 }
+// IMAMSTORE_OFFICIAL_SHIPPING_COPY_FINAL_20261130
 function checkoutVoucherBreakdown(q){
  const breakdown=document.querySelector('#s5Draft .ref-order-breakdown');if(!breakdown)return;
  const shippingRow=[...breakdown.children].find(el=>el.textContent.includes('Ongkos Kirim'));
@@ -96,10 +97,9 @@ function checkoutVoucherBreakdown(q){
  const ensure=(id,label)=>{let row=breakdown.querySelector('#'+id);if(!row){row=document.createElement('div');row.id=id;const l=document.createElement('span'),r=document.createElement('b');l.textContent=label;row.append(l,r);breakdown.insertBefore(row,shippingRow)}return row.querySelector('b')};
  ensure('refCheckoutVoucherProductLabel','Voucher produk').textContent=q.productVoucher?.name||'Tidak dipilih';
  ensure('refCheckoutVoucherShippingLabel','Voucher ongkir').textContent=q.shippingVoucher?.name||'Tidak dipilih';
- ensure('refCheckoutShippingPotential','Potensi potongan ongkir').textContent=q.shippingVoucher?'Hingga '+money(q.shippingPotential||0):money(0);
- let note=breakdown.querySelector('#refCheckoutShippingDisclaimer');
- if(!note){note=document.createElement('p');note.id='refCheckoutShippingDisclaimer';note.className='v43-checkout-shipping-note';breakdown.insertBefore(note,breakdown.querySelector('.ref-total'))}
- note.textContent=q.shippingVoucher?'Voucher ongkir dipilih. Potongan aktual dihitung setelah admin menetapkan biaya kirim, maksimal sebesar ongkir.':'Ongkos kirim dihitung admin dan belum termasuk total belanja.';
+ // Tarif, diskon aktual, dan total dibaca dari checkout server.
+ breakdown.querySelector('#refCheckoutShippingPotential')?.remove();
+ breakdown.querySelector('#refCheckoutShippingDisclaimer')?.remove();
 }
 function refreshCheckout(){
  const quote=window.imamstoreV43?.checkoutTotals?.();if(!quote)return;
@@ -173,12 +173,26 @@ window.imamstoreOpenAddressEditorR7=()=>{
 };
 $('refAddressOpen').onclick=addressList;
 function breakdown(){
- const cartOpen=document.getElementById('s5Cart')?.classList.contains('open');const quote=cartOpen?window.imamstoreV43?.cartTotals?.():window.imamstoreV43?.checkoutTotals?.();
+ const cartOpen=document.getElementById('s5Cart')?.classList.contains('open');
+ const quote=cartOpen?window.imamstoreV43?.cartTotals?.():window.imamstoreV43?.checkoutTotals?.();
  const {count,sum,discount,total,voucher}=quote?{count:quote.count,sum:quote.subtotal,discount:quote.productDiscount,total:quote.total,voucher:quote.productVoucher}:orderTotals();
- showModal('<h2>Rincian Pesanan</h2><div id="refBreakdownLines"></div><p style="color:#777;font-size:13px">Total sementara belum termasuk ongkos kirim. Ongkir dikonfirmasi admin.</p>',root=>{
-  for(const [a,b] of [['Subtotal '+count+' produk',money(sum)],['Voucher produk',quote?.productVoucher?.name||voucher?.name||'Tidak dipilih'],['Diskon produk',discount?'- '+money(discount):money(0)],['Voucher ongkir',quote?.shippingVoucher?.name||'Tidak dipilih'],['Potensi potongan ongkir',quote?.shippingVoucher?'Hingga '+money(quote.shippingPotential||0)+' (menunggu admin)':money(0)],['Ongkos kirim','Dihitung Admin'],['Total sementara (belum ongkir)',money(total)]]){
+ // Build the complete sheet before it opens. The checkout controller then injects
+ // ONLY verified shipping and discount values through its existing prepaint event.
+ const rows=[
+  ['Subtotal '+count+' produk',money(sum)],
+  ['Voucher produk',quote?.productVoucher?.name||voucher?.name||'Tidak dipilih'],
+  ['Diskon produk',discount?'- '+money(discount):money(0)],
+  ['Voucher ongkir',quote?.shippingVoucher?.name||'Tidak dipilih'],
+  ['Ongkos kirim','—'],
+  ...(quote?.shippingVoucher?[['Diskon ongkir','—']]:[]),
+  [cartOpen?'Subtotal produk':'Total produk',money(total)]
+ ];
+ showModal('<h2>Rincian Pesanan</h2><div id="refBreakdownLines"></div>',root=>{
+  const list=root.querySelector('#refBreakdownLines');
+  for(const [label,value] of rows){
    const line=document.createElement('div');line.style.cssText='display:flex;justify-content:space-between;gap:8px;padding:15px 0;border-bottom:1px solid #eee';
-   const left=document.createElement('span'),right=document.createElement('b');left.textContent=a;right.textContent=b;line.append(left,right);root.querySelector('#refBreakdownLines').append(line);
+   const left=document.createElement('span'),right=document.createElement('b');
+   left.textContent=label;right.textContent=value;line.append(left,right);list.append(line);
   }
  });
 }
