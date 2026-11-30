@@ -435,6 +435,66 @@ function useVoucherCatalog(data){
 window.addEventListener('imamstore:voucher-catalog-ready',e=>useVoucherCatalog(e.detail?.vouchers));
 if(Array.isArray(window.imamstoreVoucherCatalog))queueMicrotask(()=>useVoucherCatalog(window.imamstoreVoucherCatalog));
 
+/* IMAMSTORE_R37_VOUCHER_AUTH_SCOPE: choices and verified discounts are account-scoped.
+   Do not modify wallet history, shopping cart, shipping quote, or server redemption. */
+let voucherOwnerAuth=null;
+let voucherOwnerUnsubscribe=null;
+let voucherOwnerUid='';
+function activeVoucherOwner(user){return user&&!user.isAnonymous?String(user.uid||''):''}
+function updateVoucherOwner(user){
+ const next=activeVoucherOwner(user);
+ if(next===voucherOwnerUid)return;
+ const previous=voucherOwnerUid;
+ voucherOwnerUid=next;
+ let hadSelection=false;
+ for(const scope of ['cart','checkout']){
+  for(const slot of ['product','shipping']){
+   const selected=Boolean(voucherState[scope][slot]||verifiedVoucher[scope][slot]);
+   hadSelection=hadSelection||selected;
+   voucherState[scope][slot]=null;
+   verifiedVoucher[scope][slot]=null;
+   // Prevent responses started for the old account from restoring discounts.
+   // A fresh guest->login tap is not invalidated when no previous choice exists.
+   if(previous||selected)++voucherAttempt[scope][slot];
+  }
+ }
+ voucherQuotaCache.clear();
+ ++voucherUsageSequence;
+ if(hadSelection){
+  sync();
+  window.imamstoreReferenceV38?.refresh?.();
+  document.dispatchEvent(new Event('imamstore:quote-refresh'));
+ }
+ paintVoucherSelection(currentScope());
+ // Do not display old-account quota labels after logout/account change.
+ const sheet=document.querySelector('#refModalContent .v43-voucher-sheet');
+ if(sheet){
+  for(const row of sheet.querySelectorAll('[data-voucher-code]')){
+   const label=row.querySelector('.v43-voucher-state');
+   if(label)label.textContent=next?'Periksa jatah voucher akun ini':'Masuk untuk melihat jatah voucher';
+  }
+ }
+}
+function bindVoucherOwner(){
+ let a;
+ try{a=window.firebase?.auth?.()}catch{return}
+ if(!a?.onAuthStateChanged||voucherOwnerAuth===a)return;
+ if(typeof voucherOwnerUnsubscribe==='function')voucherOwnerUnsubscribe();
+ voucherOwnerAuth=a;
+ voucherOwnerUid=activeVoucherOwner(a.currentUser);
+ voucherOwnerUnsubscribe=a.onAuthStateChanged(updateVoucherOwner,err=>{
+  console.warn('[ImamStore voucher auth]',String(err?.code||'auth-unavailable'));
+  // A transient auth read error is not a confirmed logout.
+ });
+}
+bindVoucherOwner();
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindVoucherOwner,{once:true});
+window.addEventListener('load',bindVoucherOwner,{once:true});
+window.addEventListener('imamstore:customer-auth',()=>{
+ bindVoucherOwner();
+ if(voucherOwnerAuth)updateVoucherOwner(voucherOwnerAuth.currentUser);
+});
+
 window.nineOpenOriginalVoucher=openVoucher;window.imamstoreOpenVoucherSheet=openVoucher;
 for(const id of ['refCartVoucher','refCheckoutVoucher']){const el=$(id);if(el)el.onclick=e=>{e.preventDefault();openVoucher()}}
 // Voucher notices stay inside the voucher sheet; global dialogs remain unchanged.

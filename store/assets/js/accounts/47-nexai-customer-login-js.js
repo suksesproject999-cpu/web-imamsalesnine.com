@@ -74,7 +74,9 @@
    if(!root.hidden)return;
    previousFocus=document.activeElement;previousOverflow=document.body.style.overflow;
    setMode('login');root.hidden=false;document.body.style.overflow='hidden';
-   requestAnimationFrame(()=>email.focus({preventScroll:true}));
+   /* IMAMSTORE_R37_LOGIN_NO_AUTO_KEYBOARD: dialog gets focus without opening Android keyboard. */
+   root.setAttribute('tabindex','-1');
+   requestAnimationFrame(()=>{if(!root.hidden)root.focus({preventScroll:true})});
   });
  };
  window.imamstoreOpenCustomerLogin=window.nexaiRequireCustomerLogin;
