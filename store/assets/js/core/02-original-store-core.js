@@ -360,7 +360,6 @@ function feature(p){
  let hash=0;for(const c of String(p.id))hash=(hash*31+c.charCodeAt(0))>>>0;
  return parts[(Math.floor(Date.now()/300000)+hash)%parts.length];
 }
-const STORE_VOUCHER_SNAPSHOT=[{"id":"BELANJA50","name":"Voucher Belanja","description":"Potongan Belanja Rp5.000","type":"product_fixed","discount":5000,"min":500000,"maxDiscount":null,"expired":"2026-12-31","icon":"fa-tags","badge":"HOT","limit":"5 Penggunaan / Akun"},{"id":"DISKON10","name":"Diskon Produk 10%","description":"Diskon produk 10%","type":"product_percent","discount":10,"min":100000,"maxDiscount":500,"expired":"2026-12-31","icon":"fa-percent","badge":"PROMO","limit":"5 Penggunaan / Akun"},{"id":"ONGKIR5","name":"Diskon Ongkir","description":"Potongan Ongkir Rp5.000","type":"shipping_fixed","discount":5000,"min":500000,"maxDiscount":null,"expired":"2026-12-31","icon":"fa-truck","badge":"HEMAT","limit":"5 Penggunaan / Akun"}];
 let activeVouchers=[];
 function validVoucher(v){
  if(!v||!v.id||!v.name)return false;
@@ -369,20 +368,21 @@ function validVoucher(v){
 }
 async function loadStoreVouchers(){
  try{
-  let data;
-  try {
-    const response=await fetch('/store/vouchers.json',{cache:'no-store'});
-    if(!response.ok)throw Error('HTTP '+response.status);
-    data=await response.json();
-  } catch(e) {
-    console.warn('Voucher JSON tidak tersedia, memakai salinan voucher dari paket:',e);
-    data=STORE_VOUCHER_SNAPSHOT;
-  }
+  /* R35_CATALOG_STORE: public catalog is generated from the same policies as checkout. */
+  const response=await fetch('/.netlify/functions/voucher-cms',{cache:'no-store'});
+  if(!response.ok)throw new Error('VOUCHER_CATALOG_UNAVAILABLE');
+  const result=await response.json();
+  if(result.success!==true||!Array.isArray(result.vouchers))throw new Error('VOUCHER_CATALOG_UNAVAILABLE');
+  window.imamstoreVoucherCatalog=result.vouchers;
+  const data=result.vouchers.map(v=>({id:v.code,name:v.name,description:v.description||'',
+   type:v.type,discount:v.discount,min:v.minimumSubtotal,maxDiscount:v.maxDiscount,
+   expired:v.expiresOn,limit:'Maks. '+v.maxUsesPerAccount+' kali / akun'}));
   activeVouchers=Array.isArray(data)?data.filter(validVoucher):[];
   const section=$('voucherSection'),rail=$('storeVouchers');
   section.classList.toggle('hidden',!activeVouchers.length);
-  rail.innerHTML=activeVouchers.map(v=>`<article class="store-voucher"><i class="fa-solid fa-ticket voucher-icon"></i><div><b>${esc(v.name)}</b><small>${esc(v.description||'')} · Min. ${money(v.min||0)}</small><small>Berlaku sampai ${esc(v.expired||'sesuai ketentuan')}</small><small>Gunakan saat checkout jika memenuhi syarat</small></div></article>`).join('');
+  rail.innerHTML=activeVouchers.map(v=>`<article class="store-voucher" data-voucher-code="${esc(v.id)}"><i class="fa-solid fa-ticket voucher-icon"></i><div><b>${esc(v.name)}</b><small>${esc(v.description||'')} · Min. ${money(v.min||0)}</small><small>Berlaku sampai ${esc(v.expired||'sesuai ketentuan')}</small><small>Gunakan saat checkout jika memenuhi syarat</small></div></article>`).join('');
   render();
+  window.dispatchEvent(new CustomEvent('imamstore:voucher-catalog-ready',{detail:{vouchers:result.vouchers}}));
  }catch(e){console.warn('Voucher Store:',e);$('voucherSection').classList.add('hidden')}
 }
 

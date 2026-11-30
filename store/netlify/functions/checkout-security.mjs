@@ -66,7 +66,7 @@ const MESSAGES={
  VOUCHER_HISTORY_TOO_LARGE:'Riwayat voucher akun perlu ditinjau admin.',
  VOUCHER_ALREADY_USED:'Voucher sudah pernah dipakai akun ini.',
  VOUCHER_RESERVED:'Semua jatah voucher sedang digunakan pada pesanan aktif.',
- VOUCHER_LIMIT_REACHED:'Voucher ini sudah digunakan sebanyak 5 kali oleh akun kamu.',
+ VOUCHER_LIMIT_REACHED:'Jatah voucher untuk promo ini sudah habis.',
  VOUCHER_UNAVAILABLE:'Voucher tidak tersedia untuk pesanan ini.',
  VOUCHER_EXPIRED:'Voucher sudah berakhir.',
  VOUCHER_MINIMUM_NOT_MET:'Minimal pembelian voucher belum terpenuhi.',

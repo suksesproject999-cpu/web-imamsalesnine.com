@@ -104,11 +104,7 @@ async function refreshVoucherUsage(root,subtotal,selectedVouchers){
 }
 
 const money=n=>fmt(n);
-const vouchers=[
- {id:'BELANJA50',name:'Voucher Belanja',description:'Potongan Belanja Rp5.000',type:'product_fixed',discount:5000,min:500000,maxDiscount:null,expired:'2026-12-31',icon:'fa-tags',limit:'Maksimal 5 penggunaan per akun'},
- {id:'DISKON10',name:'Diskon Produk 10%',description:'Diskon produk 10%',type:'product_percent',discount:10,min:100000,maxDiscount:500,expired:'2026-12-31',icon:'fa-percent',limit:'Maksimal 5 penggunaan per akun'},
- {id:'ONGKIR5',name:'Diskon Ongkir',description:'Potongan Ongkir Rp5.000',type:'shipping_fixed',discount:5000,min:500000,maxDiscount:null,expired:'2026-12-31',icon:'fa-truck',limit:'Maksimal 5 penggunaan per akun'}
-];
+let vouchers=[];
 const slotOf=v=>v?.type==='shipping_fixed'?'shipping':'product';
 const voucherState={cart:{product:null,shipping:null},checkout:{product:null,shipping:null}};
 const checkoutActive=()=>!!($('s5Draft')?.classList.contains('open')&&Array.isArray(window.__nexaiCheckoutLines));
@@ -377,6 +373,26 @@ function sync(){const lines=read(),sel=selected(),all=lines.length>0&&sel.length
  const total=$('s5CartTotal');if(total)total.textContent='Subtotal '+money(pricing.total);const totalQty=lines.reduce((n,x)=>n+Math.max(0,Number(x.qty)||0),0);const badge=$('refCartCount');if(badge)badge.textContent='('+totalQty+')';/* ImamStore badge single-writer R2: badge header/floating belongs only to module 42. */window.imamstoreRefreshCartBadge?.();const savings=$('refCartSavings');if(savings)savings.textContent=[pricing.discount?'Hemat '+money(pricing.discount):'',pricing.shippingVoucher?'Voucher ongkir dipilih':''].filter(Boolean).join(' · ');const btn=$('s5Checkout');if(btn){btn.textContent='Checkout ('+count+')';btn.disabled=count===0}publishQuote(); }
 // Selection events are handled exclusively by the checkbox onchange in sync().
 // Cart, checkout and detail route to this voucher sheet; original voucher policy is not yet restored.
+/* R35_DYNAMIC_CART_VOUCHERS */
+function useVoucherCatalog(data){
+ if(!Array.isArray(data))return;
+ const list=data.filter(v=>v&&/^[A-Z0-9_]{3,40}$/.test(v.code)).map(v=>({
+  id:v.code,name:v.name,description:v.description||'',type:v.type,
+  discount:Number(v.discount),min:Number(v.minimumSubtotal),maxDiscount:v.maxDiscount,
+  expired:v.expiresOn,icon:v.type==='shipping_fixed'?'fa-truck':v.type==='product_percent'?'fa-percent':'fa-tags',
+  limit:v.maxUsesPerAccount+' Voucher / Akun'
+ }));
+ vouchers=list;
+ for(const scope of ['cart','checkout'])for(const slot of ['product','shipping']){
+  const old=voucherState[scope][slot];
+  if(!old)continue;
+  voucherState[scope][slot]=list.find(v=>v.id===old.id)||null;
+ }
+ publishQuote();
+}
+window.addEventListener('imamstore:voucher-catalog-ready',e=>useVoucherCatalog(e.detail?.vouchers));
+if(Array.isArray(window.imamstoreVoucherCatalog))queueMicrotask(()=>useVoucherCatalog(window.imamstoreVoucherCatalog));
+
 window.nineOpenOriginalVoucher=openVoucher;window.imamstoreOpenVoucherSheet=openVoucher;
 for(const id of ['refCartVoucher','refCheckoutVoucher']){const el=$(id);if(el)el.onclick=e=>{e.preventDefault();openVoucher()}}
 // Voucher notices stay inside the voucher sheet; global dialogs remain unchanged.

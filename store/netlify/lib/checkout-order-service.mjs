@@ -7,7 +7,8 @@
  */
 import {createHash} from 'node:crypto';
 import {quoteCheckout,CheckoutQuoteError,MAX_CHECKOUT_LINES} from './checkout-quote.mjs';
-import {CHECKOUT_VOUCHERS} from './checkout-vouchers.mjs';
+import {listVoucherCatalog,listVoucherCatalogInTransaction,VoucherCatalogError} from './voucher-catalog.mjs';
+/* R35_DYN_VOUCHERS: same policy collection for quote, order and admin */
 import {usageForVoucher} from './checkout-voucher-usage.mjs';
 import {allocationPlan,stockPatches} from './checkout-stock.mjs';
 import {verifyOption,shippingTotals,ShippingError,parcelItems} from './shipping-quote.mjs';
@@ -100,7 +101,7 @@ function voucherCodesFrom(request){
 }
 function claimsFor(db,uid,codes){return codes.map(code=>({code,ref:db.collection('checkout_voucher_claims').doc(hash('voucher\0'+uid+'\0'+code))}));}
 function redemptionRefs(db,uid,request){
- return claimsFor(db,uid,voucherCodesFrom(request).filter(code=>CHECKOUT_VOUCHERS.some(v=>v.code===code&&v.maxUsesPerAccount!=null)));
+ return claimsFor(db,uid,voucherCodesFrom(request));
 }
 const CANCELLED=new Set(['cancelled','canceled','dibatalkan','batal','rejected','ditolak','expired','kedaluwarsa']);
 const FINISHED=new Set(['completed','complete','paid','confirmed','delivered','selesai','lunas']);
@@ -108,7 +109,7 @@ const statusOf=order=>String(order?.status||'').trim().toLowerCase();
 const statusUsage=order=>CANCELLED.has(statusOf(order))?'cancelled':FINISHED.has(statusOf(order))?'used':'reserved';
 /** Verify historical usage from authoritative Firestore orders, including legacy voucher-name snapshots.
  * Fail closed if history cannot be read completely. This is a bounded bridge until migration. */
-async function readVoucherHistory(db,uid,codes){
+async function readVoucherHistory(db,uid,codes,policies){
  if(!codes.length)return new Map();
  const collection=db.collection('orders');
  if(typeof collection.where!=='function')return null; // older in-memory mocks only
@@ -121,13 +122,14 @@ async function readVoucherHistory(db,uid,codes){
   const order=doc.data();
   if(order?.uid!==uid)continue;
   for(const code of codes){
-   const v=CHECKOUT_VOUCHERS.find(x=>x.code===code);
+   const v=policies.find(x=>x.code===code);
    if(!v)continue;
    const productName=String(order?.vouchers?.product||order?.totals?.productVoucherName||'').trim();
    const shipping=order?.vouchers?.shipping;
    const shippingName=String((typeof shipping==='object'&&shipping?shipping.name:shipping)||order?.totals?.shippingVoucherName||'').trim();
    const shippingCode=typeof shipping==='object'&&shipping?String(shipping.code||''):'';
-   const applied=v.type==='shipping_fixed'?(shippingCode===code||shippingName===v.name):productName===v.name;
+   const applied=v.type==='shipping_fixed'?(shippingCode===code||order?.voucherCodes?.shipping===code||shippingName===v.name):
+    (order?.voucherCodes?.product===code||productName===v.name);
    if(!applied)continue;
    const entry=result.get(code);entry.orders.push(doc.id);
    const state=statusUsage(order);
@@ -136,11 +138,11 @@ async function readVoucherHistory(db,uid,codes){
  }
  return result;
 }
-async function usageForClaims({db,uid,claims,ledger,history,voucherLedgerReady=false,readOrder}){
+async function usageForClaims({db,uid,claims,ledger,history,policies,voucherLedgerReady=false,readOrder}){
  const result=new Map();
  for(let i=0;i<claims.length;i++){
   const {code}=claims[i];
-  const policy=CHECKOUT_VOUCHERS.find(v=>v.code===code);
+  const policy=policies.find(v=>v.code===code);
   if(!policy||!Number.isSafeInteger(policy.maxUsesPerAccount))fail('TRUSTED_VOUCHERS_INVALID');
   let usage;
   try{usage=await usageForVoucher({db,uid,code,maxUses:policy.maxUsesPerAccount,
@@ -162,9 +164,9 @@ function entitlementsFromUsage(usages){
  }
  return result;
 }
-function quoteFor(request,products,entitlement,now){
+function quoteFor(request,products,entitlement,now,policies){
  return quoteCheckout({items:request.items,voucherCodes:request.voucherCodes},{products,
-  vouchers:CHECKOUT_VOUCHERS,voucherEntitlements:entitlement,now,stockPolicy:'strict'});
+  vouchers:policies,voucherEntitlements:entitlement,now,stockPolicy:'strict'});
 }
 /* Bind buyer consent to exactly one server-verified quote (including names, variant IDs, price and vouchers).
  * This is not an authorization token; server recalculates it in the Firestore transaction. */
@@ -211,16 +213,24 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
  verifiedUser(uid);
  if(!db||typeof db.collection!=='function')fail('SERVER_CONFIG_INVALID',503);
  const req=normalize(body,false),seed=indexSeed(seedCatalog);
+ const policies=await listVoucherCatalog(db,{now});
  const productRefs=[...new Set(req.items.map(x=>x.productId))].map(id=>({id,ref:db.collection('cms_products').doc(id)}));
  const claims=redemptionRefs(db,uid,req);
  const docs=await Promise.all(productRefs.map(x=>x.ref.get()));
  const ledger=await Promise.all(claims.map(x=>x.ref.get()));
- const history=await readVoucherHistory(db,uid,claims.map(x=>x.code));
- const usages=await usageForClaims({db,uid,claims,ledger,history,voucherLedgerReady,
+ const history=await readVoucherHistory(db,uid,claims.map(x=>x.code),policies);
+ const usages=await usageForClaims({db,uid,claims,ledger,history,policies,voucherLedgerReady,
   readOrder:ref=>ref.get()});
  const map=new Map(productRefs.map((x,i)=>[x.id,docs[i]]));
  const products=prepareProducts(req.items,seed,map);
- const quote=quoteFor(req,products,entitlementsFromUsage(usages),now);
+ for(const {code} of claims){
+  const policy=policies.find(x=>x.code===code);
+  if(policy?.maxTotalUses==null)continue;
+  const cap=await db.collection('checkout_voucher_capacity').doc(code).get();
+  const used=cap.exists?Number(cap.data()?.totalReserved||0):0;
+  if(!Number.isSafeInteger(used)||used<0||used>=policy.maxTotalUses)fail('VOUCHER_LIMIT_REACHED',409);
+ }
+ const quote=quoteFor(req,products,entitlementsFromUsage(usages),now,policies);
  // R20: when multi-origin pricing is enabled, its requirement is PER CART,
  // not a blanket global ban on products without weight/warehouse metadata.
  const multiEnabled=process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true' &&
@@ -234,11 +244,11 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
 export async function voucherStatusForUser({db,uid,now=Date.now(),voucherLedgerReady=false}){
  verifiedUser(uid);
  if(!db||typeof db.collection!=='function')fail('SERVER_CONFIG_INVALID',503);
- const policies=CHECKOUT_VOUCHERS.filter(v=>v.maxUsesPerAccount!=null);
+ const policies=(await listVoucherCatalog(db,{now})).filter(v=>v.maxUsesPerAccount!=null);
  const claims=claimsFor(db,uid,policies.map(v=>v.code));
  const ledger=await Promise.all(claims.map(x=>x.ref.get()));
- const history=await readVoucherHistory(db,uid,claims.map(x=>x.code));
- const usages=await usageForClaims({db,uid,claims,ledger,history,voucherLedgerReady,
+ const history=await readVoucherHistory(db,uid,claims.map(x=>x.code),policies);
+ const usages=await usageForClaims({db,uid,claims,ledger,history,policies,voucherLedgerReady,
   readOrder:ref=>ref.get()});
  const vouchers={};
  for(const policy of policies){
@@ -262,10 +272,13 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
  const meta=metaRefs(db,uid,req.requestId,now);
  const productRefs=[...new Set(req.items.map(x=>x.productId))].map(id=>({id,ref:db.collection('cms_products').doc(id)}));
  const claims=redemptionRefs(db,uid,req);
+ const initialPolicies=await listVoucherCatalog(db,{now});
  // Browser cannot write new /orders after R24 cutover; legacy account history is read-only.
- const history=await readVoucherHistory(db,uid,claims.map(x=>x.code));
+ const history=await readVoucherHistory(db,uid,claims.map(x=>x.code),initialPolicies);
  return db.runTransaction(async tx=>{
-  const refs=[meta.attempt,...productRefs.map(x=>x.ref),...claims.map(x=>x.ref),meta.rate];
+  const policies=await listVoucherCatalogInTransaction(tx,db,{now:Date.now()});
+  const caps=claims.map(x=>({code:x.code,ref:db.collection('checkout_voucher_capacity').doc(x.code)}));
+  const refs=[meta.attempt,...productRefs.map(x=>x.ref),...claims.map(x=>x.ref),...caps.map(x=>x.ref),meta.rate];
   const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)));
   const old=snapshots[0];
   if(old.exists){
@@ -282,9 +295,9 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   const claimSnapshots=snapshots.slice(firstClaim,firstClaim+claims.length);
   // Re-read every historical and current claim order inside the transaction.
   // The shared claim document serializes concurrent orders for the same UID/code.
-  const usages=await usageForClaims({db,uid,claims,ledger:claimSnapshots,history,
+  const usages=await usageForClaims({db,uid,claims,ledger:claimSnapshots,history,policies,
    voucherLedgerReady,readOrder:ref=>tx.get(ref)});
-  const quote=quoteFor(req,products,entitlementsFromUsage(usages),Date.now());
+  const quote=quoteFor(req,products,entitlementsFromUsage(usages),Date.now(),policies);
   // Prevent price / voucher / variant changes between quote and order creation.
   if(quoteHash(quote)!==req.quoteHash)fail('QUOTE_CHANGED',409);
   // R13: shipping total is NEVER accepted as a browser number. It is reconstructed
@@ -357,6 +370,17 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   const rateSnap=snapshots[snapshots.length-1];
   const count=rateSnap.exists?rateSnap.data()?.count:0;
   if(!Number.isSafeInteger(count)||count<0||count>=6)fail('ORDER_RATE_LIMITED',429);
+  // Global voucher quota is counted atomically on first order creation.
+  // The counter is conservative: cancellation does not automatically reissue quota.
+  const capStart=firstClaim+claims.length;
+  for(let i=0;i<claims.length;i++){
+   const p=policies.find(x=>x.code===claims[i].code);
+   if(!p)fail('VOUCHER_UNAVAILABLE',409);
+   if(p.maxTotalUses==null)continue;
+   const snap=snapshots[capStart+i];
+   const total=snap.exists?Number(snap.data()?.totalReserved||0):0;
+   if(!Number.isSafeInteger(total)||total<0||total>=p.maxTotalUses)fail('VOUCHER_LIMIT_REACHED',409);
+  }
   // RESERVE saleable CMS stock atomically in the SAME transaction as the order.
   // Retry on concurrent checkout re-reads CMS; a second order cannot spend the same 100 units.
   const allocations=allocationPlan(quote.items,products);
@@ -368,7 +392,8 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   const order={orderId:meta.order.id,orderNumber:meta.orderNumber,uid,customer:req.customer,ekspedisi:req.ekspedisi,
    catatan:req.catatan,items:quote.orderItems.map(i=>({...i})),totals:payableTotals,
    ...(shippingRecord?{shipping:shippingRecord}:{}),
-   vouchers:{...quote.vouchers},status:'checkout_created',channel:'whatsapp',
+   vouchers:{...quote.vouchers},voucherCodes:{product:req.voucherCodes?.product||null,shipping:req.voucherCodes?.shipping||null},
+   status:'checkout_created',channel:'whatsapp',
    createdAt:timestamp,updatedAt:timestamp,...(paymentDueAt?{paymentDueAt}:{})};
   for(const [id,patch] of stockWrites)tx.set(db.collection('cms_products').doc(id),patch,{merge:true});
   // One immutable record of stock held by this order. Admin can release it exactly once.
@@ -389,6 +414,13 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
     orderIds:[...usage.liveLedgerIds,meta.order.id],state:'reserved',updatedAt:timestamp};
    if(claimSnapshots[i].exists)tx.set(x.ref,payload,{merge:true});
    else tx.create(x.ref,{...payload,createdAt:timestamp});
+  }
+  for(let i=0;i<claims.length;i++){
+   const p=policies.find(x=>x.code===claims[i].code);
+   if(p?.maxTotalUses==null)continue;
+   const previous=snapshots[capStart+i];
+   const total=previous.exists?Number(previous.data().totalReserved||0):0;
+   tx.set(caps[i].ref,{code:claims[i].code,totalReserved:total+1,updatedAt:timestamp}, {merge:true});
   }
   tx.set(meta.rate,{count:count+1,updatedAt:timestamp});
   return receipt(order,false);

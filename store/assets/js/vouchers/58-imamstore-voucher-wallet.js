@@ -7,15 +7,17 @@
  const rail=document.getElementById('storeVouchers');
  if(!section||!rail||window.imamstoreVoucherWallet)return;
  const API='/.netlify/functions/checkout-security';
- const CODES=Object.freeze({'Voucher Belanja':'BELANJA50','Diskon Produk 10%':'DISKON10','Diskon Ongkir':'ONGKIR5'});
+ let CODES={};
+ /* R35_DYNAMIC_WALLET */
+ let LIMITS={};
  const LIMIT=5;
  let balance=null,version=0,pending='',loading=false,savedOnly=false,timer=0;
  /* R28 VOUCHER CACHE */
  let verifiedUid='',verifiedAt=0,statusRequest=null;
  const user=()=>{const u=window.firebase?.auth?.()?.currentUser;return u&&!u.isAnonymous?u:null};
  const create=(tag,cls,value)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=String(value);return el};
- const isValid=v=>v&&v.limit===LIMIT&&['used','reserved','remaining'].every(k=>Number.isSafeInteger(v[k])&&v[k]>=0)
-  &&v.used+v.reserved+v.remaining===LIMIT&&typeof v.saved==='boolean';
+ const isValid=(v,code)=>v&&v.limit===Number(LIMITS[code]||LIMIT)&&['used','reserved','remaining'].every(k=>Number.isSafeInteger(v[k])&&v[k]>=0)
+  &&v.used+v.reserved+v.remaining===v.limit&&typeof v.saved==='boolean';
  const errors={AUTH_REQUIRED:'Masuk ke akun ImamStore untuk menyimpan voucher.',SESSION_INVALID:'Sesi akun berakhir. Silakan masuk lagi.',
   CUSTOMER_REQUIRED:'Gunakan akun pelanggan untuk menyimpan voucher.',VOUCHER_EXPIRED:'Masa berlaku voucher telah berakhir.',
   VOUCHER_UNAVAILABLE:'Voucher ini sudah tidak tersedia.',QUOTE_RATE_LIMITED:'Terlalu banyak percobaan. Coba sebentar lagi.',
@@ -59,7 +61,7 @@
   for(const card of [...rail.children]){
    if(!card.matches('article.store-voucher')||card.classList.contains('iwc-card'))continue;
    const title=card.querySelector('b')?.textContent?.trim()||'';
-   const code=CODES[title];if(!code)continue;
+   const code=card.dataset.voucherCode||CODES[title];if(!code)continue;
    const copy=card.querySelector('div');if(!copy)continue;
    card.classList.add('iwc-card');card.dataset.walletCode=code;
    const info=create('div','iwc-info');const icon=card.querySelector('.voucher-icon');if(icon)info.append(icon);
@@ -89,12 +91,12 @@
    card.hidden=savedOnly&&!isSaved;if(card.hidden)continue;visible++;
    if(!logged){updateCard(card,'Simpan untuk nanti · gunakan langsung di checkout.','Simpan','save');continue}
    if(pending===card.dataset.walletCode){updateCard(card,'Memperbarui daftar voucher…','Menyimpan…','loading',true);continue}
-   if(loading&&!isValid(b)){updateCard(card,'Memuat voucher…','Memuat…','loading',true);continue}
-   if(!isValid(b)){updateCard(card,'Jatah belum dapat diperiksa.','Coba Lagi','retry',false,'error');continue}
+   if(loading&&!isValid(b,card.dataset.walletCode)){updateCard(card,'Memuat voucher…','Memuat…','loading',true);continue}
+   if(!isValid(b,card.dataset.walletCode)){updateCard(card,'Jatah belum dapat diperiksa.','Coba Lagi','retry',false,'error');continue}
    const held=b.reserved,remaining=b.remaining;
    let status=b.status==='expired'?'Masa berlaku berakhir':remaining===0?
     (held>0?`Jatah masih dipakai pada ${held} pesanan`:'Jatah 5 kali telah habis'):
-    `Sisa ${remaining}/5${held>0?` · ${held} dalam pesanan aktif`:''}`;
+    `Sisa ${remaining}/${b.limit}${held>0?` · ${held} dalam pesanan aktif`:''}`;
    if(isSaved)status='Tersimpan · '+status;
    if(isSaved){updateCard(card,status,'Hapus','unsave');continue}
    if(b.status==='expired'||remaining===0){updateCard(card,status,'Tidak tersedia','disabled',true,'used');continue}
@@ -123,7 +125,7 @@
   const account=user(),current=account?.uid||'';
   if(statusRequest?.uid===current)return statusRequest.promise;
   const validCache=current&&current===verifiedUid&&balance&&
-    Object.values(CODES).every(code=>isValid(balance[code]));
+    Object.values(CODES).every(code=>isValid(balance[code],code));
   // Display previously verified counts instantly. Never cache them across users
   // or store them as a redemption claim; checkout server remains authoritative.
   if(!force&&validCache&&Date.now()-verifiedAt<45000){loading=false;render();return;}
@@ -135,7 +137,7 @@
    try{
     const res=await api('voucher_status',null,account);
     if(myVersion!==version||user()?.uid!==current)return;
-    if(!res.vouchers||!Object.values(CODES).every(code=>isValid(res.vouchers[code])))throw new Error('INVALID_STATUS');
+    if(!res.vouchers||!Object.values(CODES).every(code=>isValid(res.vouchers[code],code)))throw new Error('INVALID_STATUS');
     balance=res.vouchers;verifiedUid=current;verifiedAt=Date.now();
    }catch(e){if(myVersion===version){
     if(!validCache)notice('Voucher belum berhasil diperiksa. Coba lagi.','error');
@@ -153,7 +155,7 @@
    const ok=await window.nexaiRequireCustomerLogin();if(!ok)return;
    await refresh();account=user();if(!account)return;
   }
-  let old=balance?.[code];if(!isValid(old)){await refresh();return}
+  let old=balance?.[code];if(!isValid(old,code)){await refresh();return}
   if(old.saved===wantSaved)return;
   if(wantSaved&&(old.remaining===0||old.status==='expired'))return;
   const current=account.uid,myVersion=version;
@@ -188,6 +190,17 @@
  }catch(_){/* Login and refresh buttons remain accessible. */}
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&user())void refresh()});
  window.addEventListener('imamstore:voucher-wallet-update',()=>{if(user()&&!pending)void refresh()});
+ window.addEventListener('imamstore:voucher-catalog-ready',e=>{
+  const list=e.detail?.vouchers;
+  if(!Array.isArray(list))return;
+  CODES=Object.fromEntries(list.map(v=>[v.name,v.code]));
+  LIMITS=Object.fromEntries(list.map(v=>[v.code,v.maxUsesPerAccount]));
+  setupCards();void refresh(true);
+ });
+ if(Array.isArray(window.imamstoreVoucherCatalog)){
+  CODES=Object.fromEntries(window.imamstoreVoucherCatalog.map(v=>[v.name,v.code]));
+  LIMITS=Object.fromEntries(window.imamstoreVoucherCatalog.map(v=>[v.code,v.maxUsesPerAccount]));
+ }
  window.imamstoreVoucherWallet=Object.freeze({refresh});
  setupCards();void refresh();
 })();

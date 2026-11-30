@@ -1,0 +1,123 @@
+/* ImamStore Admin Voucher Center R35: native, isolated UI; Firestore writes via protected server API only. */
+(()=>{'use strict';
+ const API='https://store.imamsales.com/.netlify/functions/voucher-cms';
+ const $=id=>document.getElementById(id);
+ const create=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
+ const rupiah=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
+ const errMsg={VOUCHER_IDENTITY_IMMUTABLE:'Nama dan jenis voucher tidak dapat diubah. Buat kode baru untuk promo berbeda.',AUTH_REQUIRED:'Masuk ke akun admin terlebih dahulu.',SESSION_INVALID:'Sesi berakhir. Masuk kembali.',ADMIN_REQUIRED:'Akses khusus admin.',VOUCHER_INVALID:'Periksa nilai, kode dan tanggal voucher.',VOUCHER_LIMIT_BELOW_USED:'Kuota tidak boleh kurang dari penggunaan sebelumnya.',VOUCHER_SERVICE_UNAVAILABLE:'Koneksi voucher belum tersedia. Coba kembali.'};
+ let all=[],mode='list',editing='',type='product_fixed',busy=false,lastFocus=null;
+ const frame=create('div','ivc-screen');frame.id='imamVoucherCenter';frame.hidden=true;
+ frame.innerHTML='<div class="ivc-panel" role="dialog" aria-modal="true" aria-labelledby="ivcTitle"><div class="ivc-top"><div><h2 id="ivcTitle">Kelola Voucher</h2><p>Promo ImamStore • tersimpan otomatis</p></div><div class="ivc-actions"><button type="button" class="ivc-button ivc-button-primary" id="ivcNew">+ Voucher Baru</button><button type="button" class="ivc-button" id="ivcClose" aria-label="Tutup">✕</button></div></div><main class="ivc-body" id="ivcBody"><p>Menyiapkan voucher…</p></main><div class="ivc-footer" id="ivcFooter"></div></div>';
+ const msg=(text,kind='info')=>{const e=$('ivcMessage');if(e){e.textContent=text;e.dataset.kind=kind;e.hidden=!text}};
+ const btn=(text,fn,primary=false)=>{const b=create('button','ivc-button'+(primary?' ivc-button-primary':''),text);b.type='button';b.onclick=fn;return b};
+ const current=()=>{try{return window.firebase?.auth?.()?.currentUser||null}catch{return null}};
+ async function api(url,opt={}){
+  const me=current();if(!me||me.isAnonymous)throw Object.assign(new Error('AUTH_REQUIRED'),{code:'AUTH_REQUIRED'});
+  const token=await me.getIdToken();const abort=new AbortController();const timer=setTimeout(()=>abort.abort(),12000);
+  try{const res=await fetch(url,{...opt,signal:abort.signal,cache:'no-store',headers:{...(opt.headers||{}),Authorization:'Bearer '+token}});
+   const data=await res.json();if(!res.ok||data.success!==true)throw Object.assign(new Error(data.code||'REQUEST_FAILED'),{code:data.code||'REQUEST_FAILED'});
+   return data;
+  }finally{clearTimeout(timer)}
+ }
+ function clear(parent){parent.replaceChildren()}
+ function content(){return $('ivcBody')}
+ function setBusy(v){busy=v;for(const b of frame.querySelectorAll('button'))b.disabled=v}
+ async function send(data){return api(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})}
+ const safeDate=v=>typeof v==='string'?v:'';
+ function count(){const active=all.filter(v=>v.active&&v.expiresOn>=new Date().toISOString().slice(0,10)).length;return {active,inactive:all.length-active}}
+ function renderList(message=''){
+  mode='list';editing='';$('ivcTitle').textContent='Kelola Voucher';$('ivcNew').hidden=false;
+  const body=content(),foot=$('ivcFooter');clear(body);clear(foot);
+  const notice=create('div','ivc-message',message);notice.id='ivcMessage';notice.hidden=!message;body.append(notice);
+  const summary=create('div','ivc-summary');const {active,inactive}=count();
+  for(const [name,num] of [['Total voucher',all.length],['Aktif',active],['Tidak aktif',inactive]]){
+   const el=create('div','ivc-stat');el.append(create('b','',String(num)),create('small','',name));summary.append(el);
+  }body.append(summary);
+  const list=create('div','ivc-list');body.append(list);
+  for(const v of all){
+   const card=create('article','ivc-card'),info=create('div');info.append(create('div','ivc-code',v.code),create('h3','',v.name));
+   const detail=v.type==='product_percent'?v.discount+'%'+(v.maxDiscount?' • Maks. '+rupiah(v.maxDiscount):''):rupiah(v.discount);
+   info.append(create('p','',detail+' • Min. '+rupiah(v.minimumSubtotal)+' • Sampai '+v.expiresOn));
+   const st=create('span','ivc-status'+(v.active?'':' off'),v.active?'Aktif':'Nonaktif');info.append(st);
+   const actions=create('div','ivc-actions');actions.append(btn('Edit',()=>renderForm(v)));
+   if(v.active)actions.append(btn('Nonaktifkan',()=>disable(v)));
+   else actions.append(btn('Aktifkan',()=>renderForm(v)));
+   card.append(info,actions);list.append(card);
+  }
+  if(!all.length)list.append(create('p','ivc-muted','Belum ada voucher. Tambahkan voucher pertama.'));
+  foot.append(btn('Tutup',close));
+ }
+ const field=(form,label,name,defaultValue,{type='text',min,max,wide=false,required=true,placeholder=''}={})=>{
+  const wrap=create('label','ivc-field'+(wide?' wide':''));wrap.append(create('span','',label));
+  const input=create('input');input.name=name;input.type=type;input.value=defaultValue??'';input.required=required;
+  if(min!=null)input.min=String(min);if(max!=null){if(type==='text')input.maxLength=Number(max);else input.max=String(max)}if(placeholder)input.placeholder=placeholder;
+  input.autocomplete='off';wrap.append(input);form.append(wrap);return input;
+ };
+ function renderForm(v=null){
+  mode='edit';editing=v?.code||'';type=v?.type||'product_fixed';$('ivcTitle').textContent=v?'Edit Voucher':'Voucher Baru';$('ivcNew').hidden=true;
+  const body=content(),foot=$('ivcFooter');clear(body);clear(foot);
+  const notice=create('div','ivc-message');notice.id='ivcMessage';notice.hidden=true;body.append(notice);
+  const form=create('form','ivc-form');form.id='ivcForm';body.append(form);
+  const code=field(form,'Kode Voucher','code',v?.code||'',{max:40,placeholder:'Contoh: HEMAT20'});code.readOnly=!!v;
+  const nameField=field(form,'Nama Voucher','name',v?.name||'',{max:100,placeholder:'Voucher Hemat'});nameField.readOnly=!!v;
+  const typewrap=create('div','ivc-field wide');typewrap.append(create('span','','Jenis Promo'));
+  const segments=create('div','ivc-segments');typewrap.append(segments);form.append(typewrap);
+  const types=[['product_fixed','Potongan Rupiah'],['product_percent','Diskon Persen'],['shipping_fixed','Diskon Ongkir']];
+  const discountLabel=()=>{const label=form.querySelector('input[name=discount]')?.closest('label')?.querySelector('span');if(label)label.textContent=type==='product_percent'?'Persentase diskon (%)':'Nominal potongan (Rp)';
+   const maxdiscount=form.querySelector('input[name=maxDiscount]')?.closest('label');if(maxdiscount)maxdiscount.hidden=type!=='product_percent'};
+  function pick(which){if(v&&which!==v.type)return;type=which;for(const b of segments.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.type===type));discountLabel()}
+  for(const [k,label] of types){const b=btn(label,()=>pick(k));b.dataset.type=k;segments.append(b)}
+  field(form,'Minimal pembelian (Rp)','minimumSubtotal',v?.minimumSubtotal??0,{type:'number',min:0});
+  field(form,'Potongan','discount',v?.discount??5000,{type:'number',min:1});
+  field(form,'Maksimal diskon persen (Rp)','maxDiscount',v?.maxDiscount??'',{type:'number',min:1,required:false});
+  field(form,'Batas pakai per akun','maxUsesPerAccount',v?.maxUsesPerAccount??5,{type:'number',min:1,max:100});
+  field(form,'Kuota total (opsional)','maxTotalUses',v?.maxTotalUses??'',{type:'number',min:1,required:false,placeholder:'Kosong = tidak dibatasi'});
+  field(form,'Mulai berlaku','startsOn',safeDate(v?.startsOn),{type:'date',required:false});
+  field(form,'Berlaku sampai','expiresOn',v?.expiresOn||'2027-12-31',{type:'date'});
+  field(form,'Keterangan promo','description',v?.description||'',{max:200,required:false,wide:true});
+  const statuswrap=create('div','ivc-field wide');const statusbtn=btn(v?.active===false?'Nonaktif — ketuk untuk mengaktifkan':'Aktif — ketuk untuk menonaktifkan',()=>{
+   statusbtn.dataset.active=String(statusbtn.dataset.active!=='true');
+   statusbtn.textContent=statusbtn.dataset.active==='true'?'Aktif — ketuk untuk menonaktifkan':'Nonaktif — ketuk untuk mengaktifkan';
+  });statusbtn.dataset.active=String(v?.active!==false);statuswrap.append(create('span','','Status Voucher'),statusbtn);form.append(statuswrap);
+  pick(type);
+  const cancel=btn('Batal',()=>renderList());const save=btn('Simpan Voucher',()=>form.requestSubmit(),true);
+  foot.append(cancel,save);
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();if(busy||!form.reportValidity())return;
+   const data=Object.fromEntries(new FormData(form));
+   const voucher={code:String(data.code||'').trim().toUpperCase(),name:String(data.name||'').trim(),type,
+    discount:Number(data.discount),minimumSubtotal:Number(data.minimumSubtotal),
+    maxDiscount:type==='product_percent'&&data.maxDiscount?Number(data.maxDiscount):null,
+    maxUsesPerAccount:Number(data.maxUsesPerAccount),maxTotalUses:data.maxTotalUses?Number(data.maxTotalUses):null,
+    startsOn:data.startsOn||null,expiresOn:data.expiresOn,description:String(data.description||'').trim(),
+    active:statusbtn.dataset.active==='true'};
+   try{setBusy(true);await send({action:'save',voucher});await load('Voucher berhasil disimpan dan dipublikasikan.');}
+   catch(e){msg(errMsg[e.code]||'Gagal menyimpan voucher. Coba kembali.','error')}
+   finally{setBusy(false)}
+  });
+ }
+ async function disable(v){
+  if(busy)return;try{setBusy(true);await send({action:'disable',code:v.code});await load('Voucher dinonaktifkan.');}
+  catch(e){msg(errMsg[e.code]||'Gagal memperbarui voucher.','error')}
+  finally{setBusy(false)}
+ }
+ async function load(message=''){
+  if(mode==='list')content().textContent='Memuat daftar voucher…';
+  const result=await api(API+'?admin=1');all=result.vouchers||[];renderList(message);
+ }
+ async function open(){
+  if(!frame.isConnected)document.body.append(frame);
+  lastFocus=document.activeElement;frame.hidden=false;
+  document.getElementById('site-menu-dropdown')?.classList.remove('is-open');
+  $('ivcClose').focus();
+  try{await load()}catch(e){content().textContent=errMsg[e.code]||'Tidak dapat memuat voucher. Silakan verifikasi sesi admin.'}
+ }
+ function close(){frame.hidden=true;lastFocus?.focus?.()}
+ frame.addEventListener('click',e=>{if(e.target===frame)close()});
+ frame.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+ frame.querySelector('#ivcNew').addEventListener('click',()=>renderForm());
+ frame.querySelector('#ivcClose').addEventListener('click',close);
+ document.addEventListener('DOMContentLoaded',()=>{
+  document.getElementById('imamVoucherOpen')?.addEventListener('click',open);
+ });
+})();

@@ -4,7 +4,8 @@
  * Legacy R9 claimed data is read and migrated to saved on the next write.
  */
 import {createHash} from 'node:crypto';
-import {CHECKOUT_VOUCHERS} from './checkout-vouchers.mjs';
+import {listVoucherCatalog} from './voucher-catalog.mjs';
+/* R35_WALLET_DYNAMIC */
 
 const CODE=/^[A-Z0-9_]{1,40}$/;
 export class VoucherWalletError extends Error {
@@ -13,9 +14,9 @@ export class VoucherWalletError extends Error {
 function requireUid(uid){
  if(typeof uid!=='string'||uid.length<1||uid.length>256)throw new VoucherWalletError('AUTH_REQUIRED',401);
 }
-function voucherPolicy(code){
+function voucherPolicy(code,policies){
  if(typeof code!=='string'||!CODE.test(code))throw new VoucherWalletError('VOUCHER_UNAVAILABLE');
- const p=CHECKOUT_VOUCHERS.find(v=>v.code===code&&v.maxUsesPerAccount===5);
+ const p=policies.find(v=>v.code===code);
  if(!p)throw new VoucherWalletError('VOUCHER_UNAVAILABLE');
  return p;
 }
@@ -40,14 +41,15 @@ function readSaved(snapshot,uid){
 export async function readVoucherWallet({db,uid}){
  requireUid(uid);
  if(!db?.collection)throw new VoucherWalletError('WALLET_UNAVAILABLE',503);
- const saved=readSaved(await walletRef(db,uid).get(),uid);
- return Object.fromEntries(CHECKOUT_VOUCHERS.filter(v=>v.maxUsesPerAccount===5).map(v=>[v.code,saved[v.code]===true]));
+ const [policies,snap]=await Promise.all([listVoucherCatalog(db),walletRef(db,uid).get()]);
+  const saved=readSaved(snap,uid);
+  return Object.fromEntries(policies.map(v=>[v.code,saved[v.code]===true]));
 }
 export async function setVoucherSavedForUser({db,uid,code,saved,now=Date.now()}){
  requireUid(uid);
  if(!db?.runTransaction)throw new VoucherWalletError('WALLET_UNAVAILABLE',503);
  if(typeof saved!=='boolean')throw new VoucherWalletError('REQUEST_SHAPE_INVALID');
- const policy=voucherPolicy(code);
+ const policy=voucherPolicy(code,await listVoucherCatalog(db));
  if(saved&&hasExpired(policy,now))throw new VoucherWalletError('VOUCHER_EXPIRED',409);
  const ref=walletRef(db,uid);
  return db.runTransaction(async tx=>{
