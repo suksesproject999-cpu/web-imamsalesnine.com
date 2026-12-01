@@ -686,14 +686,27 @@ function render(){
  }
  const shelves=$('storeCategoryShelves');
  // Jangan rebuild rail saat scroll/sentuh berlangsung: render dipanggil oleh statistik dan timer.
- const signature=JSON.stringify(enabled.map(c=>[c.id,c.name,products.filter(p=>Array.isArray(p.storeCategories)&&p.storeCategories.includes(c.id)).map(p=>[p.id,p.nama,p.gambar,p.harga,p.terjual,p.active])]));
+ // Voucher catalog and product specifications arrive asynchronously. Include them in the shelf render fingerprint.
+ const shelfVoucherBadge=activeVouchers.some(v=>{const t=String(v.type||'');return t.startsWith('product_')||t.startsWith('store_');});
+ const signature=JSON.stringify([shelfVoucherBadge,enabled.map(c=>[c.id,c.name,products.filter(p=>Array.isArray(p.storeCategories)&&p.storeCategories.includes(c.id)).map(p=>[p.id,p.nama,p.gambar,p.harga,p.terjual,p.active,featureCandidates(p)])])]);
  if(shelves.dataset.signature!==signature){
+  // Preserve carousel position when asynchronous data causes a legitimate redraw.
+  const shelfScroll=new Map([...shelves.querySelectorAll('.section')].map(section=>{
+   const id=section.querySelector('[data-store-category]')?.getAttribute('data-store-category');
+   const rail=section.querySelector('.store-category-rail');
+   return [id,rail?.scrollLeft||0];
+  }));
   shelves.dataset.signature=signature;
   shelves.innerHTML=enabled.map(c=>{
    const items=products.filter(p=>Array.isArray(p.storeCategories)&&p.storeCategories.includes(c.id));
    if(!items.length)return '';
    return `<div class="section"><div class="section-head"><h2>${esc(c.name)}</h2><button class="more" data-store-category="${esc(c.id)}">Lihat Semua ›</button></div><div class="store-category-rail" data-horizontal-scroll>${items.map(card).join('')}<button class="store-category-more" data-store-category="${esc(c.id)}"><i class="fa-solid fa-arrow-right"></i><span>Lihat Semua</span></button></div></div>`;
   }).join('');
+  shelves.querySelectorAll('.section').forEach(section=>{
+   const id=section.querySelector('[data-store-category]')?.getAttribute('data-store-category');
+   const rail=section.querySelector('.store-category-rail');
+   if(id&&rail&&shelfScroll.has(id))rail.scrollLeft=shelfScroll.get(id);
+  });
  }
 }
 
