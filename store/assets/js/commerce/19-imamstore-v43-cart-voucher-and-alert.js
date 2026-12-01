@@ -107,7 +107,7 @@ async function refreshVoucherUsage(root,subtotal,selectedVouchers){
    if(!quota||!Number.isSafeInteger(quota.remaining))throw new Error('BAD_BALANCE');
    const available=Math.max(0,quota.remaining),limit=Math.max(0,quota.limit);
    const used=Math.max(0,quota.used),held=Math.max(0,quota.reserved);
-   const actionAllowed=selected||(available>0&&minOk&&timeOk);
+   let actionAllowed=selected||(available>0&&minOk&&timeOk);
    let label;
    if(!timeOk||quota.status==='expired')label='Masa berlaku voucher berakhir';
    else if(available===0&&held>0)label='Jatah penuh · '+used+' sudah dipakai, '+held+' sedang digunakan pada pesanan';
@@ -115,6 +115,7 @@ async function refreshVoucherUsage(root,subtotal,selectedVouchers){
    else if(!minOk)label='Tambah belanja '+money(v.min-subtotal)+' · Sisa '+available+' dari '+limit;
    else if(held>0)label='Sedang digunakan pada '+held+' pesanan · Sisa '+available+' dari '+limit;
    else label='Tersedia '+available+' dari '+limit+' penggunaan';
+   if(v.requiresMembership&&!membershipInfo()?.active){label='Khusus Member ImamStore aktif';actionAllowed=false;}
    if(quota.saved===true)label='✓ Disimpan · '+label;
    if(selected)label='✓ Dipilih · '+label;
    update(row,label,actionAllowed);
@@ -147,7 +148,8 @@ const voucherError=Object.freeze({
  VOUCHER_RESERVED:'Voucher ini masih digunakan pada pesanan lain yang aktif.',
  VOUCHER_MINIMUM_NOT_MET:'Total belanja belum memenuhi minimum penggunaan voucher.',
  VOUCHER_EXPIRED:'Masa berlaku voucher sudah berakhir.',
- VOUCHER_FOLLOW_REQUIRED:'Ikuti ImamStore terlebih dahulu untuk memakai voucher belanja.',
+ VOUCHER_FOLLOW_REQUIRED:'Ikuti ImamStore terlebih dahulu untuk memakai voucher khusus pengikut.',
+ VOUCHER_MEMBER_REQUIRED:'Voucher ini khusus Member ImamStore aktif. Buka Membership Saya untuk melihat syaratnya.',
  VOUCHER_COMBINATION_FORBIDDEN:'Dua voucher ini tidak dapat digabungkan.',
  VOUCHER_NOT_FOUND:'Voucher tidak ditemukan. Pilih promo lain yang tersedia.',
  VOUCHER_INACTIVE:'Voucher belum tersedia saat ini.',
@@ -215,6 +217,7 @@ async function verifyVoucherChoice(v,scope){
   // Server error text is for diagnostics only: never render body.message.
   const code=typeof body?.code==='string'?body.code:'';
   const friendly=code==='VOUCHER_FOLLOW_REQUIRED'?('Ikuti ImamStore terlebih dahulu untuk menggunakan '+voucherLabel(v)+'.'):
+   code==='VOUCHER_MEMBER_REQUIRED'?('Aktifkan Membership ImamStore untuk menggunakan '+voucherLabel(v)+'.'):
    Object.prototype.hasOwnProperty.call(voucherError,code)?voucherError[code]:
    (response.status===401?'Sesi akun berakhir. Silakan masuk kembali.':
     response.status===429?'Terlalu banyak percobaan. Silakan coba beberapa saat lagi.':
@@ -307,6 +310,20 @@ window.addEventListener('imamstore:follow-state',event=>{
  paintFollow();paintVoucherSelection(currentScope());
 });
 
+function membershipInfo(){const u=window.firebase?.auth?.()?.currentUser;
+ const s=window.imamstoreMembership?.getState?.();
+ return u&&!u.isAnonymous&&s?.uid===u.uid?s:null}
+window.addEventListener('imamstore:membership-state',()=>{
+ const info=membershipInfo();
+ if(!info?.active){let changed=false;
+  for(const scope of ['cart','checkout'])for(const slot of ['product','store','shipping']){
+   if(voucherState[scope][slot]?.requiresMembership||verifiedVoucher[scope][slot]?.requiresMembership){
+    voucherState[scope][slot]=null;verifiedVoucher[scope][slot]=null;++voucherAttempt[scope][slot];changed=true;
+   }
+  }if(changed)applyVoucherSelection(currentScope());
+ }
+ paintVoucherSelection(currentScope());
+});
 function paintVoucherSelection(scope){
  const root=document.querySelector('#refModalContent .v43-voucher-sheet');
  if(!root||scope!==currentScope())return;
@@ -326,7 +343,7 @@ function paintVoucherSelection(scope){
   const label=row.querySelector('.v43-voucher-state');
   if(label){
    const known=followState.known&&followState.uid===(window.firebase?.auth?.()?.currentUser?.uid||'');
-   label.textContent=active?'✓ Dipilih':!ok?'Belum memenuhi minimum belanja':v.requiresFollow&&!known?'Status mengikuti belum diperiksa':v.requiresFollow&&!followState.following?'Ikuti toko untuk membuka voucher':'Siap digunakan';
+   label.textContent=active?'✓ Dipilih':!ok?'Belum memenuhi minimum belanja':v.requiresMembership&&!membershipInfo()?.active?'Khusus Member ImamStore aktif':v.requiresFollow&&!known?'Status mengikuti belum diperiksa':v.requiresFollow&&!followState.following?'Ikuti toko untuk membuka voucher':'Siap digunakan';
   }
  }
  const n=Object.values(chosen).filter(Boolean).length;
@@ -354,6 +371,15 @@ async function chooseVoucher(v,scope,active,target){
   }
   const ok=await window.nexaiRequireCustomerLogin();
   if(!ok||serial!==voucherAttempt[scope][slot])return;
+ }
+ if(v.requiresMembership){
+  try{
+   const result=await window.imamstoreMembership?.status(true);
+   if(!result?.active){
+    voucherFeedback('Voucher '+voucherLabel(v)+' hanya untuk Member ImamStore aktif.','error');
+    await window.imamstoreMembership?.open();return;
+   }
+  }catch{voucherFeedback('Status Membership belum dapat diperiksa. Coba lagi.','error');return}
  }
  const getLines=()=>(scope==='checkout'?checkoutLines():selected());
  const before=JSON.stringify((getLines()||[]).map(x=>[x.id,x.variantId,x.key,x.qty,x.harga]));
@@ -473,6 +499,17 @@ function openVoucher(){
   root.querySelector('#v43SelectionCount').textContent=selectedCount?selectedCount+' voucher dipilih':'Belum ada voucher dipilih';
   root.querySelector('#v43VoucherDone').onclick=close;
   root.querySelector('#v43FollowToggle').onclick=toggleFollow;void refreshFollow();
+  if(vouchers.some(v=>v.requiresMembership)){
+   const memberRow=document.createElement('div');memberRow.className='v43-follower-card';
+   const info=document.createElement('div');
+   const title=document.createElement('strong');title.textContent='Promo Eksklusif Member';
+   const hint=document.createElement('p');hint.textContent='Membership berbeda dari Ikuti Toko. Cek status dan keuntungan di Membership Saya.';
+   info.append(title,hint);
+   const link=document.createElement('button');link.type='button';link.textContent='Membership Saya';
+   link.onclick=()=>window.imamstoreMembership?.open?.();
+   memberRow.append(info,link);root.querySelector('#v43FollowerCard')?.after(memberRow);
+   void window.imamstoreMembership?.status(false).catch(()=>{});
+  }
   const code=root.querySelector('#v43VoucherCode');
   const applyCode=async()=>{
    const input=code.value.trim().toUpperCase(),v=vouchers.find(x=>x.id.toUpperCase()===input);
@@ -494,7 +531,7 @@ function openVoucher(){
    const limitPerAccount=Number(v.maxUsesPerAccount);
 row.querySelector('small').textContent='Min. '+money(v.min)+' · Sampai '+expiry+(Number.isSafeInteger(limitPerAccount)&&limitPerAccount>0?' · Maks. '+limitPerAccount+' kali/akun':'');
    const stateLabel=row.querySelector('.v43-voucher-state');
-   stateLabel.textContent=active?'✓ Dipilih':v.requiresFollow&&!followState.known?'Status pengikut belum diperiksa':v.requiresFollow&&!(followState.following&&followState.uid===window.firebase?.auth?.()?.currentUser?.uid)?'Ikuti toko untuk membuka voucher':ok?'Siap digunakan':'Belum memenuhi minimum belanja';
+   stateLabel.textContent=active?'✓ Dipilih':v.requiresMembership&&!membershipInfo()?.active?'Khusus Member Aktif':v.requiresFollow&&!followState.known?'Status pengikut belum diperiksa':v.requiresFollow&&!(followState.following&&followState.uid===window.firebase?.auth?.()?.currentUser?.uid)?'Ikuti toko untuk membuka voucher':ok?'Siap digunakan':'Belum memenuhi minimum belanja';
    const btn=row.querySelector('.ref-v43-choose');
    btn.textContent=active?'Batalkan':ok?'Gunakan':'Belum sesuai';btn.disabled=!active&&!ok;btn.dataset.allowed=String(active||ok);
    btn.setAttribute('aria-pressed',String(active));
@@ -527,7 +564,7 @@ function useVoucherCatalog(data){
   id:v.code,name:v.name,description:v.description||'',type:v.type,
   discount:Number(v.discount),min:Number(v.minimumSubtotal),maxDiscount:v.maxDiscount,
   expired:v.expiresOn,icon:v.type==='shipping_fixed'?'fa-truck':v.type?.endsWith('_percent')?'fa-percent':'fa-tags',
-  requiresFollow:v.requiresFollow===true,canCombineWithProductVoucher:v.canCombineWithProductVoucher!==false,allowOnDiscounted:v.allowOnDiscounted!==false,
+  requiresFollow:v.requiresFollow===true,requiresMembership:v.requiresMembership===true||v.audience==='member',audience:v.audience||'public',canCombineWithProductVoucher:v.canCombineWithProductVoucher!==false,allowOnDiscounted:v.allowOnDiscounted!==false,
   maxUsesPerAccount:Number(v.maxUsesPerAccount),limit:'Maksimal '+Number(v.maxUsesPerAccount)+' kali per akun'
  }));
  vouchers=list;

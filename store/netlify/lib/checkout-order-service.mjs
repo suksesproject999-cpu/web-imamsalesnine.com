@@ -10,6 +10,7 @@ import {quoteCheckout,CheckoutQuoteError,MAX_CHECKOUT_LINES} from './checkout-qu
 import {listVoucherCatalog,listVoucherCatalogInTransaction,VoucherCatalogError} from './voucher-catalog.mjs';
 /* R35_DYN_VOUCHERS: same policy collection for quote, order and admin */
 import {usageForVoucher} from './checkout-voucher-usage.mjs';
+import {memberActive} from './store-membership.mjs';
 import {allocationPlan,stockPatches} from './checkout-stock.mjs';
 import {verifyOption,shippingTotals,ShippingError,parcelItems} from './shipping-quote.mjs';
 import {selectedWarehouseGroups,autoShippingCartReady} from './multiwarehouse-plan.mjs';
@@ -168,10 +169,10 @@ function entitlementsFromUsage(usages){
  }
  return result;
 }
-function quoteFor(request,products,entitlement,now,policies,followedStore=false){
+function quoteFor(request,products,entitlement,now,policies,followedStore=false,membership=false){
  return quoteCheckout({items:request.items,voucherCodes:request.voucherCodes},{products,
   vouchers:policies,voucherEntitlements:entitlement,now,stockPolicy:'strict',
-  enableStoreVoucher:true,followedStore});
+  enableStoreVoucher:true,followedStore,memberActive:membership});
 }
 /* Bind buyer consent to exactly one server-verified quote (including names, variant IDs, price and vouchers).
  * This is not an authorization token; server recalculates it in the Firestore transaction. */
@@ -235,8 +236,13 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
   const used=cap.exists?Number(cap.data()?.totalReserved||0):0;
   if(!Number.isSafeInteger(used)||used<0||used>=policy.maxTotalUses)fail('VOUCHER_LIMIT_REACHED',409);
  }
- const follower=!!req.voucherCodes?.store && (await db.collection('store_followers').doc(uid).get()).data()?.following===true;
- const quote=quoteFor(req,products,entitlementsFromUsage(usages),now,policies,follower);
+ const selectedCodes=Object.values(req.voucherCodes||{}).filter(Boolean);
+ const requiring=policies.filter(p=>selectedCodes.includes(p.code));
+ const needFollow=requiring.some(p=>p.audience==='follower'||p.requiresFollow===true);
+ const needMember=requiring.some(p=>p.audience==='member');
+ const follower=needFollow&&(await db.collection('store_followers').doc(uid).get()).data()?.following===true;
+ const member=needMember&&memberActive((await db.collection('store_memberships').doc(uid).get()).data(),now,uid);
+ const quote=quoteFor(req,products,entitlementsFromUsage(usages),now,policies,follower,member);
  // R20: when multi-origin pricing is enabled, its requirement is PER CART,
  // not a blanket global ban on products without weight/warehouse metadata.
  const multiEnabled=process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true' &&
@@ -304,8 +310,13 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   const usages=await usageForClaims({db,uid,claims,ledger:claimSnapshots,history,policies,
    voucherLedgerReady,readOrder:ref=>tx.get(ref)});
   // Follower eligibility must be re-read INSIDE the order transaction, before any write.
-  const follower=!!req.voucherCodes?.store && (await tx.get(db.collection('store_followers').doc(uid))).data()?.following===true;
-  const quote=quoteFor(req,products,entitlementsFromUsage(usages),Date.now(),policies,follower);
+  const selectedCodes=Object.values(req.voucherCodes||{}).filter(Boolean);
+  const requiring=policies.filter(p=>selectedCodes.includes(p.code));
+  const needFollow=requiring.some(p=>p.audience==='follower'||p.requiresFollow===true);
+  const needMember=requiring.some(p=>p.audience==='member');
+  const follower=needFollow&&(await tx.get(db.collection('store_followers').doc(uid))).data()?.following===true;
+  const member=needMember&&memberActive((await tx.get(db.collection('store_memberships').doc(uid))).data(),Date.now(),uid);
+  const quote=quoteFor(req,products,entitlementsFromUsage(usages),Date.now(),policies,follower,member);
   // Prevent price / voucher / variant changes between quote and order creation.
   if(quoteHash(quote)!==req.quoteHash)fail('QUOTE_CHANGED',409);
   // R13: shipping total is NEVER accepted as a browser number. It is reconstructed

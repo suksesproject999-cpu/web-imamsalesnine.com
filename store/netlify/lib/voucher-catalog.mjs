@@ -13,7 +13,7 @@ export class VoucherCatalogError extends Error{constructor(code,status=400){supe
 const reject=(code)=>{throw new VoucherCatalogError(code)};
 export function normalizePolicy(input,{editing=false,internal=false}={}){
  if(!input||typeof input!=='object'||Array.isArray(input)||typeof input.type!=='string'||!TYPES.has(input.type))reject('VOUCHER_INVALID');
- const allowed=new Set(['code','name','type','discount','minimumSubtotal','maxDiscount','maxUsesPerAccount','maxTotalUses','expiresOn','startsOn','active','description','requiresFollow','canCombineWithProductVoucher','allowOnDiscounted']);
+ const allowed=new Set(['code','name','type','discount','minimumSubtotal','maxDiscount','maxUsesPerAccount','maxTotalUses','expiresOn','startsOn','active','description','requiresFollow','canCombineWithProductVoucher','allowOnDiscounted','audience']);
  if(internal)allowed.add('legacyNames');
  if(Object.keys(input).some(k=>!allowed.has(k)))reject('VOUCHER_INVALID');
  const v={code:String(input.code||'').trim().toUpperCase(),name:String(input.name||'').trim(),type:input.type,
@@ -24,14 +24,18 @@ export function normalizePolicy(input,{editing=false,internal=false}={}){
   description:input.description==null?'':String(input.description).trim(),
   ...(internal?{legacyNames:input.legacyNames??[]}:{}),
   ...(input.type==='store_fixed'||input.type==='store_percent'?{requiresFollow:input.requiresFollow,canCombineWithProductVoucher:input.canCombineWithProductVoucher}:{} ),
+  audience:input.audience||((input.type==='store_fixed'||input.type==='store_percent')?'follower':'public'),
   ...(input.type.startsWith('product_')?{allowOnDiscounted:input.allowOnDiscounted!==false}:{} )};
  if(!CODE.test(v.code)||!text(v.name,100)||!TYPES.has(v.type)||!int(v.minimumSubtotal,0,1_000_000_000)||
    !int(v.maxUsesPerAccount,1,100)||!day(v.expiresOn)||!text(v.description||'Voucher',200))reject('VOUCHER_INVALID');
  if(internal&&(!Array.isArray(v.legacyNames)||v.legacyNames.length>20||
   v.legacyNames.some(x=>!text(x,100))||new Set(v.legacyNames).size!==v.legacyNames.length))reject('VOUCHER_INVALID');
  if(v.startsOn!==null&&(!day(v.startsOn)||v.startsOn>v.expiresOn))reject('VOUCHER_INVALID');
+ if(!['public','follower','member'].includes(v.audience))reject('VOUCHER_INVALID');
+ // Preserve legacy BELANJA50 as a follower-only coupon, even if edited through CMS.
+ if(v.code==='BELANJA50'&&v.type.startsWith('store_')&&v.audience!=='follower')reject('VOUCHER_FOLLOW_POLICY_INVALID');
  if(v.type==='store_fixed'||v.type==='store_percent'){
-  if(v.requiresFollow!==true||typeof v.canCombineWithProductVoucher!=='boolean')reject('VOUCHER_INVALID');
+  if(v.audience==='public'||typeof v.canCombineWithProductVoucher!=='boolean'||v.requiresFollow!==(v.audience==='follower'))reject('VOUCHER_INVALID');
  }
  if(v.type==='product_percent'||v.type==='store_percent'){
   if(!int(v.discount,1,100)||v.maxDiscount!==null&&!int(v.maxDiscount,1,1_000_000_000))reject('VOUCHER_INVALID');
@@ -59,7 +63,7 @@ export function mergeCatalog(docs,{includeInactive=false,now=Date.now()}={}){
  }
  // The historical BELANJA50 code is migrated logically, without writing Firestore or resetting account usage.
  const old=map.get('BELANJA50');
- if(old?.type==='product_fixed')map.set('BELANJA50',{...old,type:'store_fixed',requiresFollow:true,canCombineWithProductVoucher:true});
+ if(old?.type==='product_fixed')map.set('BELANJA50',{...old,type:'store_fixed',requiresFollow:true,canCombineWithProductVoucher:true,audience:'follower'});
  const today=new Date(now+7*3600_000).toISOString().slice(0,10);
  return [...map.values()].filter(v=>includeInactive||(true&&v.active&&(!v.startsOn||v.startsOn<=today)&&v.expiresOn>=today)).sort((a,b)=>a.code.localeCompare(b.code));
 }
@@ -73,5 +77,8 @@ export async function listVoucherCatalogInTransaction(tx,db,opts={}){
  if(snap.docs.length>100)throw new VoucherCatalogError('VOUCHER_CATALOG_UNAVAILABLE',503);
  return mergeCatalog(snap.docs.map(x=>x.data()),opts);
 }
-export function publicVouchers(list){return list.map(({code,name,type,discount,minimumSubtotal,maxDiscount,maxUsesPerAccount,maxTotalUses,startsOn,expiresOn,description,canCombineWithProductVoucher,allowOnDiscounted})=>
- ({code,name,type,discount,minimumSubtotal,maxDiscount,maxUsesPerAccount,maxTotalUses,startsOn,expiresOn,description,...(type.startsWith('store_')?{requiresFollow:true,canCombineWithProductVoucher:canCombineWithProductVoucher!==false}: {}),...(type.startsWith('product_')?{allowOnDiscounted:allowOnDiscounted!==false}:{})}));}
+export function publicVouchers(list){return list.map(({code,name,type,discount,minimumSubtotal,maxDiscount,maxUsesPerAccount,maxTotalUses,startsOn,expiresOn,description,audience,canCombineWithProductVoucher,allowOnDiscounted})=>
+ ({code,name,type,discount,minimumSubtotal,maxDiscount,maxUsesPerAccount,maxTotalUses,startsOn,expiresOn,description,audience:audience||(type.startsWith('store_')?'follower':'public'),
+  requiresMembership:audience==='member',requiresFollow:audience==='follower'||(audience==null&&type.startsWith('store_')),
+  ...(type.startsWith('store_')?{canCombineWithProductVoucher:canCombineWithProductVoucher!==false}:{}),
+  ...(type.startsWith('product_')?{allowOnDiscounted:allowOnDiscounted!==false}:{})}));}

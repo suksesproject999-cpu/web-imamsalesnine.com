@@ -184,13 +184,14 @@ function voucherDiscount(v,subtotal) {
   }
   return Math.max(0,Math.min(subtotal,value));
 }
-function applyVoucher(code,slot,subtotal,{map,now,entitlements,minimumBasis=subtotal,followedStore=false}) {
+function applyVoucher(code,slot,subtotal,{map,now,entitlements,minimumBasis=subtotal,followedStore=false,memberActive=false}) {
   if (code===undefined || code===null || code==='') return null;
   if (typeof code!=='string' || !VOUCHER_CODE.test(code)) fail('VOUCHER_CODE_INVALID');
   const v=map.get(code);
   if (!v || !(slot==='shipping'?v.type==='shipping_fixed':slot==='store'?['store_fixed','store_percent'].includes(v.type):['product_fixed','product_percent'].includes(v.type))) fail('VOUCHER_UNAVAILABLE');
-  if (slot==='store'&&v.requiresFollow!==true) fail('VOUCHER_FOLLOW_POLICY_INVALID');
-  if (v.requiresFollow===true&&!followedStore) fail('VOUCHER_FOLLOW_REQUIRED');
+  if (slot==='store'&&v.requiresFollow!==true&&v.audience!=='member') fail('VOUCHER_FOLLOW_POLICY_INVALID');
+  if (v.audience==='member'&&!memberActive)fail('VOUCHER_MEMBER_REQUIRED');
+  if ((v.requiresFollow===true||v.audience==='follower')&&!followedStore) fail('VOUCHER_FOLLOW_REQUIRED');
   if (!Number.isSafeInteger(v.minimumSubtotal)||v.minimumSubtotal<0) fail('TRUSTED_VOUCHERS_INVALID');
   if (minimumBasis<v.minimumSubtotal) fail('VOUCHER_MINIMUM_NOT_MET');
   if (now>expiresAtWIB(v)) fail('VOUCHER_EXPIRED');
@@ -214,7 +215,7 @@ function applyVoucher(code,slot,subtotal,{map,now,entitlements,minimumBasis=subt
 export function quoteCheckout(request, trusted) {
   keys(request,['items','voucherCodes'],['items']);
   if (!plain(trusted)) fail('TRUSTED_CONTEXT_REQUIRED');
-  const {products,vouchers,now=Date.now(),voucherEntitlements,stockPolicy='strict',enableStoreVoucher=false,followedStore=false}=trusted;
+  const {products,vouchers,now=Date.now(),voucherEntitlements,stockPolicy='strict',enableStoreVoucher=false,followedStore=false,memberActive=false}=trusted;
   const time=nowTime(now);
   if (stockPolicy!=='strict' && stockPolicy!=='allow-untracked') fail('STOCK_POLICY_INVALID');
   if (!Array.isArray(request.items) || !request.items.length || request.items.length>MAX_CHECKOUT_LINES) fail('LINE_COUNT_INVALID');
@@ -257,7 +258,7 @@ export function quoteCheckout(request, trusted) {
     if (!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(totalItem)) fail('TOTAL_OVERFLOW');
   }
   const map=voucherMap(vouchers);
-  const voucherCtx={map,now:time,entitlements:voucherEntitlements};
+  const voucherCtx={map,now:time,entitlements:voucherEntitlements,memberActive};
   const productPolicy=map.get(selected.product);
   const productBasis=productPolicy?.allowOnDiscounted===false?regularEligibleSubtotal:subtotal;
   if(selected.product&&productPolicy?.allowOnDiscounted===false&&productBasis===0)fail('VOUCHER_COMBINATION_FORBIDDEN');

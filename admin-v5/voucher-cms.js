@@ -39,6 +39,7 @@
    const detail=v.type.endsWith('_percent')?v.discount+'%'+(v.maxDiscount?' • Maks. '+rupiah(v.maxDiscount):''):rupiah(v.discount);
    info.append(create('p','',detail+' • Min. '+rupiah(v.minimumSubtotal)+' • Sampai '+v.expiresOn));
    const st=create('span','ivc-status'+(v.active?'':' off'),v.active?'Aktif':'Nonaktif');info.append(st);
+   info.append(create('p','',v.audience==='member'?'Eksklusif Member ImamStore':v.audience==='follower'||v.requiresFollow?'Khusus Pengikut Toko':'Promo untuk Semua Pelanggan'));
    const actions=create('div','ivc-actions');actions.append(btn('Edit',()=>renderForm(v)));
    if(v.active)actions.append(btn('Nonaktifkan',()=>disable(v)));
    else actions.append(btn('Aktifkan',()=>renderForm(v)));
@@ -90,7 +91,20 @@
    combo.setAttribute('aria-pressed',combo.dataset.active);
    combo.textContent=combo.dataset.active==='true'?'✓ Boleh digabung dengan voucher produk':'Tidak boleh digabung dengan voucher produk';
   });combo.dataset.active=String(v?.canCombineWithProductVoucher!==false);
-  comboWrap.append(create('span','','Voucher khusus pengikut (wajib mengikuti ImamStore)'),combo);form.append(comboWrap);
+  comboWrap.append(create('span','','Kombinasi dengan Voucher Produk'),combo);form.append(comboWrap);
+  // R44: audience is distinct from voucher slot. BELANJA50 stays follower-only.
+  const audWrap=create('div','ivc-field wide');audWrap.id='ivcAudienceWrap';
+  audWrap.append(create('span','','Syarat penerima voucher'));
+  const audienceGroup=create('div','ivc-segments');audWrap.append(audienceGroup);form.append(audWrap);
+  let audience=v?.audience||(type.startsWith('store_')?'follower':'public');
+  const audienceItems=[['public','Semua Pelanggan'],['follower','Pengikut ImamStore'],['member','Member Aktif (Eksklusif)']];
+  function audienceDraw(){for(const b of audienceGroup.querySelectorAll('button')){
+    const notAllowed=(type.startsWith('store_')&&b.dataset.audience==='public')||(editing==='BELANJA50'&&b.dataset.audience!=='follower');
+    b.disabled=notAllowed;b.setAttribute('aria-pressed',String(audience===b.dataset.audience))
+  }}
+  for(const [value,label] of audienceItems){const b=btn(label,()=>{audience=value;audienceDraw()});b.dataset.audience=value;audienceGroup.append(b)}
+  const previousPick=pick;
+  pick=function(which){previousPick(which);if(type.startsWith('store_')&&audience==='public')audience='follower';audienceDraw()};
   const priorDiscountLabel=discountLabel;
   discountLabel=()=>{priorDiscountLabel();comboWrap.hidden=!type.startsWith('store_');stackWrap.hidden=!type.startsWith('product_')};
   const statuswrap=create('div','ivc-field wide');const statusbtn=btn(v?.active===false?'Nonaktif — ketuk untuk mengaktifkan':'Aktif — ketuk untuk menonaktifkan',()=>{
@@ -108,8 +122,8 @@
     maxDiscount:type.endsWith('_percent')&&data.maxDiscount?Number(data.maxDiscount):null,
     maxUsesPerAccount:Number(data.maxUsesPerAccount),maxTotalUses:data.maxTotalUses?Number(data.maxTotalUses):null,
     startsOn:data.startsOn||null,expiresOn:data.expiresOn,description:String(data.description||'').trim(),
-    active:statusbtn.dataset.active==='true',
-    ...(type.startsWith('store_')?{requiresFollow:true,canCombineWithProductVoucher:combo.dataset.active==='true'}:{}),
+    active:statusbtn.dataset.active==='true',audience,
+    ...(type.startsWith('store_')?{requiresFollow:audience==='follower',canCombineWithProductVoucher:combo.dataset.active==='true'}:{}),
     ...(type.startsWith('product_')?{allowOnDiscounted:allowDiscount.dataset.active==='true'}:{})};
    try{setBusy(true);await send({action:'save',voucher});await load('Voucher berhasil disimpan dan dipublikasikan.');}
    catch(e){msg(errMsg[e.code]||'Gagal menyimpan voucher. Coba kembali.','error')}

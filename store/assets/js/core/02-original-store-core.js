@@ -376,11 +376,11 @@ async function loadStoreVouchers(){
   window.imamstoreVoucherCatalog=result.vouchers;
   const data=result.vouchers.map(v=>({id:v.code,name:v.name,description:v.description||'',
    type:v.type,discount:v.discount,min:v.minimumSubtotal,maxDiscount:v.maxDiscount,
-   expired:v.expiresOn,limit:'Maks. '+v.maxUsesPerAccount+' kali / akun'}));
+   expired:v.expiresOn,audience:v.audience||'public',limit:'Maks. '+v.maxUsesPerAccount+' kali / akun'}));
   activeVouchers=Array.isArray(data)?data.filter(validVoucher):[];
   const section=$('voucherSection'),rail=$('storeVouchers');
   section.classList.toggle('hidden',!activeVouchers.length);
-  rail.innerHTML=activeVouchers.map(v=>`<article class="store-voucher" data-voucher-code="${esc(v.id)}"><i class="fa-solid fa-ticket voucher-icon"></i><div><b>${esc(v.name)}</b><small>${esc(v.description||'')} · Min. ${money(v.min||0)}</small><small>Berlaku sampai ${esc(v.expired||'sesuai ketentuan')}</small><small>Gunakan saat checkout jika memenuhi syarat</small></div></article>`).join('');
+  rail.innerHTML=activeVouchers.map(v=>`<article class="store-voucher" data-voucher-code="${esc(v.id)}"><i class="fa-solid fa-ticket voucher-icon"></i><div><b>${esc(v.name)}</b><small>${v.audience==='member'?'Eksklusif Member ImamStore · ':v.audience==='follower'?'Khusus Pengikut Toko · ':''}${esc(v.description||'')} · Min. ${money(v.min||0)}</small><small>Berlaku sampai ${esc(v.expired||'sesuai ketentuan')}</small><small>Gunakan saat checkout jika memenuhi syarat</small></div></article>`).join('');
   render();
   window.dispatchEvent(new CustomEvent('imamstore:voucher-catalog-ready',{detail:{vouchers:result.vouchers}}));
  }catch(e){console.warn('Voucher Store:',e);$('voucherSection').classList.add('hidden')}
