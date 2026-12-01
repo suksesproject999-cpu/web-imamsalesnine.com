@@ -344,6 +344,58 @@ function showCourierOffer(){
  shippingMessage('', 'ready');updateOfficialTotals();refresh();
 }
 
+/* R45: one read-only display adapter. It NEVER changes the amount charged, coupon selection,
+ * signed shipping token, or the original bottom-sheet engine. */
+function voucherBreakdownView(quote){
+ const total=Number(quote?.productDiscount||0);
+ const product=Number(quote?.productVoucherDiscount||0);
+ const store=Number(quote?.storeVoucherDiscount||0);
+ // Defensive: no fictitious amounts when an old/unknown quote lacks a split.
+ const split=[total,product,store].every(Number.isSafeInteger)&&product>=0&&store>=0&&product+store===total;
+ const lines=[];
+ if(split){
+  if(quote?.productVoucher)lines.push({name:String(quote.productVoucher.name||'Voucher Produk'),amount:product});
+  if(quote?.storeVoucher)lines.push({name:String(quote.storeVoucher.name||'Voucher Belanja'),amount:store});
+ }else if(total>0)lines.push({name:'Total diskon voucher Produk & Belanja',amount:total});
+ return lines;
+}
+function updateCheckoutVoucherRows(quote){
+ const existing=$('refCheckoutDiscount')?.parentElement;
+ if(!existing||!$('s5Draft')?.classList.contains('open'))return;
+ existing.firstElementChild.textContent='Total diskon voucher Produk & Belanja';
+ const amount=Number(quote?.productDiscount||0);
+ $('refCheckoutDiscount').textContent='− '+money(amount);
+ for(const node of existing.parentElement.querySelectorAll(':scope > [data-r45-inline-voucher]'))node.remove();
+ const lines=voucherBreakdownView(quote);
+ let before=existing;
+ for(const line of lines){
+  const row=document.createElement('div');row.dataset.r45InlineVoucher='';row.className='r45-checkout-voucher-row';
+  const label=document.createElement('span');label.textContent=line.name;
+  const value=document.createElement('b');value.textContent='− '+money(line.amount);
+  row.append(label,value);before.after(row);before=row;
+ }
+}
+function updateRincianVoucherRows(root,quote,offer){
+ for(const node of root.querySelectorAll('[data-r45-voucher-line]'))node.remove();
+ const rows=[...root.querySelectorAll('.nf-line,.summary-row,.ref-summary-row')];
+ let pivot=rows.find(row=>/^Ongkos?\s*[Kk]irim$/i.test(row.firstElementChild?.textContent?.trim()||''))||
+  rows.find(row=>/^(?:Total sementara|Total pembayaran|Total Belanja)/i.test(row.firstElementChild?.textContent?.trim()||''));
+ if(!pivot)return;
+ for(const row of rows){
+  const name=row.firstElementChild?.textContent?.trim()||'';
+  if(/^(?:Voucher produk|Voucher belanja|Diskon voucher produk|Diskon Produk|Voucher ongkir|Potensi diskon ongkir)$/i.test(name))row.hidden=true;
+ }
+ const items=voucherBreakdownView(quote);
+ if(quote?.shippingVoucher){
+  items.push({name:String(quote.shippingVoucher.name||'Voucher Ongkir'),amount:offer?Number(offer.shippingDiscount||0):null});
+ }
+ for(const item of items){
+  const row=document.createElement('div');row.className='nf-line r45-voucher-line';row.dataset.r45VoucherLine='';
+  const label=document.createElement('span');label.textContent=item.name;
+  const amount=document.createElement('strong');amount.textContent=item.amount===null?'Menunggu tarif':'− '+money(item.amount);
+  row.append(label,amount);pivot.before(row);
+ }
+}
 /* R23: Rincian Pesanan is display-only. The original sheet dimensions
  * and swipe engine are untouched. No warehouse/expedition controls in sheets. */
 function safeSheetRoot(heading){
@@ -355,6 +407,7 @@ function syncSheetSummary(){
  const cartOffer=$('s5Cart')?.classList.contains('open')&&!$('s5Draft')?.classList.contains('open');
  const pricing=cartOffer?window.imamstoreV43?.cartTotals?.():window.imamstoreV43?.checkoutTotals?.();
  const productOnly=Math.max(0,Number(pricing?.subtotal||0)-Number(pricing?.productDiscount||0));
+ updateCheckoutVoucherRows(pricing);
  for(const h of document.querySelectorAll('h2,h3,h4,strong')){
   if(h.textContent?.trim()!=='Rincian Pesanan')continue;
   const root=safeSheetRoot(h);if(!root)continue;
@@ -371,6 +424,7 @@ function syncSheetSummary(){
     const value=offer?money(offer.total):money(productOnly);if(right.textContent!==value)right.textContent=value;
    }
   }
+  updateRincianVoucherRows(root,pricing,offer);
   root.querySelectorAll('.nf-shipping-note').forEach(el=>{el.hidden=true});
   for(const p of root.querySelectorAll('p'))if(/ongkir dikonfirmasi admin|belum termasuk ongkos kirim|menunggu admin/i.test(p.textContent||''))p.hidden=true;
   for(const el of root.querySelectorAll('p,small,span,div,b,strong')){
@@ -500,7 +554,13 @@ async function checkShipping(forceRefresh=false){
   if(signature!==shippingSignature()){clearShipping('Pesanan berubah. Pilih pengiriman kembali.');return;}
   const pricing=($('s5Draft')?.classList.contains('open')?window.imamstoreV43?.checkoutTotals?.():window.imamstoreV43?.cartTotals?.())||{};
   if(quote.items?.length!==items.length||quote.totals?.subtotal!==items.reduce((n,x)=>n+x.harga*x.qty,0)||
-     quote.totals?.productDiscount!==Number(pricing.productDiscount||0))throw secureError('QUOTE_CHANGED');
+     quote.totals?.productDiscount!==Number(pricing.productDiscount||0)||
+     !Number.isSafeInteger(quote.totals?.productVoucherDiscount)||
+     !Number.isSafeInteger(quote.totals?.storeVoucherDiscount)||
+     quote.totals.productVoucherDiscount<0||quote.totals.storeVoucherDiscount<0||
+     quote.totals.productVoucherDiscount+quote.totals.storeVoucherDiscount!==quote.totals.productDiscount||
+     quote.totals.productVoucherDiscount!==Number(pricing.productVoucherDiscount||0)||
+     quote.totals.storeVoucherDiscount!==Number(pricing.storeVoucherDiscount||0))throw secureError('QUOTE_CHANGED');
   if(!quote.finalShippingRequired||!quote.multiWarehouseFinal)throw secureError('SHIPPING_FINAL_NOT_ENABLED');
   if(!rates?.finalPaymentReady||rates.quoteHash!==quote.quoteHash)throw secureError('SHIPPING_QUOTE_INVALID');
   shippingUi.mode='required';
@@ -704,6 +764,9 @@ function message(d,items,s,storedVouchers){
  const sum=items.reduce((n,x)=>n+(Number(x.harga)||0)*(Number(x.qty)||0),0);
  const subtotal=Number.isFinite(Number(s.subtotal))?Number(s.subtotal):sum;
  const pDiscount=Number(s.productDiscount)||0;
+ const pAmount=s.productVoucherDiscount,storeAmount=s.storeVoucherDiscount;
+ const split=Number.isSafeInteger(pAmount)&&Number.isSafeInteger(storeAmount)&&
+  pAmount>=0&&storeAmount>=0&&pAmount+storeAmount===pDiscount;
  const sDiscount=Number(s.shippingDiscount)||0;
  const shippingMeta=storedVouchers?.shipping;
  const shippingSelected=!!String(s.shippingVoucherName||'').trim();
@@ -770,9 +833,14 @@ function message(d,items,s,storedVouchers){
   '',
   `Subtotal Produk    : ${money(subtotal)}`,
   '',
-  `Voucher Produk     : ${safe(s.productVoucherName)}`,
-  `Voucher Belanja    : ${safe(s.storeVoucherName||storedVouchers?.store||null)}`,
-  `Diskon Produk      : - ${money(pDiscount)}`,
+  ...(split?[
+   ...(s.productVoucherName?[`${safe(s.productVoucherName)} [Produk] : - ${money(pAmount)}`]:[]),
+   ...((s.storeVoucherName||storedVouchers?.store)?[`${safe(s.storeVoucherName||storedVouchers?.store)} [Belanja] : - ${money(storeAmount)}`]:[])
+  ]:[
+   `Voucher Produk    : ${safe(s.productVoucherName)}`,
+   `Voucher Belanja   : ${safe(s.storeVoucherName||storedVouchers?.store||null)}`,
+   `Total diskon voucher Produk & Belanja : - ${money(pDiscount)}`
+  ]),
   '',
   `Voucher Ongkir     : ${safe(s.shippingVoucherName)}`,
   `Diskon Ongkir      : ${finalShipping?'- '+money(sDiscount):(shippingSelected?'Belum dihitung':'Tidak digunakan')}`,
@@ -1149,9 +1217,9 @@ if(addressSummary)new MutationObserver(()=>{
 }).observe(addressSummary,{childList:true,characterData:true,subtree:true});
 // IMAMSTORE_R31_PREPAINT_RINCIAN: one direct update while the original modal is still hidden.
 document.addEventListener('imamstore:reference-modal-prepared',e=>{
- if(!checkoutPanel?.classList.contains('open'))return;
+ if(!$('s5Draft')?.classList.contains('open')&&!$('s5Cart')?.classList.contains('open'))return;
  try{
-  enhanceAddressSelect();
+  if($('s5Draft')?.classList.contains('open'))enhanceAddressSelect();
   if(e.detail?.kind==='Rincian Pesanan')syncSheetSummary();
  }catch(err){console.warn('[ImamStore] Rincian belum tersinkron',err)}
 });

@@ -278,8 +278,11 @@ export function quoteCheckout(request, trusted) {
     }:null
   };
   if(appliedStore)voucherSnapshot.store=appliedStore.voucher.name;
-  const totals={totalItem,subtotal,productDiscount,shippingDiscount:0,
-    totalBayar:subtotal-productDiscount,
+  // R45: Immutable per-voucher amounts are calculated by the trusted quote engine.
+  // Keep productDiscount as the existing aggregate for shipping/order compatibility.
+  const totals={totalItem,subtotal,productDiscount,
+    productVoucherDiscount:baseProductDiscount,storeVoucherDiscount:appliedStore?.discount||0,
+    shippingDiscount:0,totalBayar:subtotal-productDiscount,
     productVoucherName:voucherSnapshot.product,
     shippingVoucherName:appliedShipping?.voucher.name||null,
     ...(appliedStore?{storeVoucherName:appliedStore.voucher.name}: {})};

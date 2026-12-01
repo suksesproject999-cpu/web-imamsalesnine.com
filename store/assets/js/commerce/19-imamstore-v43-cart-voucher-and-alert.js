@@ -431,7 +431,8 @@ const calculateQuote=(lines,voucherSelection)=>{
  // Ongkir belum diketahui: voucher ongkir bukan pengurang subtotal produk.
  const shippingDiscount=0;
  const shippingPotential=sv?voucherValue(sv,subtotal):0;
- return Object.freeze({count,subtotal,discount:productDiscount,productDiscount,storeDiscount,
+ return Object.freeze({count,subtotal,discount:productDiscount,productDiscount,
+ productVoucherDiscount:productBase,storeVoucherDiscount:storeDiscount,storeDiscount,
  shippingDiscount,shippingPotential,total:Math.max(0,subtotal-productDiscount),totalBayar:Math.max(0,subtotal-productDiscount),
  voucher:pv||storeVoucher||sv,productVoucher:pv,storeVoucher,shippingVoucher:sv,
  shippingPending:true});
@@ -473,7 +474,7 @@ function terms(v){
  '<header class="v43-compact-head"><h2>Syarat & Ketentuan Voucher</h2><p>Rincian penggunaan voucher</p></header>'+
  '<div class="v43-compact-scroll"><div class="v43-terms-identity"><span class="v43-terms-icon"><i class="fa-solid '+v.icon+'" aria-hidden="true"></i></span><div><b id="v43TermsTitle"></b><small id="v43TermsDesc"></small></div></div>'+
  '<div class="v43-terms-grid"><div><small>Minimal belanja</small><strong id="v43TermsMinimum"></strong></div><div><small>Berlaku sampai</small><strong id="v43TermsExpiry"></strong></div><div><small>Potongan</small><strong id="v43TermsValue"></strong></div><div><small>Batas potongan</small><strong id="v43TermsMaximum"></strong></div></div>'+
- '<section class="v43-terms-notes"><h3>Ketentuan penggunaan</h3><p id="v43TermsLimit"></p><p>Maksimal satu voucher produk, satu voucher belanja toko khusus pengikut, dan satu voucher ongkir. Minimal belanja dihitung dari produk yang dipilih.</p><p id="v43TermsShipping"></p></section></div>'+
+ '<section class="v43-terms-notes"><h3>Ketentuan penggunaan</h3><p id="v43TermsLimit"></p><p id="v43TermsCategory"></p><p id="v43TermsAudience"></p><p id="v43TermsCombination"></p><p id="v43TermsShipping"></p></section></div>'+
  '<footer class="v43-compact-foot"><button class="ref-green" id="v43TermsOk" type="button">Kembali ke Voucher</button></footer></div>',root=>{
   root.querySelector('#v43TermsTitle').textContent=v.name;
   root.querySelector('#v43TermsDesc').textContent=v.description;
@@ -482,7 +483,12 @@ function terms(v){
   root.querySelector('#v43TermsValue').textContent=amount;
   root.querySelector('#v43TermsMaximum').textContent=v.maxDiscount==null?'Tidak dicantumkan':money(v.maxDiscount);
   root.querySelector('#v43TermsLimit').textContent=v.limit||'Batas penggunaan tidak dicantumkan.';
-  root.querySelector('#v43TermsShipping').textContent=shipping?'Potongan voucher ongkir mengikuti biaya pengiriman yang dipilih.':'Voucher produk mengurangi total produk yang memenuhi syarat.';
+  const slot=slotOf(v);
+  const category=slot==='product'?'Produk':slot==='store'?'Belanja Toko':'Ongkir';
+  root.querySelector('#v43TermsCategory').textContent='Kategori: '+category+'. Maksimal satu voucher untuk kategori ini dalam satu pesanan. Memilih voucher lain pada kategori yang sama menggantikan voucher sebelumnya.';
+  root.querySelector('#v43TermsAudience').textContent=v.requiresMembership?'Khusus Member ImamStore aktif. Status membership diperiksa kembali saat pesanan dibuat.':v.requiresFollow?'Khusus akun yang sedang mengikuti ImamStore. Berhenti mengikuti menyebabkan voucher ini tidak berlaku untuk pesanan baru.':'Voucher untuk pelanggan yang memenuhi syarat promo dan ketentuan akun.';
+  root.querySelector('#v43TermsCombination').textContent=slot==='product'?('Tidak dapat digabung dengan voucher Produk lain, termasuk voucher Membership Produk. '+(v.allowOnDiscounted===false?'Hanya berlaku pada produk dengan harga reguler; Flash Sale atau produk promo tidak termasuk.':'Kelayakan pada barang promo mengikuti pengaturan voucher.')):slot==='store'?('Tidak dapat digabung dengan voucher Belanja Toko lain. '+(v.canCombineWithProductVoucher===false?'Tidak dapat digabung dengan voucher Produk.':'Dapat digabung dengan satu voucher Produk bila memenuhi syarat.')):'Tidak dapat digabung dengan voucher Ongkir lain. Dapat dipadukan dengan voucher kategori Produk dan Belanja Toko yang memenuhi syarat.';
+  root.querySelector('#v43TermsShipping').textContent=shipping?'Potongan ongkir maksimal sebesar biaya pengiriman yang memenuhi syarat, dihitung setelah kurir dipilih.':'Nilai potongan aktual tergantung subtotal yang memenuhi syarat, batas maksimum, dan hasil verifikasi server. Harga total tidak boleh negatif.';
   root.querySelector('#v43TermsOk').onclick=openVoucher;
  });
 }
