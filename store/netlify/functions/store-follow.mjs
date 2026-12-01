@@ -1,4 +1,4 @@
-/** R39 candidate: explicit follow/unfollow for a verified customer account.
+/** R43 production: UID-verified follow with an atomic dynamic follower count.
  * Checkout authorization is always validated server-side. No notification or Rules changes.
  * POST {action:'status'} or {action:'set',following:boolean} with Bearer ID token.
  */
@@ -37,23 +37,69 @@ export default async function handler(request){
   let user;try{user=await auth.verifyIdToken(bearer[1],true)}catch{return respond(401,{success:false,code:'SESSION_INVALID'},origin)}
   if(!user?.uid||user.firebase?.sign_in_provider==='anonymous')return respond(403,{success:false,code:'CUSTOMER_REQUIRED'},origin);
   const ref=db.collection('store_followers').doc(user.uid);
+  // Legacy visitor_id followers are retained in landing.like. Verified Firebase UID
+  // followers use a separate aggregate field on that SAME existing document.
+  // This avoids a second snapshot listener, a collection scan and double-updating
+  // the historical counter. Neither the voucher nor the checkout logic is changed.
+  const countRef=db.collection('interaksi_web').doc('landing');
+  const countedKey='verifiedFollowCount';
+  function safeVerifiedCounter(snap){
+   if(!snap.exists)throw Object.assign(new Error('FOLLOW_COUNTER_MISSING'),{code:'FOLLOW_COUNTER_MISSING'});
+   const n=snap.data()?.[countedKey];
+   if(n===undefined)return 0; // Before R43 this field did not exist.
+   if(!Number.isSafeInteger(n)||n<0)throw Object.assign(new Error('FOLLOW_COUNTER_INVALID'),{code:'FOLLOW_COUNTER_INVALID'});
+   return n;
+  }
   if(body.action==='status'){
-   const snap=await ref.get();return respond(200,{success:true,following:snap.exists&&snap.data()?.following===true},origin);
+   const snap=await ref.get();
+   let following=snap.exists&&snap.data()?.following===true;
+   // One-time lazy reconciliation of R41 accounts that followed before R43.
+   // Repeated status calls cost one document read only, never repeat a write.
+   if(following&&snap.data()?.memberCounted!==true){
+    following=await db.runTransaction(async tx=>{
+     const fresh=await tx.get(ref);
+     if(!fresh.exists||fresh.data()?.following!==true)return false;
+     if(fresh.data()?.memberCounted===true)return true;
+     const total=safeVerifiedCounter(await tx.get(countRef));
+     tx.update(countRef,{[countedKey]:total+1});
+     tx.set(ref,{memberCounted:true},{merge:true});
+     return true;
+    });
+   }
+   return respond(200,{success:true,following},origin);
   }
   const result=await db.runTransaction(async tx=>{
    const snap=await tx.get(ref);
-   const previous=snap.exists&&snap.data()?.following===true;
-   if(previous===body.following)return {following:previous,changed:false};
-   // Keep follow/unfollow intentional and prevent rapid repeated Firestore writes.
-   const changedAt=Date.parse(snap.data()?.updatedAt||'');
-   if(Number.isFinite(changedAt)&&Date.now()-changedAt<5000)throw Object.assign(new Error('FOLLOW_COOLDOWN'),{code:'FOLLOW_COOLDOWN'});
+   const current=snap.exists?snap.data()||{}:{};
+   const previous=current.following===true;
+   const counted=current.memberCounted===true;
+   if(!previous&&counted)throw Object.assign(new Error('FOLLOW_MARKER_INVALID'),{code:'FOLLOW_MARKER_INVALID'});
+   const next=body.following;
+   const nextCounted=next;
+   const delta=Number(nextCounted)-Number(counted);
+   if(previous===next&&delta===0)return {following:next,changed:false};
+   // Responsive toggling without the old five-second lock, but a strict per-UID
+   // daily mutation cap protects Firestore quota against rapid on/off abuse.
    const timestamp=new Date().toISOString();
-   tx.set(ref,{uid:user.uid,following:body.following,updatedAt:timestamp,
-    ...(!snap.exists?{createdAt:timestamp}:{})},{merge:true});
-   return {following:body.following,changed:true};
+   const day=timestamp.slice(0,10);
+   const changedToday=current.followChangeDay===day?Number(current.followChangeCount)||0:0;
+   if(previous!==next&&(!Number.isSafeInteger(changedToday)||changedToday<0||changedToday>=40))
+    throw Object.assign(new Error('FOLLOW_DAILY_LIMIT'),{code:'FOLLOW_DAILY_LIMIT'});
+   // A repeated request must not decrement/increment twice. Transition and
+   // counter are committed atomically in one server-side Firestore transaction.
+   if(delta!==0){
+    const total=safeVerifiedCounter(await tx.get(countRef));
+    if(total+delta<0||!Number.isSafeInteger(total+delta))
+     throw Object.assign(new Error('FOLLOW_COUNTER_INVALID'),{code:'FOLLOW_COUNTER_INVALID'});
+    tx.update(countRef,{[countedKey]:total+delta});
+   }
+   tx.set(ref,{uid:user.uid,following:next,memberCounted:nextCounted,
+    ...(!snap.exists?{createdAt:timestamp}:{}),
+    ...(previous!==next?{updatedAt:timestamp,followChangeDay:day,followChangeCount:changedToday+1}:{})},{merge:true});
+   return {following:next,changed:previous!==next};
   });
   return respond(200,{success:true,...result},origin);
- }catch(e){if(e?.code==='FOLLOW_COOLDOWN')return respond(429,{success:false,code:'FOLLOW_COOLDOWN'},origin);
+ }catch(e){if(e?.code==='FOLLOW_DAILY_LIMIT')return respond(429,{success:false,code:'FOLLOW_DAILY_LIMIT'},origin);
   console.error('[ImamStore follow]',String(e?.code||e?.name||'ERROR').slice(0,60));
   return respond(503,{success:false,code:'FOLLOW_UNAVAILABLE'},origin)}
 }

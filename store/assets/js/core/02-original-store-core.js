@@ -885,13 +885,16 @@ $('clearSearch').onclick=()=>{
    $('storeRating').textContent=ratingCount?(ratingTotal/ratingCount).toFixed(1):'—';
    render();
   },e=>console.warn('Statistik produk belum dapat dimuat:',e));
-  // Total pengikut historis tetap dari satu counter lama yang juga dipakai website utama.
-  // Pengunjung baru hanya mengubah counter melalui customer-trust.mjs sesudah autentikasi.
-  // Status tombol diatur satu pemilik: imamstoreCustomerTrust, bukan user_like listener lama.
+  // R43: one existing Firestore snapshot, two non-overlapping count fields.
+  // like = historical visitor_id counter; verifiedFollowCount = UID membership
+  // counter maintained atomically by store-follow.mjs. No collection scan.
   const likeRef=db.collection('interaksi_web').doc('landing');
   likeRef.onSnapshot(doc=>{
-    const x=doc.data()||{},n=Number(x.like);
-    $('storeFollowers').textContent=Number.isFinite(n)&&n>=0?n.toLocaleString('id-ID'):'—';
+    const x=doc.data()||{},legacy=Number(x.like);
+    const verified=x.verifiedFollowCount===undefined?0:Number(x.verifiedFollowCount);
+    const n=legacy+verified;
+    $('storeFollowers').textContent=doc.exists&&Number.isSafeInteger(legacy)&&legacy>=0&&
+      Number.isSafeInteger(verified)&&verified>=0&&Number.isSafeInteger(n)?n.toLocaleString('id-ID'):'—';
   },e=>console.warn('[Ikuti] Counter belum dapat dimuat',e.code||e.message));
 
   db.collection('store_categories').onSnapshot(snapshot=>{
