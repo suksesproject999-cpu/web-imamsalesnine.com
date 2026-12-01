@@ -15,14 +15,37 @@ function response(status,data,origin=''){
  return new Response(status===204?null:JSON.stringify(data),{status,headers});
 }
 function validate(body){
- if(!plain(body)||!['preview','save','disable'].includes(body.action)||
-    Object.keys(body).some(k=>!['action','productIds','variantIds','rule'].includes(k)))fail('REQUEST_SHAPE_INVALID');
- const {productIds,variantIds=[],rule}=body;
- if(!Array.isArray(productIds)||productIds.length<1||productIds.length>20||!productIds.every(v=>typeof v==='string'&&ID.test(v))||new Set(productIds).size!==productIds.length)fail('PRODUCT_IDS_INVALID');
- if(!Array.isArray(variantIds)||variantIds.length>60||!variantIds.every(v=>typeof v==='string'&&ID.test(v))||new Set(variantIds).size!==variantIds.length)fail('VARIANT_IDS_INVALID');
+ if(!plain(body)||!['catalog','preview','save','disable'].includes(body.action))fail('REQUEST_SHAPE_INVALID');
+ if(body.action==='catalog'){
+  if(Object.keys(body).some(k=>!['action','cursor'].includes(k))||
+     body.cursor!==undefined&&(typeof body.cursor!=='string'||!ID.test(body.cursor)))fail('REQUEST_SHAPE_INVALID');
+  return {action:'catalog',cursor:body.cursor||null};
+ }
+ if(Object.keys(body).some(k=>!['action','productIds','variantIds','targets','rule'].includes(k))||
+    (body.targets!==undefined&&(body.productIds!==undefined||body.variantIds!==undefined)))fail('REQUEST_SHAPE_INVALID');
+ let targets;
+ if(body.targets!==undefined){
+  if(!Array.isArray(body.targets)||body.targets.length<1||body.targets.length>20)fail('PRODUCT_IDS_INVALID');
+  targets=body.targets.map(x=>{
+   if(!plain(x)||Object.keys(x).some(k=>!['productId','variantIds'].includes(k))||
+      typeof x.productId!=='string'||!ID.test(x.productId)||!Array.isArray(x.variantIds)||
+      x.variantIds.length>60||!x.variantIds.every(v=>typeof v==='string'&&ID.test(v))||
+      new Set(x.variantIds).size!==x.variantIds.length)fail('VARIANT_IDS_INVALID');
+   return {productId:x.productId,variantIds:x.variantIds};
+  });
+ }else{
+  const {productIds,variantIds=[]}=body;
+  if(!Array.isArray(productIds)||productIds.length<1||productIds.length>20||
+     !productIds.every(v=>typeof v==='string'&&ID.test(v))||!Array.isArray(variantIds)||
+     variantIds.length>60||!variantIds.every(v=>typeof v==='string'&&ID.test(v)))fail('PRODUCT_IDS_INVALID');
+  targets=productIds.map(productId=>({productId,variantIds}));
+ }
+ const productIds=targets.map(x=>x.productId);
+ if(new Set(productIds).size!==productIds.length||targets.reduce((n,x)=>n+x.variantIds.length,0)>100)fail('VARIANT_IDS_INVALID');
+ const {rule}=body;
  if(body.action==='disable'){
   if(rule!==undefined)fail('REQUEST_SHAPE_INVALID');
-  return {action:body.action,productIds,variantIds};
+  return {action:body.action,productIds,targets};
  }
  if(!plain(rule)||Object.keys(rule).some(k=>!['enabled','type','value','cap','startsAt','endsAt'].includes(k))||
     rule.enabled!==true||!['percent','fixed'].includes(rule.type)||!Number.isSafeInteger(rule.value)||rule.value<1||rule.value>1_000_000_000||
@@ -32,7 +55,7 @@ function validate(body){
     !Number.isFinite(Date.parse(rule.startsAt))||!Number.isFinite(Date.parse(rule.endsAt))||
     Date.parse(rule.endsAt)<=Date.parse(rule.startsAt)||Date.parse(rule.endsAt)-Date.parse(rule.startsAt)>366*86400000)fail('PROMO_RULE_INVALID');
  if(body.action==='save'&&Date.parse(rule.endsAt)<=Date.now())fail('PROMO_ALREADY_ENDED');
- return {action:body.action,productIds,variantIds,rule:{enabled:true,type:rule.type,value:rule.value,cap:rule.cap??null,startsAt:rule.startsAt,endsAt:rule.endsAt}};
+ return {action:body.action,productIds,targets,rule:{enabled:true,type:rule.type,value:rule.value,cap:rule.cap??null,startsAt:rule.startsAt,endsAt:rule.endsAt}};
 }
 function productPrice(p){
  const n=Number(p?.harga?.normal??p?.hargaNormal??(typeof p?.harga==='number'?p.harga:null));
@@ -68,8 +91,8 @@ function preview(data,ids,rule){
   if(rule&&proposed>=price)fail('PROMO_DISCOUNT_INVALID',409);
   return {variantId:id,normal:price,proposed};
  });
- const proposed=rule&&normal>0?promotionPrice(normal,rule,Date.parse(rule.startsAt)+1000):normal;
- if(rule&&normal>0&&proposed>=normal)fail('PROMO_DISCOUNT_INVALID',409);
+ const proposed=rule&&normal>0&&!ids.length?promotionPrice(normal,rule,Date.parse(rule.startsAt)+1000):normal;
+ if(rule&&normal>0&&!ids.length&&proposed>=normal)fail('PROMO_DISCOUNT_INVALID',409);
  return {id:String(data.id||''),name:String(data.nama||data.name||'Produk').slice(0,180),normal,proposed,variants:list};
 }
 export default async function handler(request){
@@ -89,28 +112,48 @@ export default async function handler(request){
   let user;try{user=await auth.verifyIdToken(bearer[1],true)}catch{fail('SESSION_INVALID',401)}
   const expected=String(process.env.FIREBASE_ADMIN_UID||'').trim();
   if(!user?.uid||user.firebase?.sign_in_provider==='anonymous'||!(user.admin===true||expected&&user.uid===expected))fail('ADMIN_REQUIRED',403);
+  // Admin-only, bounded catalogue pages. No public data export or extra indexes.
+  if(input.action==='catalog'){
+   let query=db.collection('cms_products').orderBy('__name__').limit(61);
+   if(input.cursor){const cursorSnap=await db.collection('cms_products').doc(input.cursor).get();
+    if(!cursorSnap.exists)fail('CATALOG_CURSOR_INVALID',400);
+    query=query.startAfter(cursorSnap);
+   }
+   const list=await query.get();const snaps=list.docs.slice(0,60);
+   const products=snaps.map(doc=>{
+    const d=doc.data()||{};
+    if(!plain(d)||d.deleted===true||d.active===false)return null;
+    const normal=productPrice(d);
+    return {id:doc.id,name:String(d.nama||d.name||'Produk tanpa nama').slice(0,170),normal,
+     variants:(Array.isArray(d.varian)?d.varian:[]).filter(v=>plain(v)&&ID.test(v.variantId||''))
+      .slice(0,60).map(v=>({id:v.variantId,name:String(v.nama||v.name||v.label||v.value||v.tipe||v.type||v.variantId).slice(0,130),normal:variantPrice(v,normal)}))};
+   }).filter(Boolean);
+   return response(200,{success:true,products,nextCursor:list.docs.length>60?snaps[snaps.length-1].id:null},origin);
+  }
   const refs=input.productIds.map(id=>db.collection('cms_products').doc(id));
   if(input.action==='preview'){
    const docs=await Promise.all(refs.map(ref=>ref.get()));
    const rows=docs.map((snap,i)=>{
     if(!snap.exists)fail('PRODUCT_NOT_IN_CMS',404);
     const d=snap.data();if(!plain(d)||d.active===false||d.deleted===true)fail('PRODUCT_UNAVAILABLE',409);
-    const patch=transformed(d,input.variantIds,input.rule,'save');
-    return preview({...d,...patch,id:input.productIds[i]},input.variantIds,input.rule);
+    const variants=input.targets[i].variantIds;
+    const patch=transformed(d,variants,input.rule,'save');
+    return preview({...d,...patch,id:input.productIds[i]},variants,input.rule);
    });
    return response(200,{success:true,products:rows},origin);
   }
   let updated=0;
   await db.runTransaction(async tx=>{
    const docs=await Promise.all(refs.map(ref=>tx.get(ref)));
-   const patches=docs.map(snap=>{
+   const patches=docs.map((snap,i)=>{
     if(!snap.exists)fail('PRODUCT_NOT_IN_CMS',404);
     const d=snap.data();if(!plain(d)||d.active===false||d.deleted===true)fail('PRODUCT_UNAVAILABLE',409);
     if(input.action==='disable'){
-     const records=input.variantIds.length?d.varian?.filter(x=>input.variantIds.includes(x?.variantId)):[d];
+     const variantIds=input.targets[i].variantIds;
+     const records=variantIds.length?d.varian?.filter(x=>variantIds.includes(x?.variantId)):[d];
      if(!records?.length||records.some(x=>!plain(x)||!plain(x.promoRule)))fail('PROMO_NOT_FOUND',409);
     }
-    return transformed(d,input.variantIds,input.rule,input.action);
+    return transformed(d,input.targets[i].variantIds,input.rule,input.action);
    });
    for(let i=0;i<refs.length;i++){
     const d=docs[i].data(),patch=patches[i];

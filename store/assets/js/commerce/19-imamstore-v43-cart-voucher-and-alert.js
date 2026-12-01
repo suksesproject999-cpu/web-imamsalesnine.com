@@ -230,34 +230,31 @@ async function verifyVoucherChoice(v,scope){
 const voucherAttempt={cart:{product:0,store:0,shipping:0},checkout:{product:0,store:0,shipping:0}};
 const verifiedVoucher={cart:{product:null,store:null,shipping:null},checkout:{product:null,store:null,shipping:null}};
 // One explicit follower action; never follow automatically on login or voucher click.
-const followApi='/.netlify/functions/store-follow';
-let followState={uid:'',following:false,checkedAt:0},followSeq=0;
+let followState={uid:'',following:false,known:false,checkedAt:0},followSeq=0;
 async function followCall(action,following){
- const auth=window.firebase?.auth?.(),user=auth?.currentUser;
- if(!user||user.isAnonymous)throw customerError('Masuk ke akun ImamStore terlebih dahulu.');
- const token=await voucherDeadline(user.getIdToken());
- const response=await voucherDeadline(fetch(followApi,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-  body:JSON.stringify(action==='set'?{action,following}:{action}),cache:'no-store',credentials:'same-origin'}));
- const result=await voucherDeadline(response.json());
- if(!response.ok||result?.success!==true||typeof result.following!=='boolean')
-  throw customerError('Status mengikuti toko belum dapat diperiksa. Coba lagi.');
- if(window.firebase?.auth?.()?.currentUser?.uid!==user.uid)throw customerError('Sesi akun berubah. Silakan coba lagi.');
- return {uid:user.uid,following:result.following,checkedAt:Date.now()};
+ const source=window.imamstoreUnifiedFollow;
+ if(!source)throw customerError('Status Ikuti Toko belum siap. Silakan coba lagi.');
+ const result=action==='set'?await source.set(following):await source.status(false);
+ if(!result.known)throw customerError('Status Ikuti Toko belum dapat diperiksa. Coba lagi.');
+ return {uid:result.uid,following:result.following,known:true,checkedAt:Date.now()};
 }
 async function refreshFollow(force=false){
  const uid=window.firebase?.auth?.()?.currentUser?.uid||'';
- if(!uid){followState={uid:'',following:false,checkedAt:0};paintFollow();return false}
- if(!force&&followState.uid===uid&&Date.now()-followState.checkedAt<30000){paintFollow();return followState.following}
+ if(!uid){followState={uid:'',following:false,known:false,checkedAt:0};paintFollow();return false}
+ if(!force&&followState.uid===uid&&followState.known&&Date.now()-followState.checkedAt<30000){paintFollow();return followState.following}
  const seq=++followSeq;
  try{const state=await followCall('status');if(seq!==followSeq)return false;followState=state;paintFollow();return state.following}
- catch{if(seq===followSeq){followState={uid,following:false,checkedAt:0};paintFollow()}return false}
+ catch{if(seq===followSeq){followState={uid,following:false,known:false,checkedAt:0};paintFollow()}return false}
 }
 function paintFollow(){
  const btn=document.querySelector('#v43FollowToggle');if(!btn)return;
  const auth=window.firebase?.auth?.(),user=auth?.currentUser;
- const following=!!user&&!user.isAnonymous&&followState.uid===user.uid&&followState.following;
- btn.textContent=following?'✓ Mengikuti ImamStore':'Ikuti ImamStore';btn.setAttribute('aria-pressed',String(following));
- const info=document.querySelector('#v43FollowInfo');if(info)info.textContent=following?'Voucher pengikut terbuka sesuai syarat promo.':'Ikuti toko untuk membuka voucher belanja khusus pengikut.';
+ const signed=!!user&&!user.isAnonymous;
+ const verified=signed&&followState.uid===user.uid&&followState.known===true;
+ const following=verified&&followState.following;
+ btn.textContent=!signed?'Masuk untuk mengikuti':!verified?'Periksa status Ikuti Toko':following?'✓ Mengikuti ImamStore':'Ikuti ImamStore';
+ btn.setAttribute('aria-pressed',String(following));
+ const info=document.querySelector('#v43FollowInfo');if(info)info.textContent=!signed?'Masuk untuk melihat voucher khusus pengikut.':!verified?'Status pengikut belum dapat diperiksa. Coba lagi.':following?'Voucher pengikut terbuka sesuai syarat promo.':'Ikuti toko untuk membuka voucher belanja khusus pengikut.';
 }
 async function toggleFollow(){
  const btn=document.querySelector('#v43FollowToggle');if(!btn||btn.disabled)return;
@@ -268,9 +265,15 @@ async function toggleFollow(){
  }
  btn.disabled=true;
  try{
-  const target=!(followState.uid===account.uid&&followState.following);
-  const seq=++followSeq,state=await followCall('set',target);
-  if(seq!==followSeq)return;
+  // A tap labelled 'Periksa status' must verify first, not follow blindly.
+  if(!followState.known||followState.uid!==account.uid){
+   await refreshFollow(true);
+   if(!followState.known)throw customerError('Status Ikuti Toko belum dapat diperiksa. Coba lagi.');
+   return;
+  }
+  const target=!followState.following;
+  const state=await followCall('set',target);
+  if(window.firebase?.auth?.()?.currentUser?.uid!==account.uid)return;
   followState=state;
   if(!target){for(const scope of ['cart','checkout']){
    voucherState[scope].store=null;verifiedVoucher[scope].store=null;++voucherAttempt[scope].store;
@@ -279,6 +282,27 @@ async function toggleFollow(){
  }catch(e){voucherFeedback(voucherErrorMessage(e),'error')}
  finally{btn.disabled=false;paintFollow()}
 }
+
+
+// R41: both store button and voucher sheet consume the same confirmed server state.
+window.addEventListener('imamstore:follow-state',event=>{
+ const item=event.detail||{},uid=window.firebase?.auth?.()?.currentUser?.uid||'';
+ if(String(item.uid||'')!==String(uid))return;
+ ++followSeq;
+ const verified=item.known===true;
+ followState={uid,following:verified&&item.following===true,known:verified,checkedAt:verified?Date.now():0};
+ if(!followState.following){
+  let hadStore=false;
+  for(const scope of ['cart','checkout']){
+   if(voucherState[scope].store||verifiedVoucher[scope].store){
+    voucherState[scope].store=null;verifiedVoucher[scope].store=null;
+    ++voucherAttempt[scope].store;hadStore=true;
+   }
+  }
+  if(hadStore)applyVoucherSelection(currentScope());
+ }
+ paintFollow();paintVoucherSelection(currentScope());
+});
 
 function paintVoucherSelection(scope){
  const root=document.querySelector('#refModalContent .v43-voucher-sheet');
@@ -297,7 +321,10 @@ function paintVoucherSelection(scope){
    btn.onclick=()=>chooseVoucher(v,currentScope(),active,btn);
   }
   const label=row.querySelector('.v43-voucher-state');
-  if(label){if(active)label.textContent='✓ Dipilih';else if(label.textContent?.startsWith('✓ Dipilih'))label.textContent=ok?'Siap digunakan':'Belum memenuhi minimum belanja';}
+  if(label){
+   const known=followState.known&&followState.uid===(window.firebase?.auth?.()?.currentUser?.uid||'');
+   label.textContent=active?'✓ Dipilih':!ok?'Belum memenuhi minimum belanja':v.requiresFollow&&!known?'Status mengikuti belum diperiksa':v.requiresFollow&&!followState.following?'Ikuti toko untuk membuka voucher':'Siap digunakan';
+  }
  }
  const n=Object.values(chosen).filter(Boolean).length;
  const count=root.querySelector('#v43SelectionCount');
@@ -464,7 +491,7 @@ function openVoucher(){
    const limitPerAccount=Number(v.maxUsesPerAccount);
 row.querySelector('small').textContent='Min. '+money(v.min)+' · Sampai '+expiry+(Number.isSafeInteger(limitPerAccount)&&limitPerAccount>0?' · Maks. '+limitPerAccount+' kali/akun':'');
    const stateLabel=row.querySelector('.v43-voucher-state');
-   stateLabel.textContent=active?'✓ Dipilih':v.requiresFollow&&!(followState.following&&followState.uid===window.firebase?.auth?.()?.currentUser?.uid)?'Ikuti toko untuk membuka voucher':ok?'Siap digunakan':'Belum memenuhi minimum belanja';
+   stateLabel.textContent=active?'✓ Dipilih':v.requiresFollow&&!followState.known?'Status pengikut belum diperiksa':v.requiresFollow&&!(followState.following&&followState.uid===window.firebase?.auth?.()?.currentUser?.uid)?'Ikuti toko untuk membuka voucher':ok?'Siap digunakan':'Belum memenuhi minimum belanja';
    const btn=row.querySelector('.ref-v43-choose');
    btn.textContent=active?'Batalkan':ok?'Gunakan':'Belum sesuai';btn.disabled=!active&&!ok;btn.dataset.allowed=String(active||ok);
    btn.setAttribute('aria-pressed',String(active));
@@ -522,7 +549,7 @@ function updateVoucherOwner(user){
  if(next===voucherOwnerUid)return;
  const previous=voucherOwnerUid;
  voucherOwnerUid=next;
- ++followSeq;followState={uid:next,following:false,checkedAt:0};paintFollow();
+ ++followSeq;followState={uid:next,following:false,known:false,checkedAt:0};paintFollow();
  let hadSelection=false;
  for(const scope of ['cart','checkout']){
   for(const slot of ['product','store','shipping']){
