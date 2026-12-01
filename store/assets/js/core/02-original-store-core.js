@@ -465,7 +465,7 @@ function card(p){
  const sales=st.terjual??p.terjual??0;
  const views=st.views??p.views??p.viewCount;
  const benefit=feature(p);
- const hasVoucher=activeVouchers.some(v=>v.type&&v.type.startsWith("product_"));
+ const hasVoucher=activeVouchers.some(v=>{const t=String(v.type||"");return t.startsWith("product_")||t.startsWith("store_");});
  const isFlash=flashIsActive(p);
  return `<article class="product-card marketplace-card" data-product-id="${esc(p.id)}" tabindex="0" role="link" aria-label="Lihat ${esc(p.nama)}">
  ${disc?`<span class="marketplace-discount-badge">-${disc}%</span>`:''}
