@@ -407,33 +407,36 @@ function syncCheckoutVoucherCount(quote){
  const openCount=$('v43SelectionCount');
  if(openCount){const text=n?n+' voucher dipilih':'Belum ada voucher dipilih';if(openCount.textContent!==text)openCount.textContent=text;}
 }
+/* IMAMSTORE_R50_REFERENCE_BREAKDOWN_SYNC */
 function updateRincianVoucherRows(root,quote,offer){
  if(!quote||!root)return;
- // Clear the previously generated display-only rows before repainting.
- for(const row of root.querySelectorAll('[data-r45-voucher-line],[data-r49-voucher-line]'))row.remove();
- const rows=[...root.querySelectorAll('.nf-line,.summary-row,.ref-summary-row')];
+ // R49 missed the actual V39 modal: rows are plain DIV children of #refBreakdownLines.
+ // Also support earlier .nf-line and future native summary classes, without a global observer.
+ for(const node of root.querySelectorAll('[data-r45-voucher-line],[data-r49-voucher-line],[data-r50-voucher-line]'))node.remove();
+ const rows=[...root.querySelectorAll('#refBreakdownLines > div,.nf-line,.summary-row,.ref-summary-row')];
  const firstText=row=>row?.firstElementChild?.textContent?.trim()||'';
- const shipRow=rows.find(row=>/^Ongkos?\s*[Kk]irim$/i.test(firstText(row)));
- const totalRow=rows.find(row=>/^(?:Total sementara|Total pembayaran|Total Belanja)/i.test(firstText(row)));
+ const shipRow=rows.find(row=>/^Ongkos?\s+Kirim$/i.test(firstText(row)));
+ const totalRow=rows.find(row=>/^(?:Total sementara|Total pembayaran|Total Belanja|Total produk|Subtotal produk)/i.test(firstText(row)));
  const pivot=shipRow||totalRow;
- // Unknown modal structure: leave it untouched rather than suppressing the old summary.
+ // Fail closed on unknown modal markup: never remove the legacy lines blindly.
  if(!pivot)return;
- const obsolete=/^(?:Voucher produk|Voucher belanja|Diskon voucher produk|Diskon Produk|Voucher ongkir|Potensi diskon ongkir|Diskon ongkir)$/i;
- for(const row of rows){if(obsolete.test(firstText(row)))row.remove();}
+ const obsolete=/^(?:Voucher produk|Voucher belanja|Diskon voucher produk|Diskon produk|Voucher ongkir|Potensi (?:diskon|potongan) ongkir|Diskon ongkir)$/i;
+ for(const row of rows)if(obsolete.test(firstText(row)))row.remove();
  const makeRow=(name,value)=>{
-  const row=document.createElement('div');row.className='nf-line r45-voucher-line';row.dataset.r49VoucherLine='';
+  const row=document.createElement('div');row.className='r50-voucher-line';row.dataset.r50VoucherLine='';
+  // Match the existing Rincian row spacing, instead of adding another stylesheet.
+  row.style.cssText=pivot.style.cssText;
   const label=document.createElement('span');label.textContent=name;
   const price=document.createElement('strong');price.textContent=value;
   row.append(label,price);return row;
  };
- for(const detail of voucherBreakdownView(quote))
-  pivot.before(makeRow(detail.name,'− '+money(detail.amount)));
- const shipName=quote.shippingVoucher?.name||'Diskon ongkir';
- const shipAmount=offer?Number(offer.shippingDiscount||0):null;
- // Do not show a shipping voucher discount without an official shipping quote.
- if(quote.shippingVoucher||shipAmount>0){
-  const line=makeRow(shipName,shipAmount===null?'Menunggu tarif':'− '+money(shipAmount));
-  if(shipRow)shipRow.after(line);else pivot.before(line);
+ for(const item of voucherBreakdownView(quote))pivot.before(makeRow(item.name,'− '+money(item.amount)));
+ const signedDiscount=offer?Number(offer.shippingDiscount||0):null;
+ if(quote.shippingVoucher||signedDiscount>0){
+  // Never invent a shipping discount while the official rate is unavailable.
+  const name=String(quote.shippingVoucher?.name||'Diskon ongkir');
+  const row=makeRow(name,signedDiscount===null?'Menunggu tarif':'− '+money(signedDiscount));
+  if(shipRow)shipRow.after(row);else pivot.before(row);
  }
 }
 /* R23: Rincian Pesanan is display-only. The original sheet dimensions
@@ -443,8 +446,8 @@ function safeSheetRoot(heading){
   heading.parentElement?.parentElement||null;
 }
 function syncSheetSummary(){
- const offer=shippingOfferReady()?shippingUi.option:null;
  const cartOffer=$('s5Cart')?.classList.contains('open')&&!$('s5Draft')?.classList.contains('open');
+ const offer=!cartOffer&&shippingOfferReady()?shippingUi.option:null;
  const pricing=cartOffer?window.imamstoreV43?.cartTotals?.():window.imamstoreV43?.checkoutTotals?.();
  const productOnly=Math.max(0,Number(pricing?.subtotal||0)-Number(pricing?.productDiscount||0));
  updateCheckoutVoucherRows(pricing);syncCheckoutVoucherCount(pricing);
