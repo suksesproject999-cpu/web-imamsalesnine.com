@@ -362,38 +362,78 @@ function voucherBreakdownView(quote){
 function updateCheckoutVoucherRows(quote){
  const existing=$('refCheckoutDiscount')?.parentElement;
  if(!existing||!$('s5Draft')?.classList.contains('open'))return;
- existing.firstElementChild.textContent='Total diskon voucher Produk & Belanja';
- const amount=Number(quote?.productDiscount||0);
- $('refCheckoutDiscount').textContent='− '+money(amount);
- for(const node of existing.parentElement.querySelectorAll(':scope > [data-r45-inline-voucher]'))node.remove();
- const lines=voucherBreakdownView(quote);
- let before=existing;
- for(const line of lines){
-  const row=document.createElement('div');row.dataset.r45InlineVoucher='';row.className='r45-checkout-voucher-row';
-  const label=document.createElement('span');label.textContent=line.name;
-  const value=document.createElement('b');value.textContent='− '+money(line.amount);
-  row.append(label,value);before.after(row);before=row;
+ // One real row per voucher. Keep aggregate productDiscount in quote for server compatibility.
+ const amount=$('refCheckoutDiscount');
+ const parent=existing.parentElement;
+ for(const node of parent.querySelectorAll('[data-r45-inline-voucher],[data-r49-checkout-voucher]'))node.remove();
+ const lines=voucherBreakdownView(quote),split=Number.isSafeInteger(Number(quote?.productDiscount))&&
+  Number(quote?.productVoucherDiscount||0)+Number(quote?.storeVoucherDiscount||0)===Number(quote?.productDiscount||0);
+ if(split&&lines.length){
+  existing.firstElementChild.textContent=lines[0].name;
+  amount.textContent='− '+money(lines[0].amount);
+  let after=existing;
+  for(const detail of lines.slice(1)){
+   const row=document.createElement('div');row.dataset.r49CheckoutVoucher='';
+   const label=document.createElement('span');label.textContent=detail.name;
+   const value=document.createElement('b');value.textContent='− '+money(detail.amount);
+   row.append(label,value);after.after(row);after=row;
+  }
+ }else{
+  existing.firstElementChild.textContent='Total diskon voucher Produk & Belanja';
+  amount.textContent='− '+money(Number(quote?.productDiscount||0));
  }
+ // Other legacy modules may add name-only rows beside the same real discounts.
+ // Hide ONLY redundant names; do not remove prices or any official shipping amount.
+ for(const row of parent.children){
+  if(row===existing||row.hasAttribute('data-r49-checkout-voucher'))continue;
+  const label=row.firstElementChild?.textContent?.trim().toLowerCase()||'';
+  if(['voucher produk','voucher belanja','voucher ongkir'].includes(label)){
+   row.hidden=true;row.style.display='none';
+  }
+ }
+ const shippingDiscount=$('imamShippingDiscountValue');
+ const shippingLabel=shippingDiscount?.parentElement?.firstElementChild;
+ if(shippingLabel&&shippingLabel!==shippingDiscount)
+  shippingLabel.textContent=quote?.shippingVoucher?.name||'Diskon ongkir';
+}
+function syncCheckoutVoucherCount(quote){
+ if(!$('s5Draft')?.classList.contains('open')||!quote)return;
+ const n=Number(!!quote.productVoucher)+Number(!!quote.storeVoucher)+Number(!!quote.shippingVoucher);
+ const label=$('refCheckoutVoucherValue');
+ if(label){
+  const text=n?n+' voucher dipilih ›':'Pilih voucher ›';
+  if(label.textContent!==text)label.textContent=text;
+ }
+ const openCount=$('v43SelectionCount');
+ if(openCount){const text=n?n+' voucher dipilih':'Belum ada voucher dipilih';if(openCount.textContent!==text)openCount.textContent=text;}
 }
 function updateRincianVoucherRows(root,quote,offer){
- for(const node of root.querySelectorAll('[data-r45-voucher-line]'))node.remove();
+ if(!quote||!root)return;
+ // Clear the previously generated display-only rows before repainting.
+ for(const row of root.querySelectorAll('[data-r45-voucher-line],[data-r49-voucher-line]'))row.remove();
  const rows=[...root.querySelectorAll('.nf-line,.summary-row,.ref-summary-row')];
- let pivot=rows.find(row=>/^Ongkos?\s*[Kk]irim$/i.test(row.firstElementChild?.textContent?.trim()||''))||
-  rows.find(row=>/^(?:Total sementara|Total pembayaran|Total Belanja)/i.test(row.firstElementChild?.textContent?.trim()||''));
+ const firstText=row=>row?.firstElementChild?.textContent?.trim()||'';
+ const shipRow=rows.find(row=>/^Ongkos?\s*[Kk]irim$/i.test(firstText(row)));
+ const totalRow=rows.find(row=>/^(?:Total sementara|Total pembayaran|Total Belanja)/i.test(firstText(row)));
+ const pivot=shipRow||totalRow;
+ // Unknown modal structure: leave it untouched rather than suppressing the old summary.
  if(!pivot)return;
- for(const row of rows){
-  const name=row.firstElementChild?.textContent?.trim()||'';
-  if(/^(?:Voucher produk|Voucher belanja|Diskon voucher produk|Diskon Produk|Voucher ongkir|Potensi diskon ongkir)$/i.test(name))row.hidden=true;
- }
- const items=voucherBreakdownView(quote);
- if(quote?.shippingVoucher){
-  items.push({name:String(quote.shippingVoucher.name||'Voucher Ongkir'),amount:offer?Number(offer.shippingDiscount||0):null});
- }
- for(const item of items){
-  const row=document.createElement('div');row.className='nf-line r45-voucher-line';row.dataset.r45VoucherLine='';
-  const label=document.createElement('span');label.textContent=item.name;
-  const amount=document.createElement('strong');amount.textContent=item.amount===null?'Menunggu tarif':'− '+money(item.amount);
-  row.append(label,amount);pivot.before(row);
+ const obsolete=/^(?:Voucher produk|Voucher belanja|Diskon voucher produk|Diskon Produk|Voucher ongkir|Potensi diskon ongkir|Diskon ongkir)$/i;
+ for(const row of rows){if(obsolete.test(firstText(row)))row.remove();}
+ const makeRow=(name,value)=>{
+  const row=document.createElement('div');row.className='nf-line r45-voucher-line';row.dataset.r49VoucherLine='';
+  const label=document.createElement('span');label.textContent=name;
+  const price=document.createElement('strong');price.textContent=value;
+  row.append(label,price);return row;
+ };
+ for(const detail of voucherBreakdownView(quote))
+  pivot.before(makeRow(detail.name,'− '+money(detail.amount)));
+ const shipName=quote.shippingVoucher?.name||'Diskon ongkir';
+ const shipAmount=offer?Number(offer.shippingDiscount||0):null;
+ // Do not show a shipping voucher discount without an official shipping quote.
+ if(quote.shippingVoucher||shipAmount>0){
+  const line=makeRow(shipName,shipAmount===null?'Menunggu tarif':'− '+money(shipAmount));
+  if(shipRow)shipRow.after(line);else pivot.before(line);
  }
 }
 /* R23: Rincian Pesanan is display-only. The original sheet dimensions
@@ -407,7 +447,7 @@ function syncSheetSummary(){
  const cartOffer=$('s5Cart')?.classList.contains('open')&&!$('s5Draft')?.classList.contains('open');
  const pricing=cartOffer?window.imamstoreV43?.cartTotals?.():window.imamstoreV43?.checkoutTotals?.();
  const productOnly=Math.max(0,Number(pricing?.subtotal||0)-Number(pricing?.productDiscount||0));
- updateCheckoutVoucherRows(pricing);
+ updateCheckoutVoucherRows(pricing);syncCheckoutVoucherCount(pricing);
  for(const h of document.querySelectorAll('h2,h3,h4,strong')){
   if(h.textContent?.trim()!=='Rincian Pesanan')continue;
   const root=safeSheetRoot(h);if(!root)continue;
@@ -1223,6 +1263,14 @@ document.addEventListener('imamstore:reference-modal-prepared',e=>{
   if(e.detail?.kind==='Rincian Pesanan')syncSheetSummary();
  }catch(err){console.warn('[ImamStore] Rincian belum tersinkron',err)}
 });
+/* IMAMSTORE_R49_TRANSPARENT_VOUCHER_RENDERER */
+// R49: the legacy Rincian sheet is mounted synchronously by an independent click handler.
+// Refresh in the same task after mount, before paint. Never change the sheet drag engine.
+document.addEventListener('click',event=>{
+ if(!event.target?.closest?.('#refOrderBreakdown,#refCartBreakdown'))return;
+ queueMicrotask(()=>{try{syncSheetSummary()}catch(e){console.warn('[ImamStore R49] Rincian belum siap',e)}});
+ requestAnimationFrame(()=>{try{syncSheetSummary()}catch(e){console.warn('[ImamStore R49] Rincian belum siap',e)}});
+},true);
 if(note)note.textContent='';
 if(lastOpen)queueCheckoutRefresh(true);
 window.imamstoreOriginalCheckout=Object.freeze({ready,submit,version:'v51-r14-secure-transport-ready'});
