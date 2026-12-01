@@ -166,7 +166,8 @@
    if(result.code!==code||result.saved!==wantSaved)throw new Error('RESULT_INVALID');
    balance[code]={...old,saved:wantSaved};
    const msg=wantSaved?'Voucher disimpan untuk nanti.':'Voucher dihapus dari Voucher Saya. Tetap bisa digunakan saat checkout.';
-   notice(msg,'success');toast(wantSaved?'Voucher berhasil disimpan.':'Voucher dihapus dari simpanan.');
+   const displayedName=[...rail.querySelectorAll('.iwc-card')].find(card=>card.dataset.walletCode===code)?.querySelector('b')?.textContent?.trim()||'Voucher';
+   notice(msg,'success');toast(wantSaved?displayedName+' berhasil disimpan.':displayedName+' dihapus dari simpanan.');
    window.dispatchEvent(new CustomEvent('imamstore:voucher-wallet-update',{detail:{code}}));
   }catch(e){if(myVersion===version){const msg=readable(e);notice(msg,'error');toast(msg,'error')}}
   finally{pending='';if(myVersion===version)render()}

@@ -11,9 +11,10 @@ const text=(s,n)=>typeof s==='string'&&s.trim().length>0&&s.length<=n&&!/[\x00-\
 const day=s=>DATE.test(s)&&!Number.isNaN(Date.parse(s+'T00:00:00+07:00'))&&new Date(s+'T12:00:00+07:00').toISOString().slice(0,10)===s;
 export class VoucherCatalogError extends Error{constructor(code,status=400){super(code);this.code=code;this.status=status}}
 const reject=(code)=>{throw new VoucherCatalogError(code)};
-export function normalizePolicy(input,{editing=false}={}){
+export function normalizePolicy(input,{editing=false,internal=false}={}){
  if(!input||typeof input!=='object'||Array.isArray(input)||typeof input.type!=='string'||!TYPES.has(input.type))reject('VOUCHER_INVALID');
  const allowed=new Set(['code','name','type','discount','minimumSubtotal','maxDiscount','maxUsesPerAccount','maxTotalUses','expiresOn','startsOn','active','description','requiresFollow','canCombineWithProductVoucher','allowOnDiscounted']);
+ if(internal)allowed.add('legacyNames');
  if(Object.keys(input).some(k=>!allowed.has(k)))reject('VOUCHER_INVALID');
  const v={code:String(input.code||'').trim().toUpperCase(),name:String(input.name||'').trim(),type:input.type,
   discount:Number(input.discount),minimumSubtotal:Number(input.minimumSubtotal),
@@ -21,10 +22,13 @@ export function normalizePolicy(input,{editing=false}={}){
   maxUsesPerAccount:Number(input.maxUsesPerAccount),maxTotalUses:input.maxTotalUses==null?null:Number(input.maxTotalUses),
   startsOn:input.startsOn||null,expiresOn:input.expiresOn,active:input.active===true,
   description:input.description==null?'':String(input.description).trim(),
+  ...(internal?{legacyNames:input.legacyNames??[]}:{}),
   ...(input.type==='store_fixed'||input.type==='store_percent'?{requiresFollow:input.requiresFollow,canCombineWithProductVoucher:input.canCombineWithProductVoucher}:{} ),
   ...(input.type.startsWith('product_')?{allowOnDiscounted:input.allowOnDiscounted!==false}:{} )};
  if(!CODE.test(v.code)||!text(v.name,100)||!TYPES.has(v.type)||!int(v.minimumSubtotal,0,1_000_000_000)||
    !int(v.maxUsesPerAccount,1,100)||!day(v.expiresOn)||!text(v.description||'Voucher',200))reject('VOUCHER_INVALID');
+ if(internal&&(!Array.isArray(v.legacyNames)||v.legacyNames.length>20||
+  v.legacyNames.some(x=>!text(x,100))||new Set(v.legacyNames).size!==v.legacyNames.length))reject('VOUCHER_INVALID');
  if(v.startsOn!==null&&(!day(v.startsOn)||v.startsOn>v.expiresOn))reject('VOUCHER_INVALID');
  if(v.type==='store_fixed'||v.type==='store_percent'){
   if(v.requiresFollow!==true||typeof v.canCombineWithProductVoucher!=='boolean')reject('VOUCHER_INVALID');
@@ -44,7 +48,14 @@ export function mergeCatalog(docs,{includeInactive=false,now=Date.now()}={}){
  const map=new Map(legacyPolicy().map(v=>[v.code,v]));
  for(const d of docs){
   const {createdAt,updatedAt,...policy}=d;
-  const v=normalizePolicy(policy);map.set(v.code,v);
+  const v=normalizePolicy(policy,{internal:true});
+  const earlier=map.get(v.code);
+  // Default historical names are retained even if a manager previously
+  // edited Firestore directly, before this release began tracking renames.
+  const legacyNames=[...new Set([...(v.legacyNames||[]),...(earlier?.legacyNames||[]),
+   ...(earlier?.name&&earlier.name!==v.name?[earlier.name]:[])].filter(x=>x!==v.name))];
+  if(legacyNames.length>20)throw new VoucherCatalogError('VOUCHER_CATALOG_UNAVAILABLE',503);
+  map.set(v.code,{...v,legacyNames});
  }
  // The historical BELANJA50 code is migrated logically, without writing Firestore or resetting account usage.
  const old=map.get('BELANJA50');

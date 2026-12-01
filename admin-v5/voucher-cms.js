@@ -4,7 +4,7 @@
  const $=id=>document.getElementById(id);
  const create=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
  const rupiah=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
- const errMsg={VOUCHER_IDENTITY_IMMUTABLE:'Nama dan jenis voucher tidak dapat diubah. Buat kode baru untuk promo berbeda.',AUTH_REQUIRED:'Masuk ke akun admin terlebih dahulu.',SESSION_INVALID:'Sesi berakhir. Masuk kembali.',ADMIN_REQUIRED:'Akses khusus admin.',VOUCHER_INVALID:'Periksa nilai, kode dan tanggal voucher.',VOUCHER_LIMIT_BELOW_USED:'Kuota tidak boleh kurang dari penggunaan sebelumnya.',VOUCHER_SERVICE_UNAVAILABLE:'Koneksi voucher belum tersedia. Coba kembali.'};
+ const errMsg={VOUCHER_IDENTITY_IMMUTABLE:'Jenis voucher tidak dapat diubah pada voucher yang sudah ada. Buat voucher baru untuk jenis berbeda.',AUTH_REQUIRED:'Masuk ke akun admin terlebih dahulu.',SESSION_INVALID:'Sesi berakhir. Masuk kembali.',ADMIN_REQUIRED:'Akses khusus admin.',VOUCHER_INVALID:'Periksa nilai, kode dan tanggal voucher.',VOUCHER_LIMIT_BELOW_USED:'Kuota tidak boleh kurang dari penggunaan sebelumnya.',VOUCHER_SERVICE_UNAVAILABLE:'Koneksi voucher belum tersedia. Coba kembali.'};
  let all=[],mode='list',editing='',type='product_fixed',busy=false,lastFocus=null;
  const frame=create('div','ivc-screen');frame.id='imamVoucherCenter';frame.hidden=true;
  frame.innerHTML='<div class="ivc-panel" role="dialog" aria-modal="true" aria-labelledby="ivcTitle"><div class="ivc-top"><div><h2 id="ivcTitle">Kelola Voucher</h2><p>Promo ImamStore • tersimpan otomatis</p></div><div class="ivc-actions"><button type="button" class="ivc-button ivc-button-primary" id="ivcNew">+ Voucher Baru</button><button type="button" class="ivc-button" id="ivcClose" aria-label="Tutup">✕</button></div></div><main class="ivc-body" id="ivcBody"><p>Menyiapkan voucher…</p></main><div class="ivc-footer" id="ivcFooter"></div></div>';
@@ -58,8 +58,8 @@
   const body=content(),foot=$('ivcFooter');clear(body);clear(foot);
   const notice=create('div','ivc-message');notice.id='ivcMessage';notice.hidden=true;body.append(notice);
   const form=create('form','ivc-form');form.id='ivcForm';body.append(form);
-  const code=field(form,'Kode Voucher','code',v?.code||'',{max:40,placeholder:'Contoh: HEMAT20'});code.readOnly=!!v;
-  const nameField=field(form,'Nama Voucher','name',v?.name||'',{max:100,placeholder:'Voucher Hemat'});nameField.readOnly=!!v;
+  const code=field(form,'Kode Voucher (ID permanen)','code',v?.code||'',{max:40,placeholder:'Contoh: HEMAT20'});code.readOnly=!!v;
+  field(form,'Nama Voucher (boleh diubah)','name',v?.name||'',{max:100,placeholder:'Voucher Membership'});
   const typewrap=create('div','ivc-field wide');typewrap.append(create('span','','Jenis Promo'));
   const segments=create('div','ivc-segments');typewrap.append(segments);form.append(typewrap);
   const types=[['product_fixed','Voucher Produk (Rp)'],['product_percent','Voucher Produk (%)'],['shipping_fixed','Diskon Ongkir'],['store_fixed','Voucher Belanja (Rp)'],['store_percent','Voucher Belanja (%)']];

@@ -53,6 +53,7 @@ function voucherFeedback(text,kind='error'){
  voucherToastTimer=setTimeout(()=>{toast.classList.remove('is-visible');voucherToastTimer=null},3600);
 }
 function alertUI(text){voucherFeedback(text,'error')}
+const voucherLabel=v=>String(v?.name||'Voucher').trim().slice(0,100)||'Voucher';
 // Read-only per-account balance; checkout quote/create remain authoritative.
 // No quota is stored in localStorage and no technical backend message reaches customers.
 let voucherUsageSequence=0;
@@ -213,7 +214,8 @@ async function verifyVoucherChoice(v,scope){
  if(!response.ok||body?.success!==true){
   // Server error text is for diagnostics only: never render body.message.
   const code=typeof body?.code==='string'?body.code:'';
-  const friendly=Object.prototype.hasOwnProperty.call(voucherError,code)?voucherError[code]:
+  const friendly=code==='VOUCHER_FOLLOW_REQUIRED'?('Ikuti ImamStore terlebih dahulu untuk menggunakan '+voucherLabel(v)+'.'):
+   Object.prototype.hasOwnProperty.call(voucherError,code)?voucherError[code]:
    (response.status===401?'Sesi akun berakhir. Silakan masuk kembali.':
     response.status===429?'Terlalu banyak percobaan. Silakan coba beberapa saat lagi.':
     response.status>=500?'Layanan voucher sedang terganggu. Silakan coba lagi.':
@@ -254,7 +256,8 @@ function paintFollow(){
  const following=verified&&followState.following;
  btn.textContent=!signed?'Masuk untuk mengikuti':!verified?'Periksa status Ikuti Toko':following?'✓ Mengikuti ImamStore':'Ikuti ImamStore';
  btn.setAttribute('aria-pressed',String(following));
- const info=document.querySelector('#v43FollowInfo');if(info)info.textContent=!signed?'Masuk untuk melihat voucher khusus pengikut.':!verified?'Status pengikut belum dapat diperiksa. Coba lagi.':following?'Voucher pengikut terbuka sesuai syarat promo.':'Ikuti toko untuk membuka voucher belanja khusus pengikut.';
+ const memberName=voucherLabel(vouchers.find(v=>slotOf(v)==='store')||{name:'voucher khusus pengikut'});
+ const info=document.querySelector('#v43FollowInfo');if(info)info.textContent=!signed?'Masuk untuk melihat '+memberName+'.':!verified?'Status pengikut belum dapat diperiksa. Coba lagi.':following?memberName+' terbuka sesuai syarat promo.':'Ikuti toko untuk membuka '+memberName+'.';
 }
 async function toggleFollow(){
  const btn=document.querySelector('#v43FollowToggle');if(!btn||btn.disabled)return;
@@ -341,13 +344,13 @@ async function chooseVoucher(v,scope,active,target){
  const previous=voucherState[scope][slot];
  if(active){
   voucherState[scope][slot]=null;verifiedVoucher[scope][slot]=null;applyVoucherSelection(scope);
-  voucherFeedback('Voucher dibatalkan.','success');return;
+  voucherFeedback(voucherLabel(v)+' dibatalkan.','success');return;
  }
  // Login belongs to the existing account manager, never a fake applied coupon.
  const user=window.firebase?.auth?.()?.currentUser;
  if(!user||user.isAnonymous){
   if(typeof window.nexaiRequireCustomerLogin!=='function'){
-   voucherFeedback('Masuk ke akun ImamStore untuk memakai voucher.','error');return;
+   voucherFeedback('Masuk ke akun ImamStore untuk menggunakan '+voucherLabel(v)+'.','error');return;
   }
   const ok=await window.nexaiRequireCustomerLogin();
   if(!ok||serial!==voucherAttempt[scope][slot])return;
@@ -361,7 +364,7 @@ async function chooseVoucher(v,scope,active,target){
   if(serial!==voucherAttempt[scope][slot])return;
   const after=JSON.stringify((getLines()||[]).map(x=>[x.id,x.variantId,x.key,x.qty,x.harga]));
   if(scope!==currentScope()||before!==after)throw customerError('Isi keranjang berubah. Periksa kembali voucher.');
-  verifiedVoucher[scope][slot]=v;voucherFeedback('Voucher berhasil dipilih.','success');
+  verifiedVoucher[scope][slot]=v;voucherFeedback(voucherLabel(v)+' berhasil dipilih.','success');
  }catch(err){
   if(serial!==voucherAttempt[scope][slot])return;
   if(voucherState[scope][slot]?.id===v.id){voucherState[scope][slot]=verifiedVoucher[scope][slot];applyVoucherSelection(scope);}
@@ -428,7 +431,7 @@ function publishQuote(){
  const quote=checkoutActive()?checkoutTotals():cartTotals();
  window.__nineLatestQuote=quote;
  const n=Number(!!quote.productVoucher)+Number(!!quote.storeVoucher)+Number(!!quote.shippingVoucher);
- const label=n>1?n+' voucher dipilih ›':quote.storeVoucher?'Voucher belanja dipilih ›':quote.shippingVoucher?'Voucher ongkir dipilih ›':quote.productVoucher?'Voucher produk dipilih ›':'Pilih voucher ›';
+ const label=n>1?n+' voucher dipilih ›':quote.storeVoucher?voucherLabel(quote.storeVoucher)+' dipilih ›':quote.shippingVoucher?voucherLabel(quote.shippingVoucher)+' dipilih ›':quote.productVoucher?voucherLabel(quote.productVoucher)+' dipilih ›':'Pilih voucher ›';
  const trigger=checkoutActive()?$('refCheckoutVoucherValue'):$('refVoucherSaved');
  if(trigger)trigger.textContent=label;
  window.dispatchEvent(new CustomEvent('imamstore:quote-updated',{detail:{scope:currentScope(),quote}}));

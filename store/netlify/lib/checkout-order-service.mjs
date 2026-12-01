@@ -129,8 +129,11 @@ async function readVoucherHistory(db,uid,codes,policies){
    const shipping=order?.vouchers?.shipping;
    const shippingName=String((typeof shipping==='object'&&shipping?shipping.name:shipping)||order?.totals?.shippingVoucherName||'').trim();
    const shippingCode=typeof shipping==='object'&&shipping?String(shipping.code||''):'';
-   const applied=v.type==='shipping_fixed'?(shippingCode===code||order?.voucherCodes?.shipping===code||shippingName===v.name):
-    (v.type.startsWith('store_')?(order?.voucherCodes?.store===code||storeName===v.name||code==='BELANJA50'&&(order?.voucherCodes?.product===code||productName===v.name)):(order?.voucherCodes?.product===code||productName===v.name));
+   // Name-only historical orders must still count after a display-name rename.
+   // New orders are matched by their immutable voucher code.
+   const matchesName=name=>name===v.name||(Array.isArray(v.legacyNames)&&v.legacyNames.includes(name));
+   const applied=v.type==='shipping_fixed'?(shippingCode===code||order?.voucherCodes?.shipping===code||matchesName(shippingName)):
+    (v.type.startsWith('store_')?(order?.voucherCodes?.store===code||matchesName(storeName)||code==='BELANJA50'&&(order?.voucherCodes?.product===code||matchesName(productName))):(order?.voucherCodes?.product===code||matchesName(productName)));
    if(!applied)continue;
    const entry=result.get(code);entry.orders.push(doc.id);
    const state=statusUsage(order);

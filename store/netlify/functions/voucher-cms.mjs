@@ -61,7 +61,7 @@ export default async function handler(request){
   const policy=normalizePolicy(body.voucher);
   const oldCatalog=await listVoucherCatalog(db,{includeInactive:true});
   const previous=oldCatalog.find(v=>v.code===policy.code);
-  if(previous&&(previous.name!==policy.name||previous.type!==policy.type))
+  if(previous&&previous.type!==policy.type)
    throw new VoucherCatalogError('VOUCHER_IDENTITY_IMMUTABLE',409);
   const ref=db.collection(VOUCHER_COLLECTION).doc(policy.code);
   const capacity=db.collection('checkout_voucher_capacity').doc(policy.code);
@@ -71,7 +71,16 @@ export default async function handler(request){
    const used=count.exists?Number(count.data()?.totalReserved||0):0;
    if(!Number.isSafeInteger(used)||used<0)throw new VoucherCatalogError('VOUCHER_CAPACITY_INVALID',503);
    if(policy.maxTotalUses!==null&&policy.maxTotalUses<used)throw new VoucherCatalogError('VOUCHER_LIMIT_BELOW_USED',409);
-   tx.set(ref,{...policy,createdAt:old.exists?old.data().createdAt||new Date().toISOString():new Date().toISOString(),updatedAt:new Date().toISOString()});
+   // Keep earlier labels for legacy order records that only recorded voucher names.
+   // A rename never changes the permanent code or the per-account usage ledger.
+   const previousData=old.exists?old.data():null;
+   const prior=[...(Array.isArray(previousData?.legacyNames)?previousData.legacyNames:[])];
+   const earlier=previousData?.name||(previous?.name||'');
+   if(earlier&&earlier!==policy.name)prior.push(earlier);
+   const legacyNames=[...new Set(prior.filter(x=>typeof x==='string'&&x!==policy.name))];
+   if(legacyNames.length>20)throw new VoucherCatalogError('VOUCHER_NAME_HISTORY_FULL',409);
+   tx.set(ref,{...policy,legacyNames,
+    createdAt:old.exists?old.data().createdAt||new Date().toISOString():new Date().toISOString(),updatedAt:new Date().toISOString()});
   });
   return answer(200,{success:true,voucher:policy},origin);
  }catch(e){
