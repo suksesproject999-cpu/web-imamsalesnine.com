@@ -265,7 +265,7 @@ const shippingSignature=()=>stableJson({
  warehouseId:warehouseSelected(),
  lines:selected().map(x=>({key:String(x.key||''),id:String(x.id||''),variantId:String(x.variantId||''),variant:String(x.varian||''),qty:Number(x.qty),price:Number(x.harga)})),
  address:(()=>{const a=address();return a?{postal:String(a.postal||a.kodepos||''),full:String(a.full||''),phone:String(a.phone||a.wa||'')}:null})(),
- vouchers:(()=>{const v=window.imamstoreV43?.getVouchers?.()||{};return {product:v.product?.id||null,shipping:v.shipping?.id||null};})(),
+ vouchers:(()=>{const v=window.imamstoreV43?.getVouchers?.()||{};return {product:v.product?.id||null,store:v.store?.id||null,shipping:v.shipping?.id||null};})(),
  pricing:(()=>{const p=$('s5Draft')?.classList.contains('open')?window.imamstoreV43?.checkoutTotals?.():window.imamstoreV43?.cartTotals?.();return {subtotal:p?.subtotal,productDiscount:p?.productDiscount,shippingPotential:p?.shippingPotential};})()
 });
 const shippingOfferReady=()=>secureTransport()&&shippingUi.mode==='official'&&
@@ -480,7 +480,7 @@ async function checkShipping(forceRefresh=false){
  const {items,serverLines,problems}=collectCheckoutLines(lines);
  if(problems.length){shippingMessage(problems.slice(0,2).join(' · '),'warning');return;}
  const voucher=window.imamstoreV43?.getVouchers?.()||{};
- const voucherCodes={product:String(voucher.product?.id||''),shipping:String(voucher.shipping?.id||'')};
+ const voucherCodes={product:String(voucher.product?.id||''),store:String(voucher.store?.id||''),shipping:String(voucher.shipping?.id||'')};
  const signature=shippingSignature(),serial=++shippingUi.serial;
  const inflight=new AbortController();shippingUi.inflight=inflight;shippingUi.requestSignature=signature;
  const deadline=setTimeout(()=>inflight.abort(),15000);
@@ -540,7 +540,7 @@ function scheduleAutomaticQuote(force=false,delay=80){
   lastAutoAttempt=signature;void checkShipping(false);
  },delay);
 }
-function validQuote(q,requested,localItems,localTotals,localVouchers){
+function validQuote(q,requested,localItems,localTotals,localVouchers,storeVoucherName=null){
  if(!q||typeof q.quoteHash!=='string'||!/^[a-f0-9]{64}$/.test(q.quoteHash)||
   !Array.isArray(q.items)||q.items.length!==localItems.length)return false;
  const keys=['totalItem','subtotal','productDiscount','shippingDiscount','totalBayar',
@@ -554,7 +554,9 @@ function validQuote(q,requested,localItems,localTotals,localVouchers){
  }
  // Compare the voucher snapshot, including potential shipping discount.
  return q.vouchers?.product===(localVouchers.product||null)&&
-  stableJson(q.vouchers?.shipping||null)===stableJson(localVouchers.shipping||null);
+  stableJson(q.vouchers?.shipping||null)===stableJson(localVouchers.shipping||null)&&
+  (q.vouchers?.store||null)===(storeVoucherName||null)&&
+  (q.totals?.storeVoucherName||null)===(storeVoucherName||null);
 }
 
 /* R6 — sesuaikan validasi permintaan pesanan dengan Firestore Rules R4.
@@ -769,6 +771,7 @@ function message(d,items,s,storedVouchers){
   `Subtotal Produk    : ${money(subtotal)}`,
   '',
   `Voucher Produk     : ${safe(s.productVoucherName)}`,
+  `Voucher Belanja    : ${safe(s.storeVoucherName||storedVouchers?.store||null)}`,
   `Diskon Produk      : - ${money(pDiscount)}`,
   '',
   `Voucher Ongkir     : ${safe(s.shippingVoucherName)}`,
@@ -987,7 +990,7 @@ let serverReceipt=null;
 {
  /* Quote-read and create-write share the SAME server catalogue/price engine.
   * No fallback to browser writes on network/auth/error. */
- const voucherCodes={product:String(vouchers.product?.id||''),shipping:String(vouchers.shipping?.id||'')};
+ const voucherCodes={product:String(vouchers.product?.id||''),store:String(vouchers.store?.id||''),shipping:String(vouchers.shipping?.id||'')};
  const localSnapshot={items,serverLines,summary,voucherCodes,customer:order.customer,ekspedisi:d.ekspedisi,catatan:d.catatan,warehouseId:warehouseSelected()};
  let secureBody=pendingSecureCreate?.body;
  if(pendingSecureCreate&&pendingSecureCreate.snapshot!==stableJson(localSnapshot)){
@@ -996,7 +999,7 @@ let serverReceipt=null;
  if(!secureBody){
   lastAttemptMeta.stage='server-quote';
   const quote=await secureCall(checkoutUser,{action:'quote',items:serverLines,voucherCodes});
-  if(!validQuote(quote,serverLines,items,summary,order.vouchers)){
+  if(!validQuote(quote,serverLines,items,summary,order.vouchers,vouchers.store?.name||null)){
    await popup('warning','Harga atau voucher berubah','Total resmi berbeda dari yang ditampilkan. Muat ulang keranjang dan periksa kembali sebelum memesan.');return;
   }
   if(!quote.finalShippingRequired||!quote.multiWarehouseFinal){

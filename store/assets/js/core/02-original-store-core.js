@@ -248,15 +248,15 @@ loadStoreVouchers();
 setInterval(()=>{render()},300000);
 const num=x=>Number(x)||0;
 const regularPrice=p=>{
- const normal=num(p.harga?.normal), promo=num(p.harga?.promo);
- return promo>0?promo:normal;
+ const normal=num(p.harga?.normal),promo=num(p.harga?.promo);
+ return window.imamstorePromoPricing.promotionalRegular(normal,promo,p?.promoRule);
 };
 const flashIsActive=(p,now=Date.now())=>{
  const f=p?.flashSale;
  if(!f||f.enabled!==true)return false;
  const start=Date.parse(f.startAt||""),end=Date.parse(f.endAt||"");
  const special=Number(f.price);
- return Number.isFinite(start)&&Number.isFinite(end)&&start<=now&&now<end&&Number.isFinite(special)&&special>0&&special<num(p.harga?.normal);
+ return Number.isFinite(start)&&Number.isFinite(end)&&start<=now&&now<end&&Number.isFinite(special)&&special>0&&special<regularPrice(p);
 };
 const price=p=>flashIsActive(p)?Number(p.flashSale.price):regularPrice(p);
 const normal=p=>num(p.harga?.normal);

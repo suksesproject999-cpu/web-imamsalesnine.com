@@ -8,6 +8,7 @@
  * Important: this engine verifies a stock snapshot, NOT an atomic stock reserve.
  * A later transaction must re-read/recheck stock before a production order is made.
  */
+import {promotionalRegular} from './promotion-price.mjs';
 export const CHECKOUT_QUOTE_VERSION = 'server-quote-r1';
 export const MAX_CHECKOUT_LINES = 10; // Matches admin sales ledger's orderQuantities() limit.
 export const MAX_LINE_QUANTITY = 999;
@@ -86,11 +87,11 @@ function flashActive(p, now) {
 function baseQuote(p, now) {
   const normal=amount(p?.harga?.normal??p?.harga);
   const promo=amount(p?.harga?.promo??p?.hargaPromo);
-  const regular=promo>0 && (!normal || promo<normal)?promo:normal;
+  const regular=promotionalRegular(normal,promo,p?.promoRule,now);
   const campaign=flashActive(p, now);
   const useFlash=campaign && amount(p.flashSale.price)<regular;
   const price=useFlash?amount(p.flashSale.price):regular;
-  if (!Number.isSafeInteger(price) || price<0) fail('PRICE_UNAVAILABLE');
+  if (!Number.isSafeInteger(price) || price<=0) fail('PRICE_UNAVAILABLE');
   return {normal:Math.max(normal,price), regular, price, flash:useFlash, campaign};
 }
 function label(v) {
@@ -124,6 +125,7 @@ function quoteVariant(p, variant, now) {
     regular=promo>0 && promo<normal?promo:flat||explicitNormal||promo;
     if (flat && normal<flat) normal=flat;
   }
+  regular=promotionalRegular(normal,regular,v?.promoRule??p?.promoRule,now);
   const variantFlash=amount(v?.flashSale?.price??v?.harga?.flash??v?.flashPrice);
   const flashPrice=base.campaign?(variantFlash || (!explicit?amount(p.flashSale.price):0)):0;
   const flash=flashPrice>0 && flashPrice<regular;
@@ -172,8 +174,8 @@ function voucherDiscount(v,subtotal) {
   const rate=v.discount;
   if (!Number.isSafeInteger(rate) || rate<0) fail('TRUSTED_VOUCHERS_INVALID');
   let value;
-  if (v.type==='product_percent') { if (rate>100) fail('TRUSTED_VOUCHERS_INVALID'); value=Math.floor(subtotal*rate/100); }
-  else if (v.type==='product_fixed' || v.type==='shipping_fixed') value=rate;
+  if (v.type==='product_percent'||v.type==='store_percent') { if (rate>100) fail('TRUSTED_VOUCHERS_INVALID'); value=Math.floor(subtotal*rate/100); }
+  else if (v.type==='product_fixed' || v.type==='shipping_fixed'||v.type==='store_fixed') value=rate;
   else fail('TRUSTED_VOUCHERS_INVALID');
   const cap=v.maxDiscount;
   if (cap!=null) {
@@ -182,13 +184,15 @@ function voucherDiscount(v,subtotal) {
   }
   return Math.max(0,Math.min(subtotal,value));
 }
-function applyVoucher(code,slot,subtotal,{map,now,entitlements}) {
+function applyVoucher(code,slot,subtotal,{map,now,entitlements,minimumBasis=subtotal,followedStore=false}) {
   if (code===undefined || code===null || code==='') return null;
   if (typeof code!=='string' || !VOUCHER_CODE.test(code)) fail('VOUCHER_CODE_INVALID');
   const v=map.get(code);
-  if (!v || (slot==='shipping' ? v.type!=='shipping_fixed' : v.type==='shipping_fixed')) fail('VOUCHER_UNAVAILABLE');
+  if (!v || !(slot==='shipping'?v.type==='shipping_fixed':slot==='store'?['store_fixed','store_percent'].includes(v.type):['product_fixed','product_percent'].includes(v.type))) fail('VOUCHER_UNAVAILABLE');
+  if (slot==='store'&&v.requiresFollow!==true) fail('VOUCHER_FOLLOW_POLICY_INVALID');
+  if (v.requiresFollow===true&&!followedStore) fail('VOUCHER_FOLLOW_REQUIRED');
   if (!Number.isSafeInteger(v.minimumSubtotal)||v.minimumSubtotal<0) fail('TRUSTED_VOUCHERS_INVALID');
-  if (subtotal<v.minimumSubtotal) fail('VOUCHER_MINIMUM_NOT_MET');
+  if (minimumBasis<v.minimumSubtotal) fail('VOUCHER_MINIMUM_NOT_MET');
   if (now>expiresAtWIB(v)) fail('VOUCHER_EXPIRED');
   if (v.maxUsesPerAccount!=null) {
     if (!Number.isSafeInteger(v.maxUsesPerAccount)||v.maxUsesPerAccount<1) fail('TRUSTED_VOUCHERS_INVALID');
@@ -210,14 +214,16 @@ function applyVoucher(code,slot,subtotal,{map,now,entitlements}) {
 export function quoteCheckout(request, trusted) {
   keys(request,['items','voucherCodes'],['items']);
   if (!plain(trusted)) fail('TRUSTED_CONTEXT_REQUIRED');
-  const {products,vouchers,now=Date.now(),voucherEntitlements,stockPolicy='strict'}=trusted;
+  const {products,vouchers,now=Date.now(),voucherEntitlements,stockPolicy='strict',enableStoreVoucher=false,followedStore=false}=trusted;
   const time=nowTime(now);
   if (stockPolicy!=='strict' && stockPolicy!=='allow-untracked') fail('STOCK_POLICY_INVALID');
   if (!Array.isArray(request.items) || !request.items.length || request.items.length>MAX_CHECKOUT_LINES) fail('LINE_COUNT_INVALID');
-  if (request.voucherCodes!==undefined) keys(request.voucherCodes,['product','shipping']);
+  if (request.voucherCodes!==undefined) keys(request.voucherCodes,enableStoreVoucher?['product','store','shipping']:['product','shipping']);
   const selected=request.voucherCodes||{};
+  const voucherCodes=[selected.product,selected.store,selected.shipping].filter(v=>typeof v==='string'&&v);
+  if (new Set(voucherCodes).size!==voucherCodes.length) fail('VOUCHER_DUPLICATE');
   const used=new Set(),stockAllocated=new Map(),items=[],orderItems=[],warnings=[];
-  let subtotal=0,totalItem=0;
+  let subtotal=0,totalItem=0,regularEligibleSubtotal=0;
   for(const line of request.items) {
     keys(line,['productId','variantId','qty'],['productId','qty']);
     const productId=id(line.productId);
@@ -246,14 +252,22 @@ export function quoteCheckout(request, trusted) {
     items.push(Object.freeze({...row,flash:price.flash,stockKnown:available!==null}));
     orderItems.push(Object.freeze({productId,nama:name,varian:row.varian,qty,harga:price.price}));
     subtotal+=price.price*qty;
+    if(price.normal<=price.price)regularEligibleSubtotal+=price.price*qty;
     totalItem+=qty;
     if (!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(totalItem)) fail('TOTAL_OVERFLOW');
   }
   const map=voucherMap(vouchers);
   const voucherCtx={map,now:time,entitlements:voucherEntitlements};
-  const appliedProduct=applyVoucher(selected.product,'product',subtotal,voucherCtx);
-  const appliedShipping=applyVoucher(selected.shipping,'shipping',subtotal,voucherCtx);
-  const productDiscount=appliedProduct?.discount||0;
+  const productPolicy=map.get(selected.product);
+  const productBasis=productPolicy?.allowOnDiscounted===false?regularEligibleSubtotal:subtotal;
+  if(selected.product&&productPolicy?.allowOnDiscounted===false&&productBasis===0)fail('VOUCHER_COMBINATION_FORBIDDEN');
+  const appliedProduct=applyVoucher(selected.product,'product',productBasis,{...voucherCtx,minimumBasis:subtotal,followedStore});
+  const baseProductDiscount=appliedProduct?.discount||0;
+  const storePolicy=map.get(selected.store);
+  if(selected.store&&selected.product&&storePolicy?.canCombineWithProductVoucher===false)fail('VOUCHER_COMBINATION_FORBIDDEN');
+  const appliedStore=enableStoreVoucher?applyVoucher(selected.store,'store',subtotal-baseProductDiscount,{...voucherCtx,minimumBasis:subtotal,followedStore}):null;
+  const appliedShipping=applyVoucher(selected.shipping,'shipping',subtotal,{...voucherCtx,followedStore});
+  const productDiscount=baseProductDiscount+(appliedStore?.discount||0);
   const shippingPotential=appliedShipping?.discount||0;
   const voucherSnapshot={
     product:appliedProduct?.voucher.name||null,
@@ -262,11 +276,13 @@ export function quoteCheckout(request, trusted) {
       potentialDiscount:shippingPotential
     }:null
   };
+  if(appliedStore)voucherSnapshot.store=appliedStore.voucher.name;
   const totals={totalItem,subtotal,productDiscount,shippingDiscount:0,
     totalBayar:subtotal-productDiscount,
     productVoucherName:voucherSnapshot.product,
-    shippingVoucherName:appliedShipping?.voucher.name||null};
-  return Object.freeze({version:CHECKOUT_QUOTE_VERSION,
+    shippingVoucherName:appliedShipping?.voucher.name||null,
+    ...(appliedStore?{storeVoucherName:appliedStore.voucher.name}: {})};
+  return Object.freeze({version:appliedStore?'server-quote-r2-store':CHECKOUT_QUOTE_VERSION,
     items:Object.freeze(items),orderItems:Object.freeze(orderItems),
     totals:Object.freeze(totals),vouchers:Object.freeze(voucherSnapshot),
     stockStatus:warnings.length?'needs-admin-confirmation':'snapshot-checked',

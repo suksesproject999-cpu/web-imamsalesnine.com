@@ -36,7 +36,7 @@
   const list=create('div','ivc-list');body.append(list);
   for(const v of all){
    const card=create('article','ivc-card'),info=create('div');info.append(create('div','ivc-code',v.code),create('h3','',v.name));
-   const detail=v.type==='product_percent'?v.discount+'%'+(v.maxDiscount?' • Maks. '+rupiah(v.maxDiscount):''):rupiah(v.discount);
+   const detail=v.type.endsWith('_percent')?v.discount+'%'+(v.maxDiscount?' • Maks. '+rupiah(v.maxDiscount):''):rupiah(v.discount);
    info.append(create('p','',detail+' • Min. '+rupiah(v.minimumSubtotal)+' • Sampai '+v.expiresOn));
    const st=create('span','ivc-status'+(v.active?'':' off'),v.active?'Aktif':'Nonaktif');info.append(st);
    const actions=create('div','ivc-actions');actions.append(btn('Edit',()=>renderForm(v)));
@@ -62,9 +62,9 @@
   const nameField=field(form,'Nama Voucher','name',v?.name||'',{max:100,placeholder:'Voucher Hemat'});nameField.readOnly=!!v;
   const typewrap=create('div','ivc-field wide');typewrap.append(create('span','','Jenis Promo'));
   const segments=create('div','ivc-segments');typewrap.append(segments);form.append(typewrap);
-  const types=[['product_fixed','Potongan Rupiah'],['product_percent','Diskon Persen'],['shipping_fixed','Diskon Ongkir']];
-  const discountLabel=()=>{const label=form.querySelector('input[name=discount]')?.closest('label')?.querySelector('span');if(label)label.textContent=type==='product_percent'?'Persentase diskon (%)':'Nominal potongan (Rp)';
-   const maxdiscount=form.querySelector('input[name=maxDiscount]')?.closest('label');if(maxdiscount)maxdiscount.hidden=type!=='product_percent'};
+  const types=[['product_fixed','Voucher Produk (Rp)'],['product_percent','Voucher Produk (%)'],['shipping_fixed','Diskon Ongkir'],['store_fixed','Voucher Belanja (Rp)'],['store_percent','Voucher Belanja (%)']];
+  let discountLabel=()=>{const label=form.querySelector('input[name=discount]')?.closest('label')?.querySelector('span');if(label)label.textContent=type.endsWith('_percent')?'Persentase diskon (%)':'Nominal potongan (Rp)';
+   const maxdiscount=form.querySelector('input[name=maxDiscount]')?.closest('label');if(maxdiscount)maxdiscount.hidden=!type.endsWith('_percent')};
   function pick(which){if(v&&which!==v.type)return;type=which;for(const b of segments.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.type===type));discountLabel()}
   for(const [k,label] of types){const b=btn(label,()=>pick(k));b.dataset.type=k;segments.append(b)}
   field(form,'Minimal pembelian (Rp)','minimumSubtotal',v?.minimumSubtotal??0,{type:'number',min:0});
@@ -75,6 +75,24 @@
   field(form,'Mulai berlaku','startsOn',safeDate(v?.startsOn),{type:'date',required:false});
   field(form,'Berlaku sampai','expiresOn',v?.expiresOn||'2027-12-31',{type:'date'});
   field(form,'Keterangan promo','description',v?.description||'',{max:200,required:false,wide:true});
+  const stackWrap=create('div','ivc-field wide');stackWrap.id='ivcStackWrap';
+  const allowDiscount=btn('Tidak dapat digabung dengan produk yang sudah diskon',()=>{
+   allowDiscount.dataset.active=String(allowDiscount.dataset.active!=='true');
+   allowDiscount.setAttribute('aria-pressed',allowDiscount.dataset.active);
+   allowDiscount.textContent=allowDiscount.dataset.active==='true'?'✓ Boleh dipakai pada produk yang sudah diskon':'Tidak dapat digabung dengan produk yang sudah diskon';
+  });
+  allowDiscount.dataset.active=String(v?.allowOnDiscounted===true);
+  if(v?.allowOnDiscounted===true){allowDiscount.textContent='✓ Boleh dipakai pada produk yang sudah diskon';allowDiscount.setAttribute('aria-pressed','true')}
+  stackWrap.append(create('span','','Aturan Penggabungan Diskon Produk'),allowDiscount);form.append(stackWrap);
+  const comboWrap=create('div','ivc-field wide');comboWrap.id='ivcComboWrap';
+  const combo=btn('Boleh digabung dengan voucher produk',()=>{
+   combo.dataset.active=String(combo.dataset.active!=='true');
+   combo.setAttribute('aria-pressed',combo.dataset.active);
+   combo.textContent=combo.dataset.active==='true'?'✓ Boleh digabung dengan voucher produk':'Tidak boleh digabung dengan voucher produk';
+  });combo.dataset.active=String(v?.canCombineWithProductVoucher!==false);
+  comboWrap.append(create('span','','Voucher khusus pengikut (wajib mengikuti ImamStore)'),combo);form.append(comboWrap);
+  const priorDiscountLabel=discountLabel;
+  discountLabel=()=>{priorDiscountLabel();comboWrap.hidden=!type.startsWith('store_');stackWrap.hidden=!type.startsWith('product_')};
   const statuswrap=create('div','ivc-field wide');const statusbtn=btn(v?.active===false?'Nonaktif — ketuk untuk mengaktifkan':'Aktif — ketuk untuk menonaktifkan',()=>{
    statusbtn.dataset.active=String(statusbtn.dataset.active!=='true');
    statusbtn.textContent=statusbtn.dataset.active==='true'?'Aktif — ketuk untuk menonaktifkan':'Nonaktif — ketuk untuk mengaktifkan';
@@ -87,10 +105,12 @@
    const data=Object.fromEntries(new FormData(form));
    const voucher={code:String(data.code||'').trim().toUpperCase(),name:String(data.name||'').trim(),type,
     discount:Number(data.discount),minimumSubtotal:Number(data.minimumSubtotal),
-    maxDiscount:type==='product_percent'&&data.maxDiscount?Number(data.maxDiscount):null,
+    maxDiscount:type.endsWith('_percent')&&data.maxDiscount?Number(data.maxDiscount):null,
     maxUsesPerAccount:Number(data.maxUsesPerAccount),maxTotalUses:data.maxTotalUses?Number(data.maxTotalUses):null,
     startsOn:data.startsOn||null,expiresOn:data.expiresOn,description:String(data.description||'').trim(),
-    active:statusbtn.dataset.active==='true'};
+    active:statusbtn.dataset.active==='true',
+    ...(type.startsWith('store_')?{requiresFollow:true,canCombineWithProductVoucher:combo.dataset.active==='true'}:{}),
+    ...(type.startsWith('product_')?{allowOnDiscounted:allowDiscount.dataset.active==='true'}:{})};
    try{setBusy(true);await send({action:'save',voucher});await load('Voucher berhasil disimpan dan dipublikasikan.');}
    catch(e){msg(errMsg[e.code]||'Gagal menyimpan voucher. Coba kembali.','error')}
    finally{setBusy(false)}

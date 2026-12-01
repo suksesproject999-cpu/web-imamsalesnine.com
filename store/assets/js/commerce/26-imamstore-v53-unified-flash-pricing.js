@@ -21,7 +21,7 @@ function active(p,now=Date.now()){
 }
 function quote(p,now=Date.now()){
  const normal=amount(p?.harga?.normal??p?.harga),promo=amount(p?.harga?.promo??p?.hargaPromo);
- const regular=promo>0&&(!normal||promo<normal)?promo:normal;
+ const regular=window.imamstorePromoPricing.promotionalRegular(normal,promo,p?.promoRule,now);
  const flash=active(p,now)&&amount(p.flashSale.price)<regular;
  const price=flash?amount(p.flashSale.price):regular;
  return {normal:Math.max(normal,price),price,flash,percent:normal>price?Math.round((normal-price)/normal*100):0,saving:Math.max(0,normal-price),endAt:flash?Date.parse(p.flashSale.endAt):null,verified:price>0};
@@ -42,6 +42,7 @@ function variantQuote(p,name,now=Date.now()){
    regular=promo>0&&promo<normal?promo:flat||explicitNormal||promo;
    if(flat&&normal<flat)normal=flat;
   }
+  regular=window.imamstorePromoPricing.promotionalRegular(normal,regular,obj?.promoRule??p?.promoRule,now);
  }
  // Variant-specific pricing has priority. A global flash price must not flatten
  // different SKU prices. Optionally a SKU can define its own flash price, using
@@ -119,7 +120,7 @@ function updateDetail(){const root=document.getElementById('imamstoreLiveOrigina
  const qty=Number(root.querySelector('#stickyQty')?.textContent)||1;setText(root.querySelector('#stickyTotal'),fmt(q.price*qty));
 }
 let lastState='';function tick(){const now=Date.now(),data=catalog();
- const flashSignature=data.map(p=>p.flashSale?.enabled?String(p.id)+':'+Number(active(p,now))+':'+quote(p,now).price:'').filter(Boolean).join('|');
+ const flashSignature=data.map(p=>String(p.id)+':'+Number(active(p,now))+':'+quote(p,now).price+':'+(p?.promoRule?.enabled?'1':'0')).join('|');
  const sheet=window.imamstoreCommerceSheet?.getState?.();
  const sheetProduct=sheet?.kind&&find(sheet.productId),sheetQuote=sheetProduct?variantQuote(sheetProduct,sheet.variant,now):null;
  const sheetSignature=sheetProduct?String(sheet.productId)+':'+String(sheet.variant)+':'+String(sheetQuote?.price)+':'+JSON.stringify(sheetProduct.varian)+':'+JSON.stringify(sheetProduct.stok):'';

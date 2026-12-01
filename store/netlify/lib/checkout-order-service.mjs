@@ -54,8 +54,8 @@ function normalize(body,creating){
  });
  const vouchers=body.voucherCodes;
  if(vouchers!==undefined){
-  allowed(vouchers,['product','shipping']);
-  for(const key of ['product','shipping'])if(vouchers[key]!==undefined&&vouchers[key]!==null&&
+  allowed(vouchers,['product','store','shipping']);
+  for(const key of ['product','store','shipping'])if(vouchers[key]!==undefined&&vouchers[key]!==null&&
      (typeof vouchers[key]!=='string'||vouchers[key].length>80))fail('VOUCHER_CODE_INVALID');
  }
  const request={items,voucherCodes:vouchers};
@@ -96,7 +96,7 @@ function prepareProducts(lines,seed,documents){
  return products;
 }
 function voucherCodesFrom(request){
- const codes=[request.voucherCodes?.product,request.voucherCodes?.shipping].filter(x=>typeof x==='string'&&x);
+ const codes=[request.voucherCodes?.product,request.voucherCodes?.store,request.voucherCodes?.shipping].filter(x=>typeof x==='string'&&x);
  return [...new Set(codes)];
 }
 function claimsFor(db,uid,codes){return codes.map(code=>({code,ref:db.collection('checkout_voucher_claims').doc(hash('voucher\0'+uid+'\0'+code))}));}
@@ -125,11 +125,12 @@ async function readVoucherHistory(db,uid,codes,policies){
    const v=policies.find(x=>x.code===code);
    if(!v)continue;
    const productName=String(order?.vouchers?.product||order?.totals?.productVoucherName||'').trim();
+   const storeName=String(order?.vouchers?.store||order?.totals?.storeVoucherName||'').trim();
    const shipping=order?.vouchers?.shipping;
    const shippingName=String((typeof shipping==='object'&&shipping?shipping.name:shipping)||order?.totals?.shippingVoucherName||'').trim();
    const shippingCode=typeof shipping==='object'&&shipping?String(shipping.code||''):'';
    const applied=v.type==='shipping_fixed'?(shippingCode===code||order?.voucherCodes?.shipping===code||shippingName===v.name):
-    (order?.voucherCodes?.product===code||productName===v.name);
+    (v.type.startsWith('store_')?(order?.voucherCodes?.store===code||storeName===v.name||code==='BELANJA50'&&(order?.voucherCodes?.product===code||productName===v.name)):(order?.voucherCodes?.product===code||productName===v.name));
    if(!applied)continue;
    const entry=result.get(code);entry.orders.push(doc.id);
    const state=statusUsage(order);
@@ -164,9 +165,10 @@ function entitlementsFromUsage(usages){
  }
  return result;
 }
-function quoteFor(request,products,entitlement,now,policies){
+function quoteFor(request,products,entitlement,now,policies,followedStore=false){
  return quoteCheckout({items:request.items,voucherCodes:request.voucherCodes},{products,
-  vouchers:policies,voucherEntitlements:entitlement,now,stockPolicy:'strict'});
+  vouchers:policies,voucherEntitlements:entitlement,now,stockPolicy:'strict',
+  enableStoreVoucher:true,followedStore});
 }
 /* Bind buyer consent to exactly one server-verified quote (including names, variant IDs, price and vouchers).
  * This is not an authorization token; server recalculates it in the Firestore transaction. */
@@ -181,7 +183,7 @@ function receipt(order,duplicate=false){return {orderId:order.orderId,orderNumbe
    (order.paymentDueAt instanceof Date?order.paymentDueAt.toISOString():null)};}
 function payloadDigest(data){
  const codes=data.voucherCodes||{};
- return hash(JSON.stringify({items:data.items,voucherCodes:{product:codes.product||'',shipping:codes.shipping||''},
+ return hash(JSON.stringify({items:data.items,voucherCodes:{product:codes.product||'',shipping:codes.shipping||'',...(codes.store?{store:codes.store}: {})},
   customer:data.customer,ekspedisi:data.ekspedisi,catatan:data.catatan,quoteHash:data.quoteHash,
    ...(data.shippingQuoteToken?{shippingQuoteToken:data.shippingQuoteToken}:{}),...(data.warehouseId?{warehouseId:data.warehouseId}:{})}));
 }
@@ -230,7 +232,8 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
   const used=cap.exists?Number(cap.data()?.totalReserved||0):0;
   if(!Number.isSafeInteger(used)||used<0||used>=policy.maxTotalUses)fail('VOUCHER_LIMIT_REACHED',409);
  }
- const quote=quoteFor(req,products,entitlementsFromUsage(usages),now,policies);
+ const follower=!!req.voucherCodes?.store && (await db.collection('store_followers').doc(uid).get()).data()?.following===true;
+ const quote=quoteFor(req,products,entitlementsFromUsage(usages),now,policies,follower);
  // R20: when multi-origin pricing is enabled, its requirement is PER CART,
  // not a blanket global ban on products without weight/warehouse metadata.
  const multiEnabled=process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true' &&
@@ -297,7 +300,9 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   // The shared claim document serializes concurrent orders for the same UID/code.
   const usages=await usageForClaims({db,uid,claims,ledger:claimSnapshots,history,policies,
    voucherLedgerReady,readOrder:ref=>tx.get(ref)});
-  const quote=quoteFor(req,products,entitlementsFromUsage(usages),Date.now(),policies);
+  // Follower eligibility must be re-read INSIDE the order transaction, before any write.
+  const follower=!!req.voucherCodes?.store && (await tx.get(db.collection('store_followers').doc(uid))).data()?.following===true;
+  const quote=quoteFor(req,products,entitlementsFromUsage(usages),Date.now(),policies,follower);
   // Prevent price / voucher / variant changes between quote and order creation.
   if(quoteHash(quote)!==req.quoteHash)fail('QUOTE_CHANGED',409);
   // R13: shipping total is NEVER accepted as a browser number. It is reconstructed
@@ -392,7 +397,8 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
   const order={orderId:meta.order.id,orderNumber:meta.orderNumber,uid,customer:req.customer,ekspedisi:req.ekspedisi,
    catatan:req.catatan,items:quote.orderItems.map(i=>({...i})),totals:payableTotals,
    ...(shippingRecord?{shipping:shippingRecord}:{}),
-   vouchers:{...quote.vouchers},voucherCodes:{product:req.voucherCodes?.product||null,shipping:req.voucherCodes?.shipping||null},
+   vouchers:{...quote.vouchers},voucherCodes:{product:req.voucherCodes?.product||null,shipping:req.voucherCodes?.shipping||null,
+    ...(req.voucherCodes?.store?{store:req.voucherCodes.store}: {})},
    status:'checkout_created',channel:'whatsapp',
    createdAt:timestamp,updatedAt:timestamp,...(paymentDueAt?{paymentDueAt}:{})};
   for(const [id,patch] of stockWrites)tx.set(db.collection('cms_products').doc(id),patch,{merge:true});
