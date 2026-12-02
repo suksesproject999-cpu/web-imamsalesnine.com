@@ -133,6 +133,21 @@ window.nineEffectivePromo=window.nineEffectivePromo||((p)=>Number(p.harga?.promo
 window.nineFlashActive=window.nineFlashActive||(()=>false);
 function imageOf(x){const v=typeof x==='string'?x:(x?.url||x?.src||x?.gambar||'');if(typeof v!=='string'||!v.trim()||/^(?:javascript|blob|file|vbscript):/i.test(v.trim()))return '/images/no-image.png';if(/^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,/i.test(v.trim()))return v.trim();try{return new URL(v.trim(),location.origin+'/').href}catch{return '/images/no-image.png'}}
 function adapt(p){const raw=p.harga;const n=Number(typeof raw==='object'?raw?.normal:raw);const promo=Number(typeof raw==='object'?raw?.promo:p.hargaPromo);const v=Array.isArray(p.varian)?p.varian.map(x=>typeof x==='string'?x:String(x?.nama||x?.name||x?.label||x?.warna||'')).filter(Boolean):[];const pictures=[...(Array.isArray(p.gallery)?p.gallery:[]),...(Array.isArray(p.galeri)?p.galeri:[]),...(Array.isArray(p.images)?p.images:[])].map(imageOf).filter(Boolean);return {...p,id:String(p.id),nama:String(p.nama||''),gambar:imageOf(p.gambar),gallery:pictures,harga:{normal:Number.isFinite(n)?n:0,promo:Number.isFinite(promo)&&promo>0?promo:null},varian:v,stok:typeof p.stok==='object'&&p.stok?p.stok:{status:Number(p.stok)===0?'Habis':'Ready',jumlah:p.stok},garansi:p.garansi||{},spesifikasi:p.spesifikasi||{},views:Number(p.views)||0,terjual:Number(p.terjual)||0}}
+/* Detail first paint uses the same authoritative price resolver as purchase sheet.
+ * A product can have no parent price while each SKU has a valid price. */
+function resolveDetailFirstPrice(product,variant){
+ let source=window.imamstoreActiveProduct;
+ if(!source||String(source.id)!==String(product.id)){
+  try{source=window.imamstoreV29?.products?.().find(x=>String(x.id)===String(product.id))}catch{source=null}
+ }
+ if(!source)source=product;
+ const pricing=window.imamstoreUnifiedPrice;
+ try{
+  const quoted=Array.isArray(source.varian)&&source.varian.length
+   ?pricing?.variantQuote?.(source,variant):pricing?.quote?.(source);
+  return quoted?.verified===true&&Number.isFinite(Number(quoted.price))&&Number(quoted.price)>0?quoted:null;
+ }catch(error){console.warn('[ImamStore detail] Harga awal belum siap:',error);return null}
+}
 // BEGIN UNMODIFIED ORIGINAL showProduct SOURCE
 async function showProduct(nama, options = {}){
   
@@ -185,6 +200,8 @@ Promise.resolve()
 // Selalu sinkronkan varian terpilih dengan data yang sudah dinormalisasi.
 selectedVariant = options.preserveVariant && product.varian?.includes(selectedVariant) ? selectedVariant : (product.varian?.[0] || "Default");
 selectedQty = 1;
+// Render harga varian dari katalog asli, bukan harga induk yang bisa kosong.
+const detailFirstQuote=resolveDetailFirstPrice(product,selectedVariant);
 
 stickyClosed = false;
 
@@ -217,9 +234,9 @@ let html = `
       </div>
       <div class="product-info">
         ${`<div class="nine-detail-flash-badge" ${window.nineFlashActive(product)?'':'hidden'}><strong class="nine-flash-label" aria-label="Flash Sale"><i class="fa-solid fa-bolt" aria-hidden="true"></i><span>FLASH SALE</span></strong><span class="nine-flash-timer" data-nine-flash-end="${product.flashSale?.endAt||''}">Berakhir --:--:--</span></div>`}
-        <div class="nine-old-price">${window.nineEffectivePromo(product) && product.harga?.normal>window.nineEffectivePromo(product) ? `<del>Rp ${product.harga.normal.toLocaleString("id-ID")}</del><span class="nine-discount-percent">-${Math.round((1-window.nineEffectivePromo(product)/product.harga.normal)*100)}%</span>` : ""}</div>
+        <div class="nine-old-price">${detailFirstQuote?.percent>0?`<del>${formatRupiah(detailFirstQuote.normal)}</del><span class="nine-discount-percent">-${detailFirstQuote.percent}%</span>`:''}</div>
         <div class="nine-price-row">
-          <div class="price">Rp ${(window.nineEffectivePromo(product) || product.harga?.normal || 0).toLocaleString("id-ID")}</div>${window.nineEffectivePromo(product) && product.harga?.normal>window.nineEffectivePromo(product) ? `<span class="nine-saving">Hemat Rp ${(product.harga.normal-window.nineEffectivePromo(product)).toLocaleString("id-ID")}</span>` : ""}
+          <div class="price">${detailFirstQuote?formatRupiah(detailFirstQuote.price):'Memuat harga…'}</div>${detailFirstQuote?.saving>0?`<span class="nine-saving">Hemat ${formatRupiah(detailFirstQuote.saving)}</span>`:''}
         </div><div class="nine-meta-actions">
           <button type="button" class="nine-voucher" onclick="nineOpenOriginalVoucher()"><i class="fa-solid fa-ticket" aria-hidden="true"></i> Voucher</button>
           <div class="nine-meta-stats"><span class="nine-detail-views" data-detail-views="${product.id}">${renderedProductViews(product.id)} dilihat</span><span class="detail-product-sold" data-detail-sold="${product.id}">${formatProductSold(Number(sold)||Number(product.terjual)||Number(product.sold)||Number(product.totalTerjual)||0)} terjual</span></div><button class="wishlist-btn" type="button" aria-label="Favorit">${wishlist.some(w=>String(w)===String(product.id)) ? "❤️" : "🤍"}</button></div>
@@ -429,14 +446,10 @@ document.getElementById("stickyNormalPrice");
 
 if(stickyPrice && stickyNormal){
 
-    const promo =
-    window.nineEffectivePromo(product) || 0;
+    const promo = detailFirstQuote?.price || 0;
+    const normal = detailFirstQuote?.normal || promo;
 
-    const normal =
-    product.harga?.normal || promo;
-
-    stickyPrice.textContent =
-    formatRupiah(promo);
+    stickyPrice.textContent = detailFirstQuote ? formatRupiah(promo) : 'Memuat harga…';
 
     if(normal > promo){
 
