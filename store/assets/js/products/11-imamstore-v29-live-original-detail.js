@@ -740,8 +740,28 @@ host.addEventListener('click',async e=>{
 window.addEventListener('popstate',()=>{if(!host.classList.contains('open'))return;const id=new URLSearchParams(location.search).get('product');if(!id){host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open')}else if(String(activeProduct()?.id)!==id){document.dispatchEvent(new CustomEvent('imamstore:open-product',{detail:{id}}))}});
 window.imamstoreOriginalDetailActive=true;
 document.addEventListener('imamstore:open-product',async e=>{const id=e.detail?.id;let data=[];try{data=typeof products!=='undefined'&&Array.isArray(products)?products:[]}catch{}const p=data.find(x=>String(x.id)===String(id));if(!p)return;window.imamstoreActiveProduct=p;allProducts=data.map(adapt);galleryVariantFocus=null;try{await showProduct(adapt(p).nama,{skipView:e.detail?.skipView===true,fromDeepLink:e.detail?.fromDeepLink===true});refreshWishlist();syncSelectedVariantGallery(null,true);updateOriginalSticky();document.dispatchEvent(new Event('imamstore:variant-detail-updated'));document.body.classList.remove('stage4-detail-open')}catch(err){console.error('Original renderer failed',err);host.classList.remove('open');document.body.classList.remove('imamstore-original-open');window.Swal?.fire({icon:'error',text:'Detail produk belum berhasil dimuat.'})}});
-/* Saat CMS/Firestore selesai memuat, tambahkan foto SKU lewat renderer yang sama.
-   Bukan re-render showProduct: statistik dilihat dan toast harus tetap 1x. */
+/* Saat katalog CMS datang setelah detail dari link share terlanjur dibuka,
+   varian pada produk seed bisa kosong/"Default". Jangan biarkan input tersembunyi
+   tetap menunjuk varian yang tidak ada di katalog terbaru: engine harga akan
+   menolak quote-nya meskipun harga varian sebenarnya tersedia.
+   Pakai resolver identitas varian yang SAMA dengan keranjang dan checkout.
+   Pilihan eksplisit pembeli yang masih sah tidak boleh diganti. */
+function reconcileDetailVariantFromCms(product){
+ const candidates=variantOptions(product);
+ if(!candidates.length)return false;
+ const resolve=window.imamstoreVariantIdentity?.resolve;
+ if(typeof resolve!=='function')return false;
+ if(resolve(product,selectedVariant))return false;
+ const first=resolve(product,candidates[0]);
+ if(!first?.name)return false;
+ selectedVariant=first.name;
+ const hidden=host.querySelector('#varian');
+ if(hidden)hidden.value=selectedVariant;
+ host.querySelectorAll('#stickyVariant').forEach(node=>{node.textContent=selectedVariant});
+ return true;
+}
+/* Saat CMS/Firestore selesai memuat, perbarui foto SKU dan pilihan varian
+   tanpa me-render ulang showProduct (mencegah view/toast dobel). */
 function syncOpenDetailGalleryFromCms(){
  if(!host.classList.contains('open'))return;
  const id=String(currentProduct?.id??'');
@@ -753,6 +773,9 @@ function syncOpenDetailGalleryFromCms(){
  currentProduct.gambar=data.gambar;
  currentProduct.gallery=data.gallery;
  if(String(window.imamstoreActiveProduct?.id??'')===id)window.imamstoreActiveProduct=raw;
+ // Sebelum sinkron harga yang sudah ada berjalan, pastikan varian yang dipilih
+ // memang ada pada katalog CMS terbaru. Tidak menambah fetch/listener/timer.
+ reconcileDetailVariantFromCms(raw);
  syncSelectedVariantGallery(galleryVariantFocus);
 }
 document.addEventListener('imamstore:catalog-updated',()=>{
