@@ -297,3 +297,22 @@ export function quoteCheckout(request, trusted) {
     shippingPotential,
     flashTimeMs:time});
 }
+
+
+// R62B: read-only SEO catalogue projection. Uses the same rules as checkout,
+// never reserves stock, applies vouchers, or reads customer data.
+export function describeCatalogOffers(product, now=Date.now()) {
+  productStatus(product);
+  const time=nowTime(now);
+  const variants=product.varian;
+  if (variants!=null&&!Array.isArray(variants)) fail('CATALOG_VARIANTS_INVALID');
+  if (variants?.length>MAX_VARIANTS) fail('CATALOG_VARIANTS_INVALID');
+  const ids=variants?.length?variants.map(v=>v?.variantId):['default'];
+  const offers=ids.map(id=>{
+    const variant=variantFor(product,id);
+    const price=quoteVariant(product,variant,time).price;
+    const {quantity}=effectiveStock(product,variant);
+    return Object.freeze({variantId:variant.variantId,price,quantity});
+  });
+  return Object.freeze({hasVariants:!!variants?.length,offers:Object.freeze(offers)});
+}

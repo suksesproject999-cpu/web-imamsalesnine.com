@@ -6,7 +6,7 @@
   const DEFAULT_TITLE = 'ImamStore | Toko Online Produk Otomotif';
   const DEFAULT_DESCRIPTION = 'Temukan produk otomotif, foto, pilihan varian, dan ulasan di ImamStore.';
   const BASE_URL = 'https://store.imamsales.com/';
-  const fallbackDescription = document.querySelector('meta[name="description"]')?.content || DEFAULT_DESCRIPTION;
+  const fallbackDescription = DEFAULT_DESCRIPTION;
   let lastSignature = '';
   let pending = false;
 
@@ -14,15 +14,20 @@
     const value = new URLSearchParams(location.search).get('product');
     return value && /^[A-Za-z0-9_-]{1,120}$/.test(value) ? value : '';
   }
+  function visible(p) {
+    return !!p&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&
+      !['nonaktif','draft','private','unpublished','deleted','archived','hidden','inactive','pending'].includes(String(p.status||'').trim().toLowerCase())&&
+      !['private','hidden','draft','unpublished'].includes(String(p.visibility||'').trim().toLowerCase());
+  }
   function currentProduct(id) {
     if (!id) return null;
     const list = window.imamstoreV29?.products?.();
     if (Array.isArray(list)) {
-      const product = list.find(p => p && String(p.id) === id && p.active !== false && p.deleted !== true);
-      if (product) return product;
+      const product = list.find(p => p && String(p.id) === id);
+      if (product) return visible(product)?product:null;
     }
     const active = window.imamstoreActiveProduct;
-    return active && String(active.id) === id ? active : null;
+    return visible(active) && String(active.id) === id ? active : null;
   }
   function plain(value, limit = 180) {
     return String(value ?? '')
@@ -75,29 +80,36 @@
   function named(name, value, enabled = true) {
     writeMeta('meta[name="' + name + '"]', 'name', value, enabled);
   }
-  function priceText(product) {
-    const harga = product?.harga;
-    const normal = Number(typeof harga === 'object' && harga !== null ? harga.normal : harga);
-    const promo = Number(typeof harga === 'object' && harga !== null ? harga.promo : product?.hargaPromo);
-    const best = promo > 0 && (normal <= 0 || promo < normal) ? promo : normal;
-    return Number.isFinite(best) && best > 0 ? 'Harga mulai Rp ' + best.toLocaleString('id-ID') + '.' : '';
+  function reconcileServerSchema(id, product) {
+    const tag=document.getElementById('imamstore-product-jsonld');
+    if(!tag) return;
+    try {
+      const data=JSON.parse(tag.textContent);
+      const expected=id?BASE_URL+'?product='+encodeURIComponent(id):BASE_URL;
+      if(!id||data.url!==expected){tag.remove();return;}
+      if(!product) return; // initial load: retain server markup until catalogue is ready
+      const q=window.imamstoreUnifiedPrice?.quote?.(product);
+      const raw=product.stok??product.stock;
+      const qty=raw&&typeof raw==='object'?(raw.jumlah??raw.qty??raw.stock??raw.quantity):raw;
+      const known=typeof qty==='number'||(typeof qty==='string'&&/^(0|[1-9]\d*)$/.test(qty.trim()));
+      const stock=known&&Number.isSafeInteger(Number(qty))&&Number(qty)>=0?Number(qty):null;
+      if(!visible(product)||
+        product.varian?.length||q?.verified!==true||q.price!==Number(data.offers?.price)||stock===null||
+        data.offers?.availability!=='https://schema.org/'+(stock>0?'InStock':'OutOfStock')) tag.remove();
+    }catch{tag.remove();}
   }
   function update() {
     pending = false;
     const id = idFromUrl();
     const product = currentProduct(id);
+    reconcileServerSchema(id,product);
     // Do not overwrite server-side OG metadata with store defaults while CMS loads.
     if (id && !product) return;
     const title = product ? plain(product.nama || product.name || 'Produk ImamStore', 90) + ' | ImamStore' : DEFAULT_TITLE;
     const intro = product ? plain(product.deskripsi || product.description || '', 145) : '';
-    const description = product ? [intro, priceText(product), 'Lihat foto dan ulasan di ImamStore.'].filter(Boolean).join(' ').slice(0,240) : fallbackDescription;
-    // Respect the canonical already served by Netlify for the exact product.
-    // Do not point new/unsynced CMS products to a potentially missing /p/ page.
-    const existingCanonical = document.querySelector('link[rel="canonical"]')?.href || '';
-    const sharedCanonical = id ? BASE_URL + 'p/' + encodeURIComponent(id) + '/' : '';
-    const canonical = id
-      ? (existingCanonical === sharedCanonical ? sharedCanonical : BASE_URL + '?product=' + encodeURIComponent(id))
-      : BASE_URL;
+    const description = product ? [intro, 'Lihat foto dan ulasan di ImamStore.'].filter(Boolean).join(' ').slice(0,240) : fallbackDescription;
+    // /p/<id>/ is a share redirect, not a canonical product page.
+    const canonical = id ? BASE_URL + '?product=' + encodeURIComponent(id) : BASE_URL;
     const image = product ? imageFromProduct(product) : '';
     const signature = [id, title, description, canonical, image].join('\n');
     if (signature === lastSignature) return;
@@ -112,6 +124,10 @@
     property('og:title', title);
     property('og:description', description);
     property('og:url', canonical);
+    const previousImage = document.head.querySelector('meta[property="og:image"]')?.getAttribute('content');
+    if(previousImage!==image){
+      for(const k of ['og:image:width','og:image:height','og:image:type']) document.head.querySelector('meta[property="'+k+'"]')?.remove();
+    }
     property('og:image', image, !!image);
     property('og:image:secure_url', image, !!image);
     property('og:image:alt', product ? plain(product.nama, 90) : '', !!image);
@@ -130,6 +146,8 @@
     queueMicrotask(update);
   }
   document.addEventListener('imamstore:catalog-updated', schedule);
+  document.addEventListener('imamstore:flash-price-change', schedule);
+  document.addEventListener('imamstore:prices-updated', schedule);
   document.addEventListener('imamstore:open-product', schedule);
   window.addEventListener('popstate', schedule);
   window.addEventListener('pageshow', schedule);
