@@ -568,7 +568,33 @@ function watchHistoryAuth(){
   }
  });
 }
+// R61C.1: open the exact order using the existing verified feed, not the public number.
+// The look-ahead (11th) document is also eligible; no new query or listener is added.
+function orderFromVerifiedFeed(id,owner){
+ if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,120}$/.test(id)||!owner)return null;
+ const user=window.firebase?.auth?.()?.currentUser;
+ if(!user||user.isAnonymous||user.uid!==owner)return null;
+ const docs=window.imamstoreNotificationCenterR12?.getLatestPage?.(owner)?.docs;
+ if(!Array.isArray(docs))return null;
+ const matches=docs.map(doc=>({...doc.data(),orderId:doc.data().orderId||doc.id})).filter(o=>o.uid===owner&&o.orderId===id);
+ return matches.length===1?matches[0]:null;
+}
+async function openOrderFromNotice(id,owner){
+ if(!orderFromVerifiedFeed(id,owner))return false;
+ if(!invoice.hidden)closeInvoice();
+ const opening=open(),token=loadToken;
+ await opening;
+ if(token!==loadToken||dialog.hidden||historyUid!==owner)return false;
+ const order=orderFromVerifiedFeed(id,owner);
+ if(!order||!ownsVisibleOrder(order)){
+  message.textContent='Pesanan tersebut belum tersedia pada pembaruan terakhir. Periksa daftar pesanan atau pilih Muat 10 Pesanan Lagi.';
+  return false;
+ }
+ showInvoice(order);
+ return !invoice.hidden&&invoice.dataset.orderId===id;
+}
 window.nexaiOpenOrders=open;
+window.nexaiOpenOrderFromNotice=openOrderFromNotice;
 document.getElementById('nexaiOrdersRefresh')?.addEventListener('click',open);
 document.getElementById('nexaiOrdersClose')?.addEventListener('click',close);
 document.getElementById('nexaiInvoiceClose')?.addEventListener('click',closeInvoice);
@@ -578,7 +604,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!invoice.hidden)
 const actions=document.querySelector('.hero-actions')||document.querySelector('.store-actions');
 if(actions&&!document.getElementById('nexaiOrdersLauncher')){const b=el('button','nexai-orders-open','Pesanan Saya');b.id='nexaiOrdersLauncher';b.type='button';b.addEventListener('click',open);actions.append(b)}
 if(!document.querySelector('script[data-imamstore-notifications-r12]')){
- const s=document.createElement('script');s.src='/assets/js/notifications/60-imamstore-order-inbox.js?v=R61C-20261203';
+ const s=document.createElement('script');s.src='/assets/js/notifications/60-imamstore-order-inbox.js?v=R61C1-20261203';
  s.dataset.imamstoreNotificationsR12='1';document.head.appendChild(s);
 }
 if(new URLSearchParams(location.search).get('orders')==='1'){open()}

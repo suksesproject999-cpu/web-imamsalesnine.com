@@ -91,7 +91,27 @@
    const key=JSON.stringify([o.name,o.expiresOn]);if(seen.has(key))continue;seen.add(key);result.push({key,name:o.name,expiresOn:o.expiresOn});
   }return result;
  }
+ // R61C.1: public number is presentation only; the stored ID remains the key.
+ function noticeOrderNumber(o){
+  const number=typeof o?.orderNumber==='string'?o.orderNumber.trim():'';
+  if(number&&/^[A-Za-z0-9_-]{1,100}$/.test(number)&&!/^ORD-[a-f0-9]{20,}$/i.test(number))return number;
+  const legacy=orderId(o);return /^IS-[A-Za-z0-9]{1,20}$/.test(legacy)?legacy:'';
+ }
  // End R61C pure helpers.
+ function verifiedOrder(id,owner){
+  if(owner!==uid||owner!==currentOwner()||!verifiedPage||!validId(id))return null;
+  const matches=verifiedPage.docs.map(doc=>({...doc.data(),orderId:doc.data().orderId||doc.id})).filter(o=>o.uid===owner&&orderId(o)===id);
+  return matches.length===1?matches[0]:null;
+ }
+ async function goToOrder(id,owner,onOpened){
+  if(!verifiedOrder(id,owner))return;
+  if(typeof window.nexaiOpenOrderFromNotice!=='function'){
+   closePanel();window.nexaiOpenOrders?.();return;
+  }
+  closePanel();
+  try{if(await window.nexaiOpenOrderFromNotice(id,owner)&&owner===uid&&owner===currentOwner())onOpened();}
+  catch(e){console.warn('[ImamStore] Rincian pesanan belum dapat dibuka',e);}
+ }
  const currentOwner=()=>{try{const u=window.firebase?.auth?.()?.currentUser;return u&&!u.isAnonymous?u.uid:''}catch{return ''}};
  const readLocal=key=>{try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}};
  const writeLocal=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{}};
@@ -135,7 +155,10 @@
    const empty=document.createElement('p');empty.className='imam-r12-empty';empty.textContent='Semua pemberitahuan sudah dilihat. Riwayat pesanan tetap tersedia di Pesanan Saya.';items.append(empty);return;
   }
   const owner=uid;
-  for(const [id,v] of updates)addNotice('PESANAN',PROGRESS_LABELS[v.status],'Pesanan #'+id+'. Lihat status terakhir di Pesanan Saya.','Lihat pesanan',()=>{if(owner!==currentOwner())return;seeProgress(id,owner);closePanel();window.nexaiOpenOrders?.();},()=>seeProgress(id,owner));
+  for(const [id,v] of updates){
+   const number=noticeOrderNumber(verifiedOrder(id,owner));
+   addNotice('PESANAN',PROGRESS_LABELS[v.status],(number?'Pesanan #'+number+'. ':'')+'Lihat status terakhir pesanan Anda.','Lihat pesanan',()=>goToOrder(id,owner,()=>{if(progress?.[id]?.status===v.status)seeProgress(id,owner);}),()=>seeProgress(id,owner));
+  }
   for(const offer of promos)addNotice('MEMBERSHIP',offer.name,'Promo tercatat berlaku sampai '+offer.expiresOn.split('-').reverse().join('/')+'. Kuota dan kelayakan tetap diperiksa saat digunakan.','Lihat membership',()=>{if(owner!==currentOwner())return;seePromo(offer.key,owner);closePanel();window.imamstoreMembership?.open?.();},()=>seePromo(offer.key,owner));
   for(const order of pending){
    const product=firstProduct(order);
@@ -159,12 +182,10 @@
  function openReview(order){
   if(!uid||uid!==currentOwner()||order.uid!==uid)return;
   const product=firstProduct(order);
-  markSeen(order);
-  panel.hidden=true;bell.setAttribute('aria-expanded','false');hideToast();
   if(product&&typeof window.imamstoreCustomerTrust?.openFromOrder==='function'){
-   try{window.imamstoreCustomerTrust.openFromOrder(String(product.productId),orderId(order));return}catch(e){console.warn('[ImamStore] Review UI unavailable',e)}
+   try{closePanel();window.imamstoreCustomerTrust.openFromOrder(String(product.productId),orderId(order));markSeen(order);return}catch(e){console.warn('[ImamStore] Review UI unavailable',e)}
   }
-  if(typeof window.nexaiOpenOrders==='function')window.nexaiOpenOrders();
+  return goToOrder(orderId(order),uid,()=>markSeen(order));
  }
  function showToast(order){
   const id=orderId(order);if(!id||readMap(uid)[id]==='read')return;
