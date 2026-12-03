@@ -41,24 +41,37 @@ export function variantPhoto(v){
  if(!first)return null;
  const photo=photoSource({gambar:first});return photo?.kind==='url'&&photo.source.length<=4096?photo.source:null;
 }
-export function projectVariants(product,offers,id){
- if(!Array.isArray(product.varian)||product.varian.length<2||product.varian.length!==offers.length||product.varian.length>60)return [];
- const rows=[],names=new Set(),ids=new Set();
- for(const o of offers){
-  if(!stableVariantId(o.variantId)||ids.has(o.variantId)||![0,1].includes(o.quantity===null?null:Number(o.quantity>0)))return [];
-  const v=product.varian.find(v=>v?.variantId===o.variantId);if(!v||!visible(v))return [];
-  const name=text(v.nama??v.name??v.label??v.warna,150);if(!name||names.has(norm(name)))return [];
-  // Browser treats an explicitly supplied stock object without quantity as unknown.
-  const own=v.stok??v.stock;
-  if(own!=null&&own!==''&&typeof own==='object'&&(own.jumlah??own.qty??own.stock??own.quantity)==null)return [];
-  const image=variantPhoto(v);if(!image)return [];
-  const attrs={};for(const key of ['color','size','material','pattern']){const a=text(v[key]??(key==='color'?v.warna:undefined),100);if(a)attrs[key]=a;}
-  names.add(norm(name));ids.add(o.variantId);rows.push({variantId:o.variantId,name,image,price:o.price,quantity:o.quantity>0?1:0,attrs});
+// R62B.3.2 — one resolver for public ProductGroup and read-only readiness diagnostics.
+const SEO_ATTRS=['color','size','material','pattern'];
+const seoAttr=v=>{const a=text(v,100);return a&&!/[<>\u0000-\u001f\u007f]/.test(a)?a:'';};
+export function inspectVariants(product,offers,id){
+ const entries=product.varian,issues=[],rows=[],names=new Set(),ids=new Set();
+ const add=(code,index)=>issues.push(index===undefined?{code}:{code,index});
+ const result=dimensions=>({offers:issues.length?[]:rows,issues,dimensions});
+ if(!Array.isArray(entries)||entries.length<2||entries.length>60){add('VARIANT_COUNT');return result([]);}
+ if(!Array.isArray(offers)||entries.length!==offers.length){add('OFFER_COUNT');return result([]);}
+ for(const [index,v] of entries.entries()){
+  const vid=v?.variantId;let good=true;
+  const fail=code=>{add(code,index);good=false;};
+  if(!stableVariantId(vid)||ids.has(vid))fail('VARIANT_ID');else ids.add(vid);
+  if(!visible(v))fail('VARIANT_HIDDEN');
+  const name=text(v?.nama??v?.name??v?.label??v?.warna,150);
+  if(!name||names.has(norm(name)))fail('VARIANT_NAME');else names.add(norm(name));
+  const o=offers.find(o=>o.variantId===vid);
+  if(!o||!Number.isSafeInteger(o.price)||o.price<=0)fail('PRICE_UNKNOWN');
+  const own=v?.stok??v?.stock;
+  if(!o||!Number.isSafeInteger(o.quantity)||o.quantity<0||own!=null&&own!==''&&typeof own==='object'&&(own.jumlah??own.qty??own.stock??own.quantity)==null)fail('STOCK_UNKNOWN');
+  const image=variantPhoto(v&&typeof v==='object'?v:{});if(!image)fail('PHOTO_REQUIRED');
+  const attrs={};for(const k of SEO_ATTRS){const raw=v?.[k]??(k==='color'?v?.warna:undefined);const val=seoAttr(raw);if(val)attrs[k]=val;else if(raw!=null&&raw!=='')fail('ATTRIBUTE_INVALID');}
+  if(!Object.keys(attrs).length)fail('ATTRIBUTE_REQUIRED');
+  if(good)rows.push({variantId:vid,name,image,price:o.price,quantity:o.quantity>0?1:0,attrs});
  }
- const dims=['color','size','material','pattern'].filter(k=>rows.every(o=>o.attrs[k])&&new Set(rows.map(o=>o.attrs[k])).size>1);
- if(!dims.length||new Set(rows.map(o=>JSON.stringify(dims.map(k=>o.attrs[k])))).size!==rows.length)return [];
- return rows;
+ if(issues.length)return result([]);
+ const dims=SEO_ATTRS.filter(k=>rows.every(o=>o.attrs[k])&&new Set(rows.map(o=>o.attrs[k])).size>1);
+ if(!dims.length||dims.some(k=>new Set(rows.map(o=>norm(o.attrs[k]))).size<2)||new Set(rows.map(o=>JSON.stringify(dims.map(k=>norm(o.attrs[k]))))).size!==rows.length)add('ATTRIBUTES_NOT_DISTINCT');
+ return result(dims);
 }
+export function projectVariants(product,offers,id){return inspectVariants(product,offers,id).offers;}
 export function publicReviewScore(x){
  const status=String(x?.status??'').trim().toLowerCase();
  if(!x||x.deleted===true||x.active===false||x.public===false||x.hidden===true||['hidden','private','draft','pending','rejected','deleted','removed','spam'].includes(status))return 0;
