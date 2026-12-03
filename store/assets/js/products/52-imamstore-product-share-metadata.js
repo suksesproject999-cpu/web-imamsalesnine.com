@@ -88,6 +88,7 @@
   let schemaRoute = idFromUrl();
   let schemaSuppressed = false;
   let confirmedConflict = false;
+  let liveSeen = false;
   let confirmedReview = null;
   try {
     const data = JSON.parse(serverTag?.textContent || 'null');
@@ -114,6 +115,23 @@
     if (!tag && serverTag && serverSchema) document.head.appendChild(serverTag);
     schemaSuppressed = false;
   }
+  // R62B.3.1: the initial verified server OutOfStock snapshot can replace a
+  // seed/cache-only status label, never a known quantity or a live CMS decision.
+  // Display only: do not populate inventory, change stockInfo or enable purchase.
+  function serverStockLabel(product) {
+    const id = idFromUrl(), state = window.imamstoreDeepLinkCatalogState;
+    if (!serverSchema || serverSchema['@type'] !== 'Product' || !id || id !== schemaRoute ||
+        String(product?.id) !== id || !visible(product) || confirmedConflict || liveSeen ||
+        new URLSearchParams(location.search).has('variant') ||
+        (product.varian != null && (!Array.isArray(product.varian) || product.varian.length)) ||
+        serverSchema.offers.availability !== 'https://schema.org/OutOfStock' ||
+        !['seed','cms-error','cms'].includes(state?.phase) ||
+        (state.phase === 'cms' && state.fromCache !== true)) return null;
+    const raw = product.stok ?? product.stock;
+    const qty = raw && typeof raw === 'object' ? (raw.jumlah ?? raw.qty ?? raw.stock ?? raw.quantity) : raw;
+    if (qty != null && qty !== '') return null;
+    return 'Habis';
+  }
   function reconcileServerSchema(id, product) {
     if (!serverSchema) return;
     if (!id || id !== schemaRoute) {
@@ -123,6 +141,7 @@
     }
     const state = window.imamstoreDeepLinkCatalogState;
     const live = state?.phase === 'cms' && state.fromCache === false;
+    if (live) liveSeen = true;
     const hide = reason => { if (live) confirmedConflict = true; schemaState(reason, false); };
     if(serverSchema.aggregateRating&&confirmedReview?.id===id){
       const r=serverSchema.aggregateRating;
@@ -172,6 +191,17 @@
     const label = String(raw && typeof raw==='object' ? raw.status ?? '' : '').trim().toLowerCase();
     const declared = ['ready','tersedia','in stock','in_stock','instock'].includes(label) ? true :
       ['habis','kosong','out of stock','out_of_stock','outofstock','sold out'].includes(label) ? false : null;
+    // Preserve a verified negative availability only if the actual product detail
+    // displays the same status and the existing client quote agrees. A cached
+    // snapshot cannot override a fresh conflict. No user-agent special cases.
+    if (stock===null && serverStockLabel(product)==='Habis' && priceKnown) {
+      const detail=document.getElementById('imamstoreLiveOriginalDetail');
+      const badge=detail?.querySelector?.('[data-detail-stock]');
+      if(detail?.classList?.contains('open') && String(window.imamstoreActiveProduct?.id)===id &&
+         badge?.textContent?.trim()==='Habis') {
+        schemaState('server-confirmed-outofstock',true); return;
+      }
+    }
     if (stock===null && declared!==null && declared!==ready) { hide('stock-status-conflict'); return; }
     if (live && (!priceKnown || stock===null)) { hide('live-data-incomplete'); return; }
     if (priceKnown && stock!==null && (!confirmedConflict || live)) {
@@ -237,6 +267,6 @@
   window.addEventListener('popstate', schedule);
   window.addEventListener('pageshow', schedule);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(); });
-  window.imamstoreProductSharePreview = Object.freeze({ refresh: schedule, forProduct: currentProduct });
+  window.imamstoreProductSharePreview = Object.freeze({ refresh: schedule, forProduct: currentProduct, serverStockLabel });
   schedule();
 })();

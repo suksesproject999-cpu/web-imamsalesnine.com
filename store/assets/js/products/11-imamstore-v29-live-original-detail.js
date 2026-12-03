@@ -254,7 +254,7 @@ function syncVariantUrl(p){
 }
 function syncDetailVariantLabel(p){
  const info=window.imamstoreVariantIdentity?.stockInfo(p,selectedVariant,[]);
- const badge=host.querySelector('[data-detail-stock]');if(badge)badge.textContent=info?.known?(info.stock>0?'Ready':'Habis'):'Stok belum tersedia';
+ const badge=host.querySelector('[data-detail-stock]');if(badge)badge.textContent=info?.known?(info.stock>0?'Ready':'Habis'):(window.imamstoreProductSharePreview?.serverStockLabel?.(p)||'Stok belum tersedia');
  const node=host.querySelector('[data-detail-variant-label]');if(node){node.hidden=!variantOptions(p).length;node.textContent=node.hidden?'':'Varian: '+selectedVariant;}
 }
 function resolveDetailFirstPrice(product,variant){
