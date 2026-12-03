@@ -252,6 +252,68 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
   finalShippingRequired:process.env.IMAMSTORE_FINAL_SHIPPING_ENABLED==='true',
   multiWarehouseFinal:ready};
 }
+// R57B: advisory only. Uses the SAME quote engine and entitlement readers as checkout.
+// No order, stock, wallet, voucher ledger, or Biteship writes.
+export async function recommendVouchersForUser({db,seedCatalog,uid,body,now=Date.now(),voucherLedgerReady=false}){
+ verifiedUser(uid);
+ if(!db||typeof db.collection!=='function')fail('SERVER_CONFIG_INVALID',503);
+ allowed(body,['action','items'],['action','items']);
+ if(body.action!=='recommend_vouchers')fail('ACTION_INVALID');
+ const req=normalize({action:'quote',items:body.items},false),seed=indexSeed(seedCatalog);
+ const policies=await listVoucherCatalog(db,{now});
+ const ids=[...new Set(req.items.map(x=>x.productId))];
+ const docs=await Promise.all(ids.map(id=>db.collection('cms_products').doc(id).get()));
+ const products=prepareProducts(req.items,seed,new Map(ids.map((id,i)=>[id,docs[i]])));
+ const plainQuote=quoteFor(req,products,new Map(),now,policies);
+ const subtotal=plainQuote.totals.subtotal;
+ const possible=policies.filter(v=>v.minimumSubtotal<=subtotal);
+ const [follower,member]=await Promise.all([
+  possible.some(p=>p.audience==='follower'||p.requiresFollow===true)?db.collection('store_followers').doc(uid).get().then(d=>d.data()?.following===true):false,
+  possible.some(p=>p.audience==='member')?db.collection('store_memberships').doc(uid).get().then(d=>memberActive(d.data(),now,uid)):false
+ ]);
+ const candidates=possible.filter(v=>(v.audience!=='member'||member)&&(!(v.audience==='follower'||v.requiresFollow===true)||follower));
+ // Refuse rather than silently truncate a catalog and mislabel an incomplete search.
+ if(candidates.length>24)fail('RECOMMENDATION_LIMIT',409);
+ const claims=claimsFor(db,uid,candidates.map(v=>v.code));
+ const ledger=await Promise.all(claims.map(x=>x.ref.get()));
+ const history=await readVoucherHistory(db,uid,claims.map(x=>x.code),policies);
+ const orderReads=new Map();
+ const readOrder=ref=>{const k=ref.id;if(!k)fail('SERVER_CONFIG_INVALID',503);if(!orderReads.has(k))orderReads.set(k,ref.get());return orderReads.get(k)};
+ const usages=await usageForClaims({db,uid,claims,ledger,history,policies,voucherLedgerReady,readOrder});
+ const usable=[];
+ for(const v of candidates){
+  if(!(usages.get(v.code)?.remaining>0))continue;
+  if(v.maxTotalUses!=null){
+   const cap=await db.collection('checkout_voucher_capacity').doc(v.code).get();
+   const used=cap.exists?Number(cap.data()?.totalReserved||0):0;
+   if(!Number.isSafeInteger(used)||used<0||used>=v.maxTotalUses)continue;
+  }
+  usable.push(v);
+ }
+ const entitlement=new Map(usable.map(v=>[v.code,true]));
+ const options=type=>[null,...usable.filter(v=>type==='shipping'?v.type==='shipping_fixed':v.type.startsWith(type+'_'))];
+ let best=null;
+ const skippable=new Set(['VOUCHER_COMBINATION_FORBIDDEN','VOUCHER_MINIMUM_NOT_MET','VOUCHER_FOLLOW_REQUIRED','VOUCHER_MEMBER_REQUIRED','VOUCHER_EXPIRED','VOUCHER_UNAVAILABLE']);
+ // Exhaustive for bounded product/store/shipping slots; all money comes from quoteFor.
+ for(const p of options('product'))for(const s of options('store'))for(const h of options('shipping')){
+  const codes={product:p?.code||'',store:s?.code||'',shipping:h?.code||''};
+  let q;
+  try{q=quoteFor({...req,voucherCodes:codes},products,entitlement,now,policies,follower,member)}
+  catch(e){if(e instanceof CheckoutQuoteError&&skippable.has(e.code))continue;throw e}
+  // Primary: verified merchandise discount. Secondary: potential shipping discount.
+  // Fewer vouchers on ties avoids wasting quota for no additional benefit.
+  const count=Object.values(codes).filter(Boolean).length;
+  const d=q.totals.productDiscount,ship=q.shippingPotential;
+  if(!best||d>best.discount||(d===best.discount&&(ship>best.shippingPotential||(ship===best.shippingPotential&&count<best.count)))){
+   best={discount:d,shippingPotential:ship,count,codes,subtotal:q.totals.subtotal,merchandiseTotal:q.totals.totalBayar,
+    productVoucherDiscount:q.totals.productVoucherDiscount,storeVoucherDiscount:q.totals.storeVoucherDiscount,
+    names:{product:p?.name||null,store:s?.name||null,shipping:h?.name||null}};
+  }
+ }
+ if(!best)fail('RECOMMENDATION_UNAVAILABLE',503);
+ return {recommendation:best,shippingFinal:false,checkedAt:now};
+}
+
 /** Read-only, authenticated voucher balance for the customer's voucher sheet. */
 export async function voucherStatusForUser({db,uid,now=Date.now(),voucherLedgerReady=false}){
  verifiedUser(uid);

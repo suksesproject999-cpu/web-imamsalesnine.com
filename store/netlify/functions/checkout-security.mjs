@@ -7,7 +7,7 @@ import catalogSeed from '../../produk.json' with {type:'json'};
 import {FieldValue} from 'firebase-admin/firestore';
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
 import {CheckoutQuoteError} from '../lib/checkout-quote.mjs';
-import {CheckoutServerError,quoteForUser,createForUser,voucherStatusForUser} from '../lib/checkout-order-service.mjs';
+import {CheckoutServerError,quoteForUser,createForUser,voucherStatusForUser,recommendVouchersForUser} from '../lib/checkout-order-service.mjs';
 import {reportPayment} from '../lib/checkout-expiry.mjs';
 import {VoucherWalletError,readVoucherWallet,setVoucherSavedForUser,attachSavedToUsage} from '../lib/checkout-voucher-wallet.mjs';
 const ORIGINS=new Set(['https://store.imamsales.com','https://store.imamsalesnine.com']);
@@ -35,9 +35,10 @@ function previewOriginAllowed(origin,request){
 }
 // Per-instance best-effort throttle; durable 6-per-10min create limit lives in Firestore.
 const QUOTE_THROTTLE=new Map();
-function quoteAllowed(uid){
+function quoteAllowed(uid,recommendation=false){
  const now=Date.now();let slot=QUOTE_THROTTLE.get(uid);
  if(!slot||now-slot.start>=60_000){slot={start:now,count:0};QUOTE_THROTTLE.set(uid,slot)}
+ if(recommendation){slot.recommendations=(slot.recommendations||0)+1;if(slot.recommendations>3)return false}
  slot.count++;
  if(QUOTE_THROTTLE.size>2000){for(const [k,v] of QUOTE_THROTTLE){if(now-v.start>=60_000)QUOTE_THROTTLE.delete(k)}
   if(QUOTE_THROTTLE.size>2000)QUOTE_THROTTLE.clear()}
@@ -109,7 +110,7 @@ function respond(status,obj,origin=''){
  }
  return new Response(status===204?null:JSON.stringify(obj),{status,headers:h});
 }
-export default async function handler(request){
+export default async function handler(request,context){
  const origin=request.headers.get('origin')||'';
  if(previewMode()&&!isolatedStaging())
   return respond(503,{success:false,code:'STAGING_NOT_ISOLATED'},origin);
@@ -155,6 +156,13 @@ export default async function handler(request){
    if(!quoteAllowed(decoded.uid))return respond(429,{success:false,code:'QUOTE_RATE_LIMITED'},origin);
    const saved=await setVoucherSavedForUser({db,uid:decoded.uid,code:body.code,saved:body.action==='voucher_save'});
    return respond(200,{success:true,...saved},origin);
+  }
+  if(body?.action==='recommend_vouchers'){
+   // Production only; do not inherit the build-only CONTEXT check for this new action.
+   if(context?.deploy?.context!=='production')return respond(503,{success:false,code:'RECOMMENDATION_UNAVAILABLE'},origin);
+   if(!quoteAllowed(decoded.uid,true))return respond(429,{success:false,code:'QUOTE_RATE_LIMITED'},origin);
+   const data=await recommendVouchersForUser(args);
+   return respond(200,{success:true,...data},origin);
   }
   if(body?.action==='quote'){
    if(!quoteAllowed(decoded.uid))return respond(429,{success:false,code:'QUOTE_RATE_LIMITED',message:'Terlalu banyak permintaan harga. Coba kembali.'},origin);

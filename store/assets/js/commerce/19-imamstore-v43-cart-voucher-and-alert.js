@@ -548,6 +548,30 @@ function terms(v){
   root.querySelector('#v43TermsOk').onclick=openVoucher;
  });
 }
+// R57B: explicit read-only recommendation. Never mutate voucher selection.
+async function showVoucherRecommendation(root,button,output){
+ const scope=currentScope(),user=window.firebase?.auth?.()?.currentUser;
+ if(!user||user.isAnonymous){output.textContent='Masuk ke akun untuk memeriksa rekomendasi voucher.';return}
+ const uid=user.uid,linesKey=voucherLinesKey(scope),codesKey=voucherCodesKey(voucherState[scope]);
+ const current=()=>output.isConnected&&root.contains(output)&&currentScope()===scope&&voucherOwner()===uid&&voucherLinesKey(scope)===linesKey&&voucherCodesKey(voucherState[scope])===codesKey;
+ button.disabled=true;output.textContent='Memeriksa rekomendasi voucher…';
+ try{
+  const items=voucherRequestItems(voucherLines(scope));
+  const token=await voucherDeadline(user.getIdToken());
+  if(!current())return;
+  if(!token)throw new Error('AUTH_REQUIRED');
+  const response=await voucherDeadline(fetch(voucherApi,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({action:'recommend_vouchers',items}),cache:'no-store',credentials:'same-origin'}));
+  const body=await voucherDeadline(response.json());
+  if(!current())return;
+  const r=body?.recommendation;
+  if(!response.ok||body?.success!==true||!r||![r.discount,r.shippingPotential,r.subtotal,r.merchandiseTotal].every(n=>Number.isSafeInteger(n)&&n>=0)||r.discount>r.subtotal||r.merchandiseTotal!==r.subtotal-r.discount||body.shippingFinal!==false)throw new Error('RECOMMENDATION_UNAVAILABLE');
+  if(r.subtotal!==calculateQuote(voucherLines(scope),{}).subtotal){output.textContent='Harga berubah. Perbarui keranjang dan coba lagi.';return}
+  if(!r.discount&&!r.shippingPotential){output.textContent='Belum ada voucher yang cocok saat diperiksa. Pilihan kamu tidak berubah.';return}
+  const names=['product','store','shipping'].map(k=>r.names?.[k]).filter(n=>typeof n==='string'&&n.trim());
+  output.textContent='Rekomendasi: '+names.join(' + ')+'. Potongan produk dan belanja '+money(r.discount)+'. Potensi potongan ongkir hingga '+money(r.shippingPotential)+'. Pilih voucher di daftar untuk menggunakannya. Ongkir dan kelayakan diperiksa kembali saat checkout.';
+ }catch(err){if(current())output.textContent='Rekomendasi belum dapat diperiksa. Kamu tetap bisa memilih voucher seperti biasa.';}
+ finally{if(button.isConnected){button.disabled=false;if(!current())output.textContent='Belanja atau pilihan berubah. Periksa kembali rekomendasi.';}}
+}
 function openVoucher(){
  voucherUiStyle();
  const lines=checkoutActive()?checkoutLines():selected(),chosen=activeVouchers();
@@ -555,11 +579,13 @@ function openVoucher(){
  modal('<div class="v43-compact-sheet v43-voucher-sheet">'+
  '<header class="v43-compact-head"><h2>Voucher & Promo</h2><p>Pilih maksimal satu voucher produk, satu voucher belanja dan satu voucher ongkir.</p></header>'+
  '<div class="v43-compact-scroll"><div id="v43FollowerCard" class="v43-follower-card"><div><strong>Promo khusus pengikut</strong><p id="v43FollowInfo"></p></div><button type="button" id="v43FollowToggle">Ikuti ImamStore</button></div><div class="ref-v43-voucher-input"><input id="v43VoucherCode" placeholder="Masukkan kode voucher" autocomplete="off" aria-label="Kode voucher"><button type="button" id="v43VoucherApply">Gunakan</button></div><p id="v43VoucherFeedback" role="status" aria-live="polite" hidden></p>'+
- '<div id="v43VoucherList"></div></div>'+
+ '<div class="v43-follower-card"><div><strong>Rekomendasi hemat</strong><p id="v43BestVoucherResult" role="status" aria-live="polite">Periksa kombinasi voucher sesuai belanja kamu.</p></div><button type="button" id="v43BestVoucher">Cari voucher</button></div><div id="v43VoucherList"></div></div>'+
  '<footer class="v43-compact-foot"><span id="v43SelectionCount" role="status"></span><button class="ref-green" type="button" id="v43VoucherDone">Selesai</button></footer></div>',root=>{
   const selectedCount=Object.values(chosen).filter(Boolean).length;
   root.querySelector('#v43SelectionCount').textContent=selectedCount?selectedCount+' voucher dipilih':'Belum ada voucher dipilih';
   root.querySelector('#v43VoucherDone').onclick=close;
+  const recommendButton=root.querySelector('#v43BestVoucher');
+  recommendButton.onclick=()=>showVoucherRecommendation(root,recommendButton,root.querySelector('#v43BestVoucherResult'));
   root.querySelector('#v43FollowToggle').onclick=toggleFollow;void refreshFollow();
   if(vouchers.some(v=>v.requiresMembership)){
    const memberRow=document.createElement('div');memberRow.className='v43-follower-card';
