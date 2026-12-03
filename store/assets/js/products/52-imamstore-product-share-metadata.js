@@ -80,23 +80,80 @@
   function named(name, value, enabled = true) {
     writeMeta('meta[name="' + name + '"]', 'name', value, enabled);
   }
+  // R62B.2: keep the original server-verified snapshot only for its initial route.
+  // No client-generated offer, new network request, or change to the pricing engine.
+  const schemaId = 'imamstore-product-jsonld';
+  const serverTag = document.getElementById(schemaId);
+  let serverSchema = null;
+  let schemaRoute = idFromUrl();
+  let schemaSuppressed = false;
+  let confirmedConflict = false;
+  try {
+    const data = JSON.parse(serverTag?.textContent || 'null');
+    const expected = BASE_URL + '?product=' + encodeURIComponent(schemaRoute);
+    if (schemaRoute && data?.['@type'] === 'Product' && data.url === expected &&
+        data.offers?.['@type'] === 'Offer' && data.offers.url === expected &&
+        data.offers.priceCurrency === 'IDR' && Number.isSafeInteger(Number(data.offers.price)) &&
+        Number(data.offers.price) > 0 && Number(data.offers.price) <= 1000000000 &&
+        ['https://schema.org/InStock','https://schema.org/OutOfStock'].includes(data.offers.availability)) {
+      serverSchema = data;
+    } else serverTag?.remove();
+  } catch { serverTag?.remove(); }
+  function schemaState(state, show) {
+    document.documentElement.dataset.imamstoreSeoRender = state;
+    const tag = document.getElementById(schemaId);
+    if (!show) {
+      tag?.remove();
+      schemaSuppressed = true;
+      return;
+    }
+    if (!tag && serverTag && serverSchema) document.head.appendChild(serverTag);
+    schemaSuppressed = false;
+  }
   function reconcileServerSchema(id, product) {
-    const tag=document.getElementById('imamstore-product-jsonld');
-    if(!tag) return;
-    try {
-      const data=JSON.parse(tag.textContent);
-      const expected=id?BASE_URL+'?product='+encodeURIComponent(id):BASE_URL;
-      if(!id||data.url!==expected){tag.remove();return;}
-      if(!product) return; // initial load: retain server markup until catalogue is ready
-      const q=window.imamstoreUnifiedPrice?.quote?.(product);
-      const raw=product.stok??product.stock;
-      const qty=raw&&typeof raw==='object'?(raw.jumlah??raw.qty??raw.stock??raw.quantity):raw;
-      const known=typeof qty==='number'||(typeof qty==='string'&&/^(0|[1-9]\d*)$/.test(qty.trim()));
-      const stock=known&&Number.isSafeInteger(Number(qty))&&Number(qty)>=0?Number(qty):null;
-      if(!visible(product)||
-        product.varian?.length||q?.verified!==true||q.price!==Number(data.offers?.price)||stock===null||
-        data.offers?.availability!=='https://schema.org/'+(stock>0?'InStock':'OutOfStock')) tag.remove();
-    }catch{tag.remove();}
+    if (!serverSchema) return;
+    if (!id || id !== schemaRoute) {
+      schemaState('route-changed', false);
+      serverSchema = null; schemaRoute = '';
+      return;
+    }
+    const state = window.imamstoreDeepLinkCatalogState;
+    const live = state?.phase === 'cms' && state.fromCache === false;
+    const hide = reason => { if (live) confirmedConflict = true; schemaState(reason, false); };
+    const ready = serverSchema.offers.availability === 'https://schema.org/InStock';
+    if (live && Array.isArray(state.ids) && !state.ids.some(x => String(x) === id)) {
+      hide('product-unavailable'); return;
+    }
+    if (!product) {
+      if (live) hide('product-unavailable');
+      else if (!schemaSuppressed) schemaState('server-loading', true);
+      return;
+    }
+    if (!visible(product) || (product.varian != null &&
+        (!Array.isArray(product.varian) || product.varian.length))) { hide('product-conflict'); return; }
+    let q;
+    try { q = window.imamstoreUnifiedPrice?.quote?.(product); } catch { q = null; }
+    const priceKnown = q?.verified === true && Number.isSafeInteger(Number(q.price)) && Number(q.price)>0;
+    if (priceKnown && Number(q.price) !== Number(serverSchema.offers.price)) { hide('price-conflict'); return; }
+    const raw = product.stok ?? product.stock;
+    const qty = raw && typeof raw === 'object' ? (raw.jumlah ?? raw.qty ?? raw.stock ?? raw.quantity) : raw;
+    const absent = qty == null || qty === '';
+    const stock = (typeof qty === 'number' || (typeof qty === 'string' && /^(0|[1-9]\d*)$/.test(qty.trim()))) &&
+      Number.isSafeInteger(Number(qty)) && Number(qty)>=0 ? Number(qty) : null;
+    if (!absent && stock === null) { hide('stock-invalid'); return; }
+    if (stock !== null && (stock>0) !== ready) { hide('stock-conflict'); return; }
+    // Seed often has only status Ready/Habis and qty:null. This is NOT a numeric stock conflict.
+    const label = String(raw && typeof raw==='object' ? raw.status ?? '' : '').trim().toLowerCase();
+    const declared = ['ready','tersedia','in stock','in_stock','instock'].includes(label) ? true :
+      ['habis','kosong','out of stock','out_of_stock','outofstock','sold out'].includes(label) ? false : null;
+    if (stock===null && declared!==null && declared!==ready) { hide('stock-status-conflict'); return; }
+    if (live && (!priceKnown || stock===null)) { hide('live-data-incomplete'); return; }
+    if (priceKnown && stock!==null && (!confirmedConflict || live)) {
+      if (live) confirmedConflict=false;
+      schemaState('client-match',true); return;
+    }
+    // Never restore a suppressed offer from an incomplete or cached client snapshot.
+    if (!schemaSuppressed && !confirmedConflict) schemaState('server-pending-client',true);
   }
   function update() {
     pending = false;
