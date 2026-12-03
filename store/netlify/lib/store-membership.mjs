@@ -108,3 +108,36 @@ export async function adminSetMembership(db,uid,status,adminUid){
   return membershipProjection(value);
  });
 }
+
+/** R61A: read-only account summary. No points, ledger or voucher mutation. */
+const safeMoney=v=>Number.isSafeInteger(v)&&v>=0&&v<=10000000000;
+export function completedSavings(order,uid){
+ if(!validCompletedOrder(order,uid))return null;
+ const t=order.totals;
+ if(!t||!safeMoney(t.subtotal)||t.subtotal===0||!safeMoney(t.productDiscount)||t.productDiscount>t.subtotal||!safeMoney(t.totalBayar))return null;
+ // productDiscount already includes product + store; never add components again.
+ const shipping=t.shippingDiscount??0, fee=t.shippingFee??0;
+ if(!safeMoney(shipping)||!safeMoney(fee)||shipping>fee)return null;
+ if(t.totalBayar!==t.subtotal-t.productDiscount+fee-shipping)return null;
+ return t.productDiscount+shipping;
+}
+export async function membershipOverview(db,uid,{catalog,now=Date.now()}={}){
+ if(typeof uid!=='string'||!uid)fail('CUSTOMER_REQUIRED',401);
+ const [member,snap]=await Promise.all([
+  db.collection(MEMBERSHIP_COLLECTION).doc(uid).get(),
+  db.collection('orders').where('uid','==',uid).limit(101).get()
+ ]);
+ const active=member.exists&&memberActive(member.data(),now,uid);
+ const docs=snap.docs.slice(0,100);let completed=0,verified=0,savings=0;
+ for(const d of docs){const o=d.data();if(!validCompletedOrder(o,uid))continue;completed++;
+  const value=completedSavings(o,uid);if(value!==null){verified++;savings+=value}}
+ const result={completed,verified,savings,scanned:docs.length,partial:snap.docs.length>100,active,offers:null};
+ if(active&&typeof catalog==='function'){
+  try{const today=new Date(now+7*3600000).toISOString().slice(0,10),until=new Date(now+7*3600000+7*86400000).toISOString().slice(0,10);
+   const policies=await catalog(db,{now});
+   result.offers=policies.filter(v=>v.audience==='member'&&v.active===true&&(!v.startsOn||v.startsOn<=today)&&v.expiresOn>=today&&v.expiresOn<=until)
+    .sort((a,b)=>a.expiresOn.localeCompare(b.expiresOn)||a.code.localeCompare(b.code)).slice(0,5).map(v=>({name:v.name,expiresOn:v.expiresOn}));
+  }catch{/* A failed catalog never becomes a false claim of no offers. */}
+ }
+ return result;
+}

@@ -1,7 +1,7 @@
 /* ImamStore R44 — explicit, free membership. Never equates Follow with Membership. */
 (()=>{'use strict';
  const ENDPOINT='/.netlify/functions/store-membership';
- let current={uid:'',known:false,active:false,status:'none'},requestSerial=0,busy=false,opened=false;
+ let current={uid:'',known:false,active:false,status:'none'},requestSerial=0,busy=false,opened=false,overview=null,overviewLoading=false,overviewSerial=0;
  const $=id=>document.getElementById(id);
  const auth=()=>{try{return window.firebase?.auth?.()}catch{return null}};
  const account=()=>{const u=auth()?.currentUser;return u&&!u.isAnonymous?u:null};
@@ -13,7 +13,7 @@
  const initial=uid=>({uid,known:false,active:false,status:'none'});
  function notify(){window.dispatchEvent(new CustomEvent('imamstore:membership-state',{detail:{...current}}));}
  function set(status,uid){if(account()?.uid!==uid)return false;current={...status,uid,known:true,active:status.active===true};notify();render();return true}
- function invalidate(){++requestSerial;current=initial(account()?.uid||'');notify();render()}
+ function invalidate(){++requestSerial;++overviewSerial;overview=null;overviewLoading=false;message('');current=initial(account()?.uid||'');notify();render()}
  async function api(action,extra={}){
   const user=account();if(!user)throw new Error('AUTH_REQUIRED');
   const token=await user.getIdToken();
@@ -43,9 +43,36 @@
   b.disabled=busy;b.onclick=()=>{void callback()};return b}
  async function command(action,extra={}){
   if(busy)return;busy=true;render();message('Memeriksa membership…');const uid=account()?.uid;
-  try{const result=await api(action,extra);if(uid===account()?.uid)set(result,uid);message(result.active?'Membership sudah aktif. Selamat menikmati promo eksklusif!':'Pengajuan tercatat. Aktifkan setelah memiliki pesanan selesai.')}
-  catch(e){message(errorText[e.message]||'Membership belum bisa diperiksa. Coba lagi.')}
+  try{const result=await api(action,extra);if(uid!==account()?.uid)return;set(result,uid);message(result.active?'Membership sudah aktif. Selamat menikmati promo eksklusif!':'Pengajuan tercatat. Aktifkan setelah memiliki pesanan selesai.')}
+  catch(e){if(uid===account()?.uid)message(errorText[e.message]||'Membership belum bisa diperiksa. Coba lagi.')}
   finally{busy=false;render()}
+ }
+ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
+ const rupiah=n=>'Rp'+n.toLocaleString('id-ID');
+ async function loadOverview(){
+  const uid=account()?.uid;if(!uid||overviewLoading||!opened)return;
+  const serial=++overviewSerial;overviewLoading=true;overview=null;render();
+  try{const data=await api('overview');if(serial!==overviewSerial||uid!==account()?.uid||!opened)return;
+   if(!data||![data.completed,data.verified,data.scanned,data.savings].every(v=>Number.isSafeInteger(v)&&v>=0)||data.verified>data.completed||data.completed>data.scanned||data.scanned>100)throw Error('INVALID_OVERVIEW');overview=data;
+  }catch{if(serial===overviewSerial&&uid===account()?.uid&&opened)overview={error:true}}
+  finally{if(serial===overviewSerial){overviewLoading=false;render()}}
+ }
+ function renderOverview(body){
+  const hero=el('section','imem-hero');hero.append(el('small','imem-eyebrow','IMAMSTORE • LOYALTY'),el('h3','',current.active?'Member Reguler Aktif':'Penghematan belanja'),el('p','','Ringkasan voucher dari pesanan yang tercatat selesai.'));
+  if(overviewLoading)hero.append(el('p','imem-muted','Memuat ringkasan…'));
+  else if(!overview||overview.error)hero.append(el('p','imem-muted',overview?.error?'Ringkasan belum tersedia.':'Periksa penghematan akun kamu.'));
+  else{const grid=el('div','imem-metrics');for(const [label,value] of [['Penghematan voucher',overview.verified?rupiah(overview.savings):overview.completed?'Belum tersedia':rupiah(0)],['Pesanan selesai',String(overview.completed)]]){const cell=el('div','');cell.append(el('small','',label),el('strong','',value));grid.append(cell)}hero.append(grid);
+   hero.append(el('p','imem-muted',(overview.partial?'Ringkasan terbatas pada 100 pesanan yang diperiksa. ':'')+overview.verified+' dari '+overview.completed+' pesanan memiliki rincian pembayaran yang konsisten.'));
+  }
+  body.append(hero);const b=act(overview?'Perbarui ringkasan':'Lihat penghematan',loadOverview);b.disabled=overviewLoading||busy;body.append(b);
+  if(current.active){const box=el('section','imem-benefits');box.append(el('h3','','Benefit membership'),el('p','','Akses promo eksklusif sesuai ketentuan voucher.'));
+   if(overview&&!overview.error&&overview.active===true){box.append(el('h4','','Promo berakhir dalam 7 hari'));
+    if(!Array.isArray(overview.offers))box.append(el('p','','Informasi promo belum tersedia.'));
+    else if(!overview.offers.length)box.append(el('p','','Tidak ada promo member yang segera berakhir dalam katalog.'));
+    else for(const offer of overview.offers.slice(0,5)){const row=el('div','imem-offer');row.append(el('strong','',String(offer.name||'')),el('small','','Berlaku sampai '+String(offer.expiresOn||'')));box.append(row)}
+    box.append(el('p','imem-note','Kuota, jatah akun dan minimum belanja tetap diperiksa saat memilih voucher.'));
+   }body.append(box);
+  }
  }
  function render(){if(!opened||!$('imemBody'))return;
   const body=$('imemBody');body.replaceChildren();const user=account();
@@ -55,6 +82,7 @@
   const st=document.createElement('div');st.className='imem-status';
   st.textContent=current.active?'✓ Member Reguler Aktif':current.status==='suspended'?'Membership dalam peninjauan':current.status==='pending'?'Menunggu pesanan selesai':'Belum menjadi Member';
   body.append(st);
+  renderOverview(body);
   p.textContent='Membership gratis dan terpisah dari tombol Ikuti Toko. Voucher khusus member baru dapat digunakan setelah keanggotaan aktif.';
   body.append(p);
   if(current.active){const done=document.createElement('p');done.className='imem-explain';done.textContent='Akses voucher eksklusif Member Reguler sudah terbuka. Tetap perhatikan kuota, minimal belanja, dan masa berlaku voucher.';body.append(done);return}
@@ -67,7 +95,7 @@
   const input=document.createElement('input');input.className='imem-order';input.placeholder='Nomor pesanan (opsional)';input.maxLength=100;input.autocomplete='off';input.setAttribute('aria-label','Nomor pesanan selesai');body.append(input);
   body.append(act('Periksa & Aktifkan',()=>command('refresh',input.value.trim()?{orderNumber:input.value.trim()}:{}),true));
  }
- function close(){opened=false;if($('imamMembershipDialog'))$('imamMembershipDialog').hidden=true;message('')}
+ function close(){opened=false;++overviewSerial;overview=null;overviewLoading=false;if($('imamMembershipDialog'))$('imamMembershipDialog').hidden=true;message('')}
  async function open(){mount();opened=true;$('imamMembershipDialog').hidden=false;render();
   // Focus only a non-input dialog (never summon mobile keyboard).
   $('imamMembershipDialog').querySelector('.imem-panel').focus({preventScroll:true});

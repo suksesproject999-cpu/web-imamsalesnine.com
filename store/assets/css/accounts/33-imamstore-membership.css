@@ -1,7 +1,7 @@
 /* ImamStore R44 — isolated membership panel, no global UI overrides */
 #imamMembershipDialog[hidden]{display:none}#imamMembershipDialog{position:fixed;inset:0;z-index:2147483300;font-family:inherit;color:#243020}
 #imamMembershipDialog .imem-mask{position:absolute;inset:0;background:rgba(0,0,0,.52)}
-#imamMembershipDialog .imem-panel{position:absolute;bottom:0;left:0;right:0;max-width:560px;max-height:min(86dvh,790px);margin:auto;background:#fff;border-radius:26px 26px 0 0;padding:20px 22px calc(28px + env(safe-area-inset-bottom,0px));overflow-y:auto;box-shadow:0 -10px 35px #0002;outline:none}
+#imamMembershipDialog .imem-panel{position:absolute;bottom:0;left:0;right:0;max-width:560px;max-height:min(86dvh,790px);margin:auto;background:#fff;border-radius:26px 26px 0 0;padding:20px 22px calc(28px + env(safe-area-inset-bottom,0px));overflow-y:auto;box-sizing:border-box;overscroll-behavior:contain;scrollbar-width:thin;box-shadow:0 -10px 35px #0002;outline:none}
 #imamMembershipDialog header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}#imamMembershipDialog header h2{font-size:22px;line-height:1.2;margin:5px 0 0;color:#222}
 #imamMembershipDialog header small{font-size:11px;letter-spacing:.14em;color:#5a8c25;font-weight:800}#imamMembershipDialog .imem-close{border:0;border-radius:100%;height:40px;width:40px;font-size:26px;background:#f2f3f0;flex:none;color:#223}
 #imamMembershipDialog .imem-status{border:1px solid #bddd99;background:#f4faed;padding:14px;border-radius:14px;font-weight:800;color:#487525;margin-bottom:12px}
@@ -9,3 +9,21 @@
 #imamMembershipDialog .imem-order{width:100%;box-sizing:border-box;border:1px solid #d0d7c7;border-radius:12px;padding:13px;font-size:16px;margin-bottom:12px}
 #imamMembershipDialog .imem-action{display:block;width:100%;border:1px solid #8cc63f;border-radius:12px;background:#f4faed;color:#466b27;padding:14px 10px;font-size:15px;font-weight:800;margin-top:10px;cursor:pointer}#imamMembershipDialog .imem-action.primary{background:#8cc63f;color:#1d2c13}#imamMembershipDialog .imem-action:disabled{opacity:.5;cursor:not-allowed}#imamMembershipDialog #imemMessage{color:#61705d;font-size:13px;min-height:18px;line-height:1.4;margin-top:12px}
 #imamMembershipDialog button:focus-visible,#imamMembershipDialog input:focus-visible{outline:3px solid #8cc63f;outline-offset:2px}
+
+/* R61A: scoped membership card and internal scroll; existing dialog retained. */
+#imamMembershipDialog .imem-hero{background:linear-gradient(140deg,#263a24,#405b2b);border-radius:18px;padding:18px;color:#fff;margin:14px 0 8px;overflow-wrap:anywhere}
+#imamMembershipDialog .imem-hero h3{font-size:20px;line-height:1.3;margin:8px 0;color:#fff}
+#imamMembershipDialog .imem-hero p{font-size:13px;line-height:1.5;margin:8px 0;color:#e6eedb}
+#imamMembershipDialog .imem-eyebrow{font-size:10px;letter-spacing:.13em;font-weight:800;color:#c2e49c}
+#imamMembershipDialog .imem-metrics{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;border-top:1px solid #ffffff35;padding-top:14px;margin-top:16px}
+#imamMembershipDialog .imem-metrics small{display:block;font-size:11px;color:#dbe8cd;margin-bottom:6px}
+#imamMembershipDialog .imem-metrics strong{display:block;font-size:18px;line-height:1.25;font-variant-numeric:tabular-nums;color:#fff}
+#imamMembershipDialog .imem-hero .imem-muted{font-size:11px;color:#dbe8cd;margin-top:12px}
+#imamMembershipDialog .imem-benefits{border:1px solid #dfe8d6;border-radius:15px;padding:14px;margin:16px 0;background:#fafcf7}
+#imamMembershipDialog .imem-benefits h3{font-size:15px;margin:0 0 8px;color:#273b22}
+#imamMembershipDialog .imem-benefits h4{font-size:13px;margin:14px 0 8px;color:#273b22}
+#imamMembershipDialog .imem-benefits p{font-size:13px;line-height:1.5;color:#52634c;margin:5px 0}
+#imamMembershipDialog .imem-offer{display:flex;flex-direction:column;gap:4px;border-top:1px solid #dfe8d6;padding:10px 0;overflow-wrap:anywhere}
+#imamMembershipDialog .imem-offer strong{font-size:13px;color:#273b22}#imamMembershipDialog .imem-offer small{font-size:12px;color:#627655}
+#imamMembershipDialog .imem-benefits .imem-note{font-size:11px}
+#imamMembershipDialog .imem-action:active:not(:disabled){transform:scale(.98)}

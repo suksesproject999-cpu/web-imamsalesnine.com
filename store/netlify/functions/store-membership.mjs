@@ -1,6 +1,7 @@
 /** ImamStore R44: dedicated, authenticated membership endpoint. */
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
-import {readMembership,enrollMembership,refreshMembership,adminSetMembership,MembershipError} from '../lib/store-membership.mjs';
+import {readMembership,enrollMembership,refreshMembership,adminSetMembership,membershipOverview,MembershipError} from '../lib/store-membership.mjs';
+import {listVoucherCatalog} from '../lib/voucher-catalog.mjs';
 const ORIGINS=new Set(['https://store.imamsales.com','https://imamsales.com','https://www.imamsales.com']);
 const badContext=()=>['deploy-preview','branch-deploy'].includes(process.env.CONTEXT||'');
 function reply(status,data,origin=''){
@@ -12,7 +13,7 @@ function reply(status,data,origin=''){
  return new Response(status===204?null:JSON.stringify(data),{status,headers});
 }
 const adminUser=user=>user?.admin===true||(String(process.env.FIREBASE_ADMIN_UID||'').trim()&&user?.uid===String(process.env.FIREBASE_ADMIN_UID).trim());
-export default async function handler(request){
+export default async function handler(request,context){
  const origin=request.headers.get('Origin')||'';
  if(badContext())return reply(503,{success:false,code:'STAGING_NOT_ISOLATED'},origin);
  if(origin&&!ORIGINS.has(origin))return reply(403,{success:false,code:'ORIGIN_FORBIDDEN'},origin);
@@ -29,7 +30,11 @@ export default async function handler(request){
   let body;try{body=JSON.parse(raw)}catch{return reply(400,{success:false,code:'INVALID_JSON'},origin)}
   if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.action!=='string')return reply(400,{success:false,code:'REQUEST_SHAPE_INVALID'},origin);
   let data;
-  if(body.action==='status'){
+  if(body.action==='overview'){
+   if(context?.deploy?.context!=='production')throw new MembershipError('STAGING_NOT_ISOLATED',503);
+   if(Object.keys(body).join(',')!=='action')throw new MembershipError('REQUEST_SHAPE_INVALID');
+   data=await membershipOverview(db,user.uid,{catalog:listVoucherCatalog});
+  }else if(body.action==='status'){
    if(Object.keys(body).join(',')!=='action')throw new MembershipError('REQUEST_SHAPE_INVALID');
    data=await readMembership(db,user.uid);
   }else if(body.action==='enroll'){
