@@ -4,7 +4,7 @@
  * Sends real Open Graph tags IN THE INITIAL HTML, before any JS runs.
  * Uses only product data that is already public in Firestore Security Rules.
  */
-import {photoSource} from '../../store/netlify/lib/seo-public.mjs';
+import {photoSource,stableVariantId} from '../../store/netlify/lib/seo-public.mjs';
 
 const ORIGIN = 'https://store.imamsales.com';
 const PRODUCT_ID = /^[A-Za-z0-9_-]{1,120}$/;
@@ -51,7 +51,11 @@ async function loadProduct(request,id) {
     if(!loaded.product||String(loaded.product.id)!==id)throw Error('BRIDGE_INVALID');
     const q=loaded.projection;
     let projection=null;
-    if(loaded.state==='cms'&&q?.hasVariants===true)projection={hasVariants:true,offers:[]};
+    if(loaded.state==='cms'&&q?.hasVariants===true){
+      const rows=Array.isArray(q.offers)?q.offers:[];
+      const good=rows.length>=2&&rows.length<=60&&new Set(rows.map(o=>o.variantId)).size===rows.length&&rows.every(o=>stableVariantId(o?.variantId)&&typeof o.name==='string'&&o.name.length<=150&&o.name.trim()&&photoSource({gambar:o.image})?.kind==='url'&&Number.isSafeInteger(o.price)&&o.price>0&&o.price<=1_000_000_000&&[0,1].includes(o.quantity));
+      projection={hasVariants:true,offers:good?rows:[],rating:q.rating};
+    }
     else if(loaded.state==='cms'&&q?.hasVariants===false&&Array.isArray(q.offers)&&q.offers.length===1){
       const o=q.offers[0];
       if(Number.isSafeInteger(o?.price)&&o.price>0&&o.price<=1_000_000_000&&[null,0,1].includes(o.quantity))projection=q;
@@ -97,24 +101,40 @@ function shareImage(photo,id,product) {
 // Only a complete, verified direct CMS projection may produce an Offer.
 // Variant URLs do not yet preselect a SKU. Do not misuse AggregateOffer to
 // represent variants, nor publish one misleading price for a variant family.
-function productJsonLd(product,id,photo,projection) {
+function productJsonLd(product,id,photo,projection,requestedVariant) {
   const name=plain(product.nama || product.name || '',180);
-  if(!name||!projection||projection.hasVariants||projection.offers.length!==1||photo?.kind!=='url') return '';
-  const offer=projection.offers[0];
-  if(offer.quantity===null) return '';
+  if(!name||!projection)return '';
   const productUrl=ORIGIN+'/?product='+encodeURIComponent(id);
-  const data={'@context':'https://schema.org','@type':'Product',name,url:productUrl,image:[photo.source]};
+  const data={'@context':'https://schema.org','@type':'Product',name,url:productUrl};
   const description=plain(product.deskripsi||product.description||'',500);
-  if(description) data.description=description;
+  if(description)data.description=description;
   const brand=plain(typeof product.merek==='string'?product.merek:typeof product.brand==='string'?product.brand:'',90);
-  if(brand) data.brand={'@type':'Brand',name:brand};
-  const sku=plain(typeof product.sku==='string'?product.sku:'',90);
-  if(sku) data.sku=sku;
-  data.offers={'@type':'Offer',url:productUrl,priceCurrency:'IDR',price:String(offer.price),
-    availability:'https://schema.org/'+(offer.quantity>0?'InStock':'OutOfStock')};
+  if(brand)data.brand={'@type':'Brand',name:brand};
+  const offer=(o,url)=>({'@type':'Offer',url,priceCurrency:'IDR',price:String(o.price),availability:'https://schema.org/'+(o.quantity>0?'InStock':'OutOfStock')});
+  if(projection.hasVariants){
+    const rows=projection.offers;
+    if(rows.length<2||requestedVariant&&!rows.some(o=>o.variantId===requestedVariant))return '';
+    data['@type']='ProductGroup';data.productGroupID=id;
+    if(photo?.kind==='url')data.image=[photo.source];
+    // Never infer color/size from a SKU label. Use explicitly recorded dimensions only.
+    const dims=['color','size','material','pattern'].filter(k=>rows.every(o=>typeof o.attrs?.[k]==='string'&&o.attrs[k].trim())&&new Set(rows.map(o=>o.attrs[k])).size>1);
+    if(dims.length&&new Set(rows.map(o=>JSON.stringify(dims.map(k=>o.attrs[k])))).size===rows.length)data.variesBy=dims.map(k=>'https://schema.org/'+k);
+    data.hasVariant=rows.map(o=>{
+      const url=productUrl+'&variant='+encodeURIComponent(o.variantId);
+      const v={'@type':'Product',name:name+' - '+plain(o.name,150),sku:id+'_'+o.variantId,url,image:[o.image],additionalProperty:{'@type':'PropertyValue',name:'Pilihan varian',value:o.name},offers:offer(o,url)};
+      for(const k of ['color','size','material','pattern'])if(typeof o.attrs?.[k]==='string'&&o.attrs[k].trim())v[k]=plain(o.attrs[k],100);
+      return v;
+    });
+  }else{
+    if(requestedVariant||projection.offers.length!==1||photo?.kind!=='url'||projection.offers[0].quantity===null)return '';
+    data.image=[photo.source];const sku=plain(typeof product.sku==='string'?product.sku:'',90);if(sku)data.sku=sku;
+    data.offers=offer(projection.offers[0],productUrl);
+  }
+  const r=projection.rating;
+  if(Number.isSafeInteger(r?.ratingCount)&&r.ratingCount>0&&r.ratingCount<=500&&typeof r.ratingValue==='number'&&r.ratingValue>=1&&r.ratingValue<=5)data.aggregateRating={'@type':'AggregateRating',ratingValue:r.ratingValue,ratingCount:r.ratingCount,bestRating:5,worstRating:1};
   return JSON.stringify(data).replace(/</g,'\\u003c').replace(/&/g,'\\u0026').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 }
-function pageTags(product,id, photo, projection) {
+function pageTags(product,id, photo, projection, requestedVariant) {
   const title = plain(product.nama || product.name || 'Produk ImamStore', 90) + ' | ImamStore';
   const descr = [plain(product.deskripsi || product.description || '',150),'Lihat foto, varian dan ulasan di ImamStore.'].filter(Boolean).join(' ').slice(0,250);
   // The real product content is currently at the query URL. /p/<id>/ redirects there.
@@ -145,7 +165,7 @@ function pageTags(product,id, photo, projection) {
   }
   const tags = pairs.map(([attr,key,value])=>`<meta ${attr}="${escapeHtml(key)}" content="${escapeHtml(value)}">`).join('\n');
   return {tags,title,descr,canonical,image,imageKind:preview.kind,
-    productSchema:productJsonLd(product,id,photo,projection),variantsDeferred:projection?.hasVariants===true};
+    productSchema:productJsonLd(product,id,photo,projection,requestedVariant),variantsDeferred:projection?.hasVariants===true};
 }
 function inject(html,meta) {
   // Only transform HEAD; never modify a product's body, CSS, or JS.
@@ -239,7 +259,9 @@ export default async function productOpenGraph(request,context) {
     return new Response(original.body,{status:original.status,headers});
   }
   const photo=photoSource(product);
-  const meta=pageTags(product,id,photo,loaded.projection);
+  const selectors=url.searchParams.getAll('variant');
+  const requestedVariant=selectors.length===0?'':selectors.length===1&&stableVariantId(selectors[0])?selectors[0]:'!invalid';
+  const meta=pageTags(product,id,photo,loaded.projection,requestedVariant);
   const originResponse=await context.next();
   if (!originResponse.ok || !(originResponse.headers.get('content-type')||'').includes('text/html')) return originResponse;
   const html=await originResponse.text();
@@ -251,7 +273,7 @@ export default async function productOpenGraph(request,context) {
   headers.set('Netlify-CDN-Cache-Control','no-store');
   headers.delete('Netlify-Vary');
   headers.delete('Netlify-Cache-Tag');
-  headers.set('X-ImamStore-SEO','R62B-'+loaded.state+(meta.productSchema?'-offer':meta.variantsDeferred?'-variants-deferred':'-no-offer'));
+  headers.set('X-ImamStore-SEO','R62B-'+loaded.state+(meta.productSchema?(loaded.projection?.hasVariants?'-group':'-offer'):meta.variantsDeferred?'-variants-deferred':'-no-offer'));
   headers.set('X-ImamStore-OG',meta.image?'server-image-ready':'server-product-no-image');
   headers.set('X-ImamStore-OG-Image',meta.imageKind);
   return new Response(inject(html,meta),{status:originResponse.status,headers});

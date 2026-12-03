@@ -88,6 +88,7 @@
   let schemaRoute = idFromUrl();
   let schemaSuppressed = false;
   let confirmedConflict = false;
+  let confirmedReview = null;
   try {
     const data = JSON.parse(serverTag?.textContent || 'null');
     const expected = BASE_URL + '?product=' + encodeURIComponent(schemaRoute);
@@ -97,7 +98,10 @@
         Number(data.offers.price) > 0 && Number(data.offers.price) <= 1000000000 &&
         ['https://schema.org/InStock','https://schema.org/OutOfStock'].includes(data.offers.availability)) {
       serverSchema = data;
-    } else serverTag?.remove();
+    } else if(schemaRoute&&data?.['@type']==='ProductGroup'&&data.url===expected&&Array.isArray(data.hasVariant)&&data.hasVariant.length>=2&&data.hasVariant.length<=60&&data.hasVariant.every(v=>{
+      const u=new URL(v.url);const id=u.searchParams.get('variant');return u.origin===new URL(BASE_URL).origin&&u.searchParams.get('product')===schemaRoute&&/^[A-Za-z0-9_-]{1,120}$/.test(id||'')&&v.offers?.url===v.url&&v.offers.priceCurrency==='IDR'&&Number.isSafeInteger(Number(v.offers.price))&&Number(v.offers.price)>0&&['https://schema.org/InStock','https://schema.org/OutOfStock'].includes(v.offers.availability);
+    }))serverSchema=data;
+    else serverTag?.remove();
   } catch { serverTag?.remove(); }
   function schemaState(state, show) {
     document.documentElement.dataset.imamstoreSeoRender = state;
@@ -120,6 +124,28 @@
     const state = window.imamstoreDeepLinkCatalogState;
     const live = state?.phase === 'cms' && state.fromCache === false;
     const hide = reason => { if (live) confirmedConflict = true; schemaState(reason, false); };
+    if(serverSchema.aggregateRating&&confirmedReview?.id===id){
+      const r=serverSchema.aggregateRating;
+      if(r.ratingCount!==confirmedReview.ratingCount||r.ratingValue!==confirmedReview.ratingValue){delete serverSchema.aggregateRating;if(serverTag)serverTag.textContent=JSON.stringify(serverSchema).replace(/</g,'\\u003c');}
+    }
+    if(serverSchema['@type']==='ProductGroup'){
+      if(!live){hide('group-awaiting-live');return;}
+      const entries=product?.varian;
+      const identity=window.imamstoreVariantIdentity;
+      if(!state.explicitVariantIds?.includes(id)||!state.ids?.some(x=>String(x)===id)||!visible(product)||!Array.isArray(entries)||entries.length!==serverSchema.hasVariant.length||!identity){hide('group-catalog-conflict');return;}
+      for(const v of serverSchema.hasVariant){
+        const sku=new URL(v.url).searchParams.get('variant');
+        const m=identity.resolve(product,{variantId:sku});
+        if(!m||identity.resolve(product,m.name)?.variantId!==sku){hide('group-identity-conflict');return;}
+        const q=window.imamstoreUnifiedPrice?.variantQuote?.(product,m.name),stock=identity.stockInfo(product,m.name,[]);
+        const image=photoURL(window.imamstorePurchaseVariantPhotos?.(product,m.name)?.[0]);
+        if(!q?.verified||Number(q.price)!==Number(v.offers.price)||!stock.known||(stock.stock>0)!==(v.offers.availability==='https://schema.org/InStock')||image!==v.image?.[0]||m.name!==v.additionalProperty?.value){hide('group-offer-conflict');return;}
+      }
+      const params=new URLSearchParams(location.search),requested=params.getAll('variant');
+      if(requested.length&&(requested.length!==1||!serverSchema.hasVariant.some(v=>new URL(v.url).searchParams.get('variant')===requested[0])||identity.resolve(product,document.getElementById('varian')?.value)?.variantId!==requested[0])){hide('group-selection-conflict');return;}
+      confirmedConflict=false;schemaState('client-match-group',true);return;
+    }
+    if(new URLSearchParams(location.search).has('variant')){hide('unexpected-variant');return;}
     const ready = serverSchema.offers.availability === 'https://schema.org/InStock';
     if (live && Array.isArray(state.ids) && !state.ids.some(x => String(x) === id)) {
       hide('product-unavailable'); return;
@@ -202,6 +228,8 @@
     pending = true;
     queueMicrotask(update);
   }
+  document.addEventListener('imamstore:reviews-confirmed',e=>{confirmedReview=e.detail;schedule()});
+  document.addEventListener('imamstore:variant-detail-updated',schedule);
   document.addEventListener('imamstore:catalog-updated', schedule);
   document.addEventListener('imamstore:flash-price-change', schedule);
   document.addEventListener('imamstore:prices-updated', schedule);

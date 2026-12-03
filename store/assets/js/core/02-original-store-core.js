@@ -917,7 +917,10 @@ $('clearSearch').onclick=()=>{
    }
    render();
   },error=>console.warn('Kategori Store belum dapat dibaca:',error));
-  db.collection('cms_products').onSnapshot(snapshot=>{
+  db.collection('cms_products').onSnapshot({includeMetadataChanges:true},snapshot=>{
+   if(snapshot.metadata?.hasPendingWrites)return;
+   const prev=window.imamstoreDeepLinkCatalogState;
+   if(prev?.phase==='cms'&&prev.fromCache===!!snapshot.metadata?.fromCache&&snapshot.docChanges().length===0)return;
    const docs=new Map();
    snapshot.forEach(doc=>docs.set(doc.id,doc.data()));
    const seedIds=new Set(seed.map(p=>String(p.id)));
@@ -928,7 +931,7 @@ $('clearSearch').onclick=()=>{
    products=merge(seed,docs);
    catalogHealth.visible=products.length;
    render();
-   window.imamstoreDeepLinkCatalogState={phase:'cms',ids:products.map(p=>String(p.id)),fromCache:!!snapshot.metadata?.fromCache};
+   window.imamstoreDeepLinkCatalogState={phase:'cms',ids:products.map(p=>String(p.id)),fromCache:!!snapshot.metadata?.fromCache,explicitVariantIds:[...docs].filter(([id,v])=>v&&String(v.id??id)===id&&Array.isArray(v.varian)&&v.varian.length>0).map(([id])=>id)};
    document.dispatchEvent(new Event('imamstore:catalog-updated'));
    console.info('[ImamStore katalog] Sinkron CMS:',catalogHealth.cms,'dokumen,',catalogHealth.cmsNew,'produk baru,',products.length,'produk tampil.');
   },error=>{

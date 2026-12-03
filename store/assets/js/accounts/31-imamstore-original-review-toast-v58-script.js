@@ -41,20 +41,11 @@ document.addEventListener('nine:views-updated',event=>{
  rebuildItems();
  syncVisibleViews();
 });
-async function refresh(id,stamp){
- if(pending)return;
- const d=db();if(!d)return;
- pending=true;
- try{
-  // HANYA ulasan: tidak ada GET kedua untuk statistik_produk.
-  const reviews=await d.collection('ulasan_produk').where('productId','==',id).limit(60).get();
-  if(stamp!==epoch||id!==getId())return;
-  const arr=reviews.docs.map(doc=>reviewText(doc.data()||{})).filter(Boolean);
-  reviewItems=arr.map(t=>({icon:'fa-comment-dots',text:arr.length+' ulasan: "'+t.slice(0,140)+'"'}));
-  rebuildItems();
-  lastFetch=Date.now();cursor=0;
- }catch(e){console.warn('[ImamStore review toast]',e?.message||e)}finally{pending=false}
-}
+document.addEventListener('imamstore:reviews-confirmed',e=>{
+ const d=e.detail||{},id=String(d.id||'');if(id!==getId()||!Array.isArray(d.reviews))return;
+ ensureProduct(id);const arr=d.reviews.map(reviewText).filter(Boolean);
+ reviewItems=arr.map(t=>({icon:'fa-comment-dots',text:d.ratingCount+' ulasan: "'+t.slice(0,140)+'"'}));rebuildItems();cursor=0;
+});
 function push(extra){
  const g=gallery();if(!g||(!extra&&!items.length)||document.hidden)return;
  let stack=g.querySelector('.nine-review-toast-stack');
@@ -69,7 +60,6 @@ function push(extra){
 async function tick(){
  const id=getId();ensureProduct(id);
  if(!id||!gallery())return;
- if(!lastFetch||Date.now()-lastFetch>45000){const stamp=epoch;await refresh(id,stamp)}
  if(id===getId())push();
 }
 document.addEventListener('nine:toast-activity',e=>{const x=e.detail||{};if(String(x.productId)===getId()&&x.text)push({icon:x.icon||'fa-bell',text:String(x.text)})});

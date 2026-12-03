@@ -2,6 +2,7 @@
 // Requires the existing Store Netlify helper: store/netlify/lib/firebase-admin.mjs
 import {createHash} from 'node:crypto';
 import {FieldValue} from 'firebase-admin/firestore';
+import {readPublicReviews} from '../lib/seo-public.mjs';
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
 
 const ORIGINS=new Set(['https://store.imamsales.com','https://store.imamsalesnine.com']);
@@ -13,7 +14,7 @@ function reply(status,data,origin=''){
   'X-Content-Type-Options':'nosniff','Vary':'Origin'});
  if(ORIGINS.has(origin)){
   h.set('Access-Control-Allow-Origin',origin);
-  h.set('Access-Control-Allow-Methods','POST, OPTIONS');
+  h.set('Access-Control-Allow-Methods','GET, POST, OPTIONS');
   h.set('Access-Control-Allow-Headers','Content-Type, Authorization');
  }
  return new Response(status===204?null:JSON.stringify(data),{status,headers:h});
@@ -111,6 +112,13 @@ export default async function handler(request){
  const origin=request.headers.get('origin')||'';
  if(origin&&!ORIGINS.has(origin))return reply(403,{success:false,message:'Origin tidak diizinkan'},origin);
  if(request.method==='OPTIONS')return reply(204,null,origin);
+ if(request.method==='GET'){
+  const url=new URL(request.url),ids=url.searchParams.getAll('productId');
+  if(!ORIGINS.has(url.origin)||String(process.env.FIREBASE_PROJECT_ID||'').trim()!=='apin-web')return reply(503,{success:false,message:'Layanan ulasan belum tersedia.'},origin);
+  if(ids.length!==1||!productOK(ids[0])||/^__.*__$/.test(ids[0])||url.searchParams.getAll('action').length!==1||url.searchParams.get('action')!=='publicReviews'||[...url.searchParams.keys()].some(k=>!['action','productId'].includes(k)))return reply(400,{success:false,message:'Permintaan ulasan tidak valid.'},origin);
+  try{const {db}=getPresenceFirebase();const data=await readPublicReviews(db,ids[0]);return reply(200,{success:true,reviews:data.reviews,rating:data.rating},origin)}
+  catch{return reply(503,{success:false,message:'Ulasan belum dapat ditampilkan.'},origin)}
+ }
  if(request.method!=='POST')return reply(405,{success:false,message:'Metode tidak diizinkan'},origin);
  const bearer=/^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization')||'');
  if(!bearer)return reply(401,{success:false,message:'Silakan masuk dengan akun pelanggan.'},origin);

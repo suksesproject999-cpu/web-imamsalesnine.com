@@ -28,14 +28,14 @@ function updateStats(pid,data){
  if(soldNode)soldNode.textContent=window.imamstoreFormatSold(Number.isFinite(sold)&&sold>=0?sold:0)+' terjual';
 
 }
-let loadedReviews=[],reviewStream=null;
+let loadedReviews=[],reviewStream=null,reviewReady=false;
 const locallyConfirmedReviews=new Set();
 function syncReviewComposer(){
  const wrapper=host.querySelector('.nine-review-composer'),summary=wrapper?.querySelector(':scope > summary');
  if(!summary)return;
  const uid=window.firebase?.auth?.()?.currentUser?.uid||'';
  const pid=String(getProduct()?.id||'');
- const reviewed=!!uid&&!!pid&&(loadedReviews.some(r=>r.uid===uid)||locallyConfirmedReviews.has(uid+'::'+pid));
+ const reviewed=!!uid&&!!pid&&locallyConfirmedReviews.has(uid+'::'+pid);
  wrapper.dataset.reviewed=reviewed?'1':'0';
  summary.setAttribute('aria-disabled',String(reviewed));
  summary.innerHTML=reviewed?'✓ Sudah Diulas <i class="fa-solid fa-check-circle" aria-hidden="true"></i>':'Beri Ulasan Pembeli <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>';
@@ -43,12 +43,17 @@ function syncReviewComposer(){
 }
 try{window.firebase?.auth?.()?.onAuthStateChanged(()=>syncReviewComposer())}catch(_){}
 
-const reviewScore=x=>Math.max(0,Math.min(5,Math.round(Number(x.rating??x.bintang??x.stars??0)||0)));
+const reviewScore=x=>{
+ const status=String(x?.status??'').trim().toLowerCase();
+ if(!x||x.deleted===true||x.active===false||x.public===false||x.hidden===true||['hidden','private','draft','pending','rejected','deleted','removed','spam'].includes(status))return 0;
+ const raw=x.rating??x.bintang??x.stars;
+ return (typeof raw==='number'||typeof raw==='string'&&/^[1-5]$/.test(raw.trim()))&&Number.isInteger(Number(raw))&&Number(raw)>=1&&Number(raw)<=5?Number(raw):0;
+};
 const reviewBody=x=>String(x.text??x.review??x.comment??x.ulasan??x.komentar??x.content??x.message??'');
 function reviewMedia(x){return Array.isArray(x.media)?x.media:Array.isArray(x.photos)?x.photos:[]}
 function paintReviews(){
  const preview=host.querySelector('#nineReviewPreview'),full=host.querySelector('#nineReviewFullList');
- if(!preview)return;
+ if(!preview||!reviewReady)return;
  const filter=host.querySelector('.nine-review-filter button.active')?.textContent?.trim()||'Semua';
  let rows=loadedReviews;
  if(filter.includes('Foto/Video'))rows=rows.filter(x=>reviewMedia(x).length);
@@ -78,11 +83,12 @@ function paintReviews(){
  if(rating)rating.textContent='★ '+formatted;
  if(badge)badge.textContent='★ '+formatted;
  if(count)count.textContent=scored.length?'('+scored.length+' penilaian)':'(Belum ada penilaian)';
+ document.dispatchEvent(new CustomEvent('imamstore:reviews-confirmed',{detail:{id:activeId,ratingCount:scored.length,ratingValue:average===null?null:Number(average.toFixed(1)),reviews:loadedReviews.map(x=>({text:reviewBody(x)}))}}));
 }
 function reviews(pid){
  const token=++reviewToken,preview=host.querySelector('#nineReviewPreview');
  if(reviewStream){reviewStream();reviewStream=null}
- loadedReviews=[];
+ loadedReviews=[];reviewReady=false;
  if(!preview)return;
  // Jangan biarkan rating, jumlah, atau ulasan produk sebelumnya tertinggal.
  const full=host.querySelector('#nineReviewFullList');
@@ -94,28 +100,29 @@ function reviews(pid){
  if(rating)rating.textContent='Memuat rating...';
  const badge=host.querySelector('[data-detail-rating-badge] small');
  if(badge)badge.textContent='Memuat rating...';
- const store=db();
- if(!store){
-  preview.textContent='Koneksi ulasan belum tersedia.';
-  if(full)full.textContent='Koneksi ulasan belum tersedia.';
-  if(rating)rating.textContent='Rating tidak tersedia';
-  if(badge)badge.textContent='Rating tidak tersedia';
-  return;
- }
- reviewStream=store.collection('ulasan_produk').where('productId','==',String(pid)).onSnapshot(snap=>{
-  if(token!==reviewToken||activeId!==pid)return;
-  loadedReviews=snap.docs.map(doc=>({id:doc.id,...doc.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
-  paintReviews();syncReviewComposer();
- },err=>{
-  if(token!==reviewToken)return;
-  console.warn('Gagal memuat ulasan',err);
+ let cancelled=false,timer=0,controller=null;
+ const failed=()=>{
+  if(cancelled||token!==reviewToken)return;
+  reviewReady=false;loadedReviews=[];document.dispatchEvent(new CustomEvent('imamstore:reviews-confirmed',{detail:{id:pid,ratingCount:0,ratingValue:null,reviews:[]}}));
   const message='Ulasan belum dapat ditampilkan. Silakan coba lagi nanti.';
-  preview.textContent=message;
-  if(full)full.textContent=message;
-  if(count)count.textContent='(— ulasan)';
-  if(rating)rating.textContent='Rating tidak tersedia';
-  if(badge)badge.textContent='Rating tidak tersedia';
- });
+  preview.textContent=message;if(full)full.textContent=message;if(count)count.textContent='(— ulasan)';if(rating)rating.textContent='Rating tidak tersedia';if(badge)badge.textContent='Rating tidak tersedia';
+ };
+ async function refresh(){
+  if(cancelled||token!==reviewToken||activeId!==pid)return;
+  if(!document.hidden){
+   controller=new AbortController();const timeout=setTimeout(()=>controller?.abort(),12000);
+   try{
+    const response=await fetch('/.netlify/functions/customer-trust?action=publicReviews&productId='+encodeURIComponent(pid),{cache:'no-store',signal:controller.signal});
+    if(!response.ok)throw Error('REVIEW_UNAVAILABLE');const result=await response.json();
+    if(!result.success||!Array.isArray(result.reviews))throw Error('REVIEW_INVALID');
+    if(cancelled||token!==reviewToken||activeId!==pid)return;
+    loadedReviews=result.reviews.filter(x=>reviewScore(x)>0);reviewReady=true;paintReviews();syncReviewComposer();
+   }catch{failed()}finally{clearTimeout(timeout)}
+  }
+  if(!cancelled)timer=setTimeout(refresh,45000);
+ }
+ reviewStream=()=>{cancelled=true;clearTimeout(timer);controller?.abort()};
+ void refresh();
 }
 window.nineFilterReview=button=>{
  const group=host.querySelector('.nine-review-filter');if(!group||!button)return;
@@ -124,7 +131,7 @@ window.nineFilterReview=button=>{
 };
 
 function hydrate(){
- if(!host.classList.contains('open')&&!host.classList.contains('is-open')&&getComputedStyle(host).display==='none')return;
+ if(!host.classList.contains('open')&&!host.classList.contains('is-open')&&getComputedStyle(host).display==='none'){if(reviewStream){reviewStream();reviewStream=null}if(unsub){unsub();unsub=null}activeId='';reviewToken++;reviewReady=false;loadedReviews=[];return;}
  const p=getProduct(),pid=String(p?.id||host.querySelector('[data-detail-sold]')?.getAttribute('data-detail-sold')||'');
  gallery();
  if(!pid)return;
@@ -241,6 +248,7 @@ host.addEventListener('click',async event=>{
   if(productId!==String(getProduct()?.id||''))return;
   const pending=all.filter(x=>!x.reviewed&&x.reviewable!==false);
   if(!pending.length){
+   if(all.some(x=>x.reviewed)){locallyConfirmedReviews.add(user.uid+'::'+productId);syncReviewComposer();}
    reviewNotice(all.length?'Produk dari pesanan ini sudah diulas.':'Ulasan tersedia setelah pesanan produk ini dinyatakan selesai.');return;
   }
   const preference=new URLSearchParams(location.search).get('reviewOrder');
@@ -270,7 +278,7 @@ window.nineSubmitDetailReview=async button=>{
   const gate=window.imamstoreCustomerTrust;
   if(!gate?.invoke)throw Error('Layanan verifikasi belum tersedia.');
   await gate.invoke('submitReview',{orderId,productId:pid,rating:score,text:content});
-  locallyConfirmedReviews.add(user.uid+'::'+pid);syncReviewComposer();
+  locallyConfirmedReviews.add(user.uid+'::'+pid);syncReviewComposer();if(activeId===pid)reviews(pid);
   if(field)field.value='';rating=0;selectedReviewOrder='';reviewVerifiedOptions=[];
   host.querySelectorAll('#nineReviewStars button').forEach(b=>{b.setAttribute('aria-pressed','false');b.style.color='#bbb'});
   host.querySelector('.nine-review-composer')?.removeAttribute('open');

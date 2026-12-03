@@ -5,6 +5,7 @@
  if(!root.classList.contains('imamstore-deeplink-boot'))return;
  const gate=document.getElementById('imamstoreDeepLinkGate');
  const target=new URL(location.href).searchParams.get('product');
+ const skuRequested=new URL(location.href).searchParams.has('variant');
  if(!gate||!target)return;
  let finished=false,opened=false,seedTimer=0,limit=0;
  const clear=()=>{
@@ -52,13 +53,14 @@
   if(!state)return;
   const found=state.ids?.includes(target);
   if(state.phase==='cms'){
+   if(skuRequested&&state.fromCache!==false)return;
    if(found)open();
    else if(!state.fromCache)showError();
   }else if(state.phase==='seed'){
    // Prefer the full Firestore catalog on direct entry; offline/slow CMS still falls back to seed.
-   if(found){clearTimeout(seedTimer);seedTimer=setTimeout(open,2200)}
+   if(found&&!skuRequested){clearTimeout(seedTimer);seedTimer=setTimeout(open,2200)}
   }else if(state.phase==='cms-error'){
-   if(found)open();else showError();
+   if(found&&!skuRequested)open();else showError();
   }
  }
  function onPopState(){
@@ -73,7 +75,7 @@
  limit=setTimeout(()=>{if(!finished)showError()},10000);
  document.getElementById('imamstoreDeepLinkRetry')?.addEventListener('click',()=>location.reload());
  document.getElementById('imamstoreDeepLinkHome')?.addEventListener('click',()=>{
-  const url=new URL(location.href);url.searchParams.delete('product');
+  const url=new URL(location.href);url.searchParams.delete('product');url.searchParams.delete('variant');
   history.replaceState(history.state,'',url.pathname+url.search+url.hash);
   finished=true;clear();
  });

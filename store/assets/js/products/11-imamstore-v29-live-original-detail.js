@@ -128,7 +128,8 @@ function nineRenderAllProducts(page=1){
  button('›',Math.min(total,current+1),current===total);
 }
 
-const renderPage=html=>{host.innerHTML=html;host.classList.add('open');document.body.classList.add('imamstore-original-open');host.scrollTop=0;window.imamstoreUnifiedCards?.syncStoreIdentity?.();window.imamstorePresenceSync?.();};
+const renderPage=html=>{host.innerHTML=html;
+host.querySelector('#varian').value=selectedVariant;syncDetailVariantLabel(activeProduct());host.classList.add('open');syncSelectedVariantGallery(galleryVariantFocus,Boolean(galleryVariantFocus));document.body.classList.add('imamstore-original-open');host.scrollTop=0;window.imamstoreUnifiedCards?.syncStoreIdentity?.();window.imamstorePresenceSync?.();};
 window.nineEffectivePromo=window.nineEffectivePromo||((p)=>Number(p.harga?.promo)||0);
 window.nineFlashActive=window.nineFlashActive||(()=>false);
 function imageOf(x){const v=typeof x==='string'?x:(x?.url||x?.src||x?.gambar||'');if(typeof v!=='string'||!v.trim()||/^(?:javascript|blob|file|vbscript):/i.test(v.trim()))return '/images/no-image.png';if(/^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,/i.test(v.trim()))return v.trim();try{return new URL(v.trim(),location.origin+'/').href}catch{return '/images/no-image.png'}}
@@ -236,6 +237,26 @@ function r59FitCheck(){
  result.hidden=false;result.dataset.kind=match.kind;result.textContent=match.kind==='listed'?'Terdaftar sesuai data toko. '+match.rows.map(r=>r.note).filter(Boolean).join(' / ')+' Pastikan tipe dan soket sesuai.':match.kind==='unlisted'?'Kendaraan belum tercantum. Hubungi toko untuk memastikan kecocokan.':'Isi merek, model dan tahun yang valid.';
 }
 
+const skuUrlId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(id)&&!/^__.*__$/.test(id)&&id!=='default'&&!id.startsWith('legacy-');
+function routeVariant(){const values=new URLSearchParams(location.search).getAll('variant');return values.length===0?'':values.length===1&&skuUrlId(values[0])?values[0]:'!invalid';}
+function resolveUrlVariant(p,id){
+ const state=window.imamstoreDeepLinkCatalogState;
+ if(state?.phase!=='cms'||state.fromCache!==false||!state.explicitVariantIds?.includes(String(p?.id)))return null;
+ if(!skuUrlId(id)||!Array.isArray(p?.varian)||!p.varian.length)return null;
+ const v=window.imamstoreVariantIdentity?.resolve(p,{variantId:id});
+ return v?.record?.variantId===id&&window.imamstoreVariantIdentity?.resolve(p,v.name)?.variantId===id?v:null;
+}
+function syncVariantUrl(p){
+ const url=new URL(location.href);if(url.searchParams.get('product')!==String(p?.id))return;
+ const v=window.imamstoreVariantIdentity?.resolve(p,selectedVariant);
+ if(v&&resolveUrlVariant(p,v.variantId))url.searchParams.set('variant',v.variantId);else url.searchParams.delete('variant');
+ if(url.href!==location.href)history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+}
+function syncDetailVariantLabel(p){
+ const info=window.imamstoreVariantIdentity?.stockInfo(p,selectedVariant,[]);
+ const badge=host.querySelector('[data-detail-stock]');if(badge)badge.textContent=info?.known?(info.stock>0?'Ready':'Habis'):'Stok belum tersedia';
+ const node=host.querySelector('[data-detail-variant-label]');if(node){node.hidden=!variantOptions(p).length;node.textContent=node.hidden?'':'Varian: '+selectedVariant;}
+}
 function resolveDetailFirstPrice(product,variant){
  let source=window.imamstoreActiveProduct;
  if(!source||String(source.id)!==String(product.id)){
@@ -260,7 +281,7 @@ if(productRoot){
 currentPage = "product";
 
 const product = allProducts.find(
-p => p.nama === nama
+p => String(p.id) === String(options.productId)
 );
 
 if(!product) return;
@@ -272,10 +293,11 @@ currentProduct = product;
 if(!window.__nineHandlingHistory){
     const target = new URL(window.location.href);
     target.searchParams.set('product',String(product.id));
+    if(options.variantId)target.searchParams.set('variant',options.variantId);else target.searchParams.delete('variant');
     const previous = new URLSearchParams(window.location.search).get('product');
     if(previous !== String(product.id)){
         history.pushState({nineProductId:String(product.id)},'',target.pathname+target.search+target.hash);
-    }else if(!history.state?.nineProductId){
+    }else if(!history.state?.nineProductId||target.href!==location.href){
         history.replaceState({...(history.state||{}),nineProductId:String(product.id)},'',target.pathname+target.search+target.hash);
     }
 }
@@ -299,7 +321,7 @@ Promise.resolve()
     });
 
 // Selalu sinkronkan varian terpilih dengan data yang sudah dinormalisasi.
-selectedVariant = options.preserveVariant && product.varian?.includes(selectedVariant) ? selectedVariant : (product.varian?.[0] || "Default");
+selectedVariant = options.variantName || (options.preserveVariant && product.varian?.includes(selectedVariant) ? selectedVariant : (product.varian?.[0] || "Default"));
 selectedQty = 1;
 // Render harga varian dari katalog asli, bukan harga induk yang bisa kosong.
 const detailFirstQuote=resolveDetailFirstPrice(product,selectedVariant);
@@ -343,13 +365,13 @@ let html = `
           <div class="nine-meta-stats"><span class="nine-detail-views" data-detail-views="${product.id}">${renderedProductViews(product.id)} dilihat</span><span class="detail-product-sold" data-detail-sold="${product.id}">${formatProductSold(Number(sold)||Number(product.terjual)||Number(product.sold)||Number(product.totalTerjual)||0)} terjual</span></div><button class="wishlist-btn" type="button" aria-label="Favorit">${wishlist.some(w=>String(w)===String(product.id)) ? "❤️" : "🤍"}</button></div>
         <div class="product-title"><h2>${product.brand ? `<span class="nine-inline-brand">${product.brand}</span> ` : ""}${product.nama}</h2></div>
         <div class="product-highlights">
-          <span><i class="fa-solid fa-circle-check"></i><small>${product.stok?.status || "Ready"}</small></span>
+          <span><i class="fa-solid fa-circle-check"></i><small data-detail-stock>${product.stok?.status || "Ready"}</small></span>
           <span data-detail-rating-badge="${product.id}"><i class="fa-solid fa-star"></i><small>Rating —</small></span>
           <span><i class="fa-solid fa-shield-halved"></i><small>${product.garansi?.lama || "Garansi"}</small></span>
           <span><i class="fa-solid fa-truck-fast"></i><small>Seluruh Indonesia</small></span>
         </div>
         <div class="nine-detail-divider"></div>
-        <input type="hidden" id="varian" value="${selectedVariant}">
+        <input type="hidden" id="varian"><small data-detail-variant-label aria-live="polite" hidden></small>
         <section class="nine-review-section">
           <div class="nine-review-heading"><strong><span data-detail-rating="${product.id}">—</span> <span id="nineReviewCount"></span></strong><button type="button" onclick="nineOpenReviews()">Lihat Semua <i class="fa-solid fa-chevron-right"></i></button></div>
           <details class="nine-review-composer"><summary>Beri Ulasan Pembeli <i class="fa-solid fa-chevron-down"></i></summary><div class="nine-review-form"><div class="nine-review-stars" id="nineReviewStars">${[1,2,3,4,5].map(n=>`<button type="button" onclick="nineSetReviewStars(${n})" aria-label="${n} bintang">★</button>`).join("")}</div><textarea id="v17ReviewText" placeholder="Ceritakan pengalamanmu (opsional). Penilaian bintang tetap diperlukan." maxlength="1200" rows="3"></textarea><button type="button" onclick="nineSubmitDetailReview(this)">Kirim Ulasan</button></div></details><div id="nineReviewPreview" class="nine-review-preview"></div>
@@ -624,7 +646,7 @@ if(!window.__productTransitionActive && !options.fromDeepLink){
 
 }
 // END UNMODIFIED ORIGINAL showProduct SOURCE
-function close(){host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');const url=new URL(location.href);url.searchParams.delete('product');history.replaceState(history.state,'',url.pathname+url.search+url.hash)}
+function close(){host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');const url=new URL(location.href);url.searchParams.delete('product');url.searchParams.delete('variant');history.replaceState(history.state,'',url.pathname+url.search+url.hash)}
 window.backToProducts=()=>{closePurchase();close()};
 window.goCart=()=>{close();document.dispatchEvent(new Event('imamstore:open-cart'))};
 // Original detail purchase actions now use a real local cart bridge (no Firebase writes).
@@ -741,7 +763,7 @@ function syncSelectedVariantGallery(variant=galleryVariantFocus,force=false){
 }
 document.addEventListener('imamstore:variant-selected',e=>{
  const p=activeProduct(),id=String(e.detail?.id||''),value=String(e.detail?.variant||'');
- if(!p||!host.classList.contains('open')||String(p.id)!==id)return;
+ if(!p||!host.classList.contains('open')||String(p.id)!==id||['editCart','editCheckout'].includes(e.detail?.source))return;
  const options=variantOptions(p),matched=options.find(name=>normalizeSkuPhotoLabel(name)===normalizeSkuPhotoLabel(value));
  if(options.length&&!matched)return;
  selectedVariant=matched||value||'Default';
@@ -749,6 +771,7 @@ document.addEventListener('imamstore:variant-selected',e=>{
  const field=host.querySelector('#varian');if(field)field.value=selectedVariant;
  // Pilihan SKU merupakan aksi eksplisit: tampilkan fotonya sebagai foto pertama.
  syncSelectedVariantGallery(galleryVariantFocus,true);
+ syncDetailVariantLabel(p);syncVariantUrl(p);
  updateOriginalSticky();
  document.dispatchEvent(new CustomEvent('imamstore:variant-detail-updated',{detail:{id,variant:selectedVariant}}));
 });
@@ -788,7 +811,7 @@ function openPurchase(mode){
  panel.querySelector('#imamstorePurchaseAction').focus();
  queueMicrotask(()=>document.getElementById('imamstorePurchaseQty')?.dispatchEvent(new Event('input',{bubbles:true})));
 }
-function closePurchase(){const p=document.getElementById('imamstoreOriginalPurchase');if(p){p.classList.remove('open');p.hidden=true}}
+function closePurchase(){if(window.imamstoreCommerceSheet?.getState?.()?.kind)window.imamstoreCommerceSheet.close(false);const p=document.getElementById('imamstoreOriginalPurchase');if(p){p.classList.remove('open');p.hidden=true}}
 window.openCartSheet=()=>openPurchase('cart');
 window.openBuySheet=()=>openPurchase('buy');
 window.openStickyWhatsApp=()=>{const p=activeProduct();if(!p)return;const msg='Halo, saya ingin bertanya tentang '+p.nama;const url='https://wa.me/?text='+encodeURIComponent(msg);window.open(url,'_blank','noopener,noreferrer')};
@@ -845,9 +868,30 @@ host.addEventListener('click',async e=>{
  const wish=e.target.closest('.wishlist-btn');if(wish){e.preventDefault();e.stopPropagation();window.toggleWishlist(activeProduct()?.id);return}
  const share=e.target.closest('[data-share-product]');if(share){e.preventDefault();const p=activeProduct();if(!p)return;window.imamstoreShareChoices?.open(p,share);return}
 },true);
-window.addEventListener('popstate',()=>{if(!host.classList.contains('open'))return;const id=new URLSearchParams(location.search).get('product');if(!id){host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open')}else if(String(activeProduct()?.id)!==id){document.dispatchEvent(new CustomEvent('imamstore:open-product',{detail:{id}}))}});
+window.addEventListener('popstate',()=>{
+ const id=new URLSearchParams(location.search).get('product');
+ closePurchase();
+ if(!id){closePurchase();host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');return;}
+ document.dispatchEvent(new CustomEvent('imamstore:open-product',{detail:{id,fromHistory:true,skipView:true}}));
+});
 window.imamstoreOriginalDetailActive=true;
-document.addEventListener('imamstore:open-product',async e=>{const id=e.detail?.id;let data=[];try{data=typeof products!=='undefined'&&Array.isArray(products)?products:[]}catch{}const p=data.find(x=>String(x.id)===String(id));if(!p)return;window.imamstoreActiveProduct=p;allProducts=data.map(adapt);galleryVariantFocus=null;try{await showProduct(adapt(p).nama,{skipView:e.detail?.skipView===true,fromDeepLink:e.detail?.fromDeepLink===true});refreshWishlist();syncSelectedVariantGallery(null,true);updateOriginalSticky();document.dispatchEvent(new Event('imamstore:variant-detail-updated'));document.body.classList.remove('stage4-detail-open')}catch(err){console.error('Original renderer failed',err);host.classList.remove('open');document.body.classList.remove('imamstore-original-open');window.Swal?.fire({icon:'error',text:'Detail produk belum berhasil dimuat.'})}});
+document.addEventListener('imamstore:open-product',async e=>{
+ const id=e.detail?.id;let data=[];try{data=typeof products!=='undefined'&&Array.isArray(products)?products:[]}catch{}
+ const p=data.find(x=>String(x.id)===String(id));if(!p){closePurchase();host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');return;}
+ const requested=(e.detail?.fromDeepLink||e.detail?.fromHistory)?routeVariant():'';
+ const catalogState=window.imamstoreDeepLinkCatalogState;
+ const match=requested&&catalogState?.phase==='cms'&&catalogState.fromCache===false?resolveUrlVariant(p,requested):null;
+ if(requested&&!match){
+  closePurchase();host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');
+  if(!e.detail?.fromDeepLink)window.Swal?.fire({icon:'info',text:'Pilihan varian tidak tersedia. Silakan buka produk dari toko.'});
+  return;
+ }
+ window.imamstoreActiveProduct=p;allProducts=data.map(adapt);galleryVariantFocus=match?.name||null;
+ try{
+  await showProduct(adapt(p).nama,{productId:String(p.id),variantId:match?.variantId,variantName:match?.name,skipView:e.detail?.skipView===true,fromDeepLink:e.detail?.fromDeepLink===true});
+  refreshWishlist();syncSelectedVariantGallery(galleryVariantFocus,true);syncDetailVariantLabel(p);updateOriginalSticky();document.dispatchEvent(new Event('imamstore:variant-detail-updated'));document.body.classList.remove('stage4-detail-open');
+ }catch(err){console.error('Original renderer failed',err);host.classList.remove('open');document.body.classList.remove('imamstore-original-open');window.Swal?.fire({icon:'error',text:'Detail produk belum berhasil dimuat.'})}
+});
 /* Saat katalog CMS datang setelah detail dari link share terlanjur dibuka,
    varian pada produk seed bisa kosong/"Default". Jangan biarkan input tersembunyi
    tetap menunjuk varian yang tidak ada di katalog terbaru: engine harga akan
@@ -876,7 +920,7 @@ function syncOpenDetailGalleryFromCms(){
  if(!id||new URLSearchParams(location.search).get('product')!==id)return;
  let all=[];try{all=window.imamstoreV29?.products?.()||products||[]}catch{}
  const raw=Array.isArray(all)?all.find(p=>String(p.id)===id):null;
- if(!raw)return;
+ if(!raw){closePurchase();close();return;}
  const data=adapt(raw);
  currentProduct.gambar=data.gambar;
  currentProduct.gallery=data.gallery;
@@ -885,8 +929,16 @@ function syncOpenDetailGalleryFromCms(){
  if(String(window.imamstoreActiveProduct?.id??'')===id)window.imamstoreActiveProduct=raw;
  // Sebelum sinkron harga yang sudah ada berjalan, pastikan varian yang dipilih
  // memang ada pada katalog CMS terbaru. Tidak menambah fetch/listener/timer.
- reconcileDetailVariantFromCms(raw);
- syncSelectedVariantGallery(galleryVariantFocus);
+ const requested=routeVariant();
+ if(requested){
+  const state=window.imamstoreDeepLinkCatalogState;if(state?.phase!=='cms'||state.fromCache!==false)return;
+  const match=resolveUrlVariant(raw,requested);
+  if(!match){closePurchase();close();window.Swal?.fire({icon:'info',text:'Pilihan varian tidak tersedia lagi. Silakan pilih kembali dari toko.'});return;}
+  const renamed=selectedVariant!==match.name;selectedVariant=match.name;galleryVariantFocus=match.name;
+  const field=host.querySelector('#varian');if(field)field.value=match.name;
+  syncSelectedVariantGallery(galleryVariantFocus,renamed);
+ }else{reconcileDetailVariantFromCms(raw);syncSelectedVariantGallery(galleryVariantFocus);}
+ syncDetailVariantLabel(raw);updateOriginalSticky();
 }
 document.addEventListener('imamstore:catalog-updated',()=>{
  syncOpenDetailGalleryFromCms();

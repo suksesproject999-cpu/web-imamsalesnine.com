@@ -83,14 +83,18 @@
  function open(p,invoker){
    if(!p||!idOk(p.id))return;
    const link=new URL('/',location.origin);link.searchParams.set('product',String(p.id));
-   payload={id:String(p.id),name:text(p.nama||p.name||'Produk ImamStore'),link:link.href};
+   const selected=new URLSearchParams(location.search).get('variant');
+   const m=window.imamstoreVariantIdentity?.resolve(p,{variantId:selected||''});
+   const sku=selected&&m?.record?.variantId===selected&&/^[A-Za-z0-9_-]{1,120}$/.test(selected)?m:null;
+   if(sku)link.searchParams.set('variant',sku.variantId);
+   payload={id:String(p.id),name:text(p.nama||p.name||'Produk ImamStore')+(sku?' - '+sku.name:''),link:link.href};
    photo=null;const token=++seq;lastFocus=invoker||document.activeElement;
    q('.isc-product').textContent=payload.name;
    q('.isc-photo').disabled=true;
    q('.isc-photo-label').textContent='Bagikan Foto + QR';
    q('.isc-photo-info').textContent='Menyiapkan gambar Share...';
    status('');el.hidden=false;q('.isc-close').focus({preventScroll:true});
-   const manifest=preparedShare(String(p.id));
+   const manifest=sku?Promise.resolve(null):preparedShare(String(p.id));
    manifest.then(meta=>{
      if(token!==seq||el.hidden)return;
      if(meta?.sharePath)payload.link=new URL(meta.sharePath,ORIGIN).href;
@@ -98,7 +102,7 @@
    if(!navigator.share||!navigator.canShare){
      q('.isc-photo-info').textContent='Perangkat ini belum mendukung berbagi foto langsung';return;
    }
-   manifest.then(meta=>makeFile(p,meta)).then(result=>{
+   manifest.then(meta=>sku?(async()=>{const src=window.imamstorePurchaseVariantPhotos?.(p,sku.name)?.[0];return src?fetchPhotoAsFile(src,p,false):null})():makeFile(p,meta)).then(result=>{
      if(token!==seq||el.hidden)return;
      if(result?.file&&navigator.canShare({files:[result.file]})){
        photo=result.file;
