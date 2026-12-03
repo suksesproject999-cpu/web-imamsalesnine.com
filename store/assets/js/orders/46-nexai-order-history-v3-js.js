@@ -37,36 +37,108 @@ function orderGroup(d){
  if(st==='completed')return 'done';
  return 'other';
 }
+// R58: recorded order status, not carrier scan history.
+function recordedTimeline(d){
+ const st=String(d.status||'').toLowerCase();
+ const steps=[{label:'Pesanan dibuat',at:d.createdAt,current:false}];
+ if(d.paymentReportedAt&&date(d.paymentReportedAt)!=='Belum tersedia')steps.push({label:'Pembayaran dilaporkan',at:d.paymentReportedAt,current:false});
+ const chain=[['confirmed','Pesanan dikonfirmasi','confirmedAt'],['processing','Sedang diproses','processingAt'],['packed','Sedang dikemas','packedAt'],['shipped','Dikirim','shippedAt'],['delivered','Terkirim','deliveredAt'],['completed','Selesai','completedAt']];
+ const index=chain.findIndex(x=>x[0]===st);
+ if(index>=0){for(const [k,label,field] of chain.slice(0,index))if(d[field]&&date(d[field])!=='Belum tersedia')steps.push({label,at:d[field],current:false});}
+ const current=chain.find(x=>x[0]===st);
+ const label=current?current[1]:st==='expired'?'Batas pembayaran berakhir':st==='cancelled'||st==='canceled'?'Pesanan dibatalkan':st==='checkout_created'||st==='pending'?(d.paymentReportedAt?'Menunggu verifikasi pembayaran':'Menunggu pembayaran atau konfirmasi'):'Status pesanan: '+status(st);
+ steps.push({label,at:current?d[current[2]]:null,current:true});return steps;
+}
 function addTimeline(d){
  const box=el('section','nexai-premium-timeline');
- box.append(el('h3','', 'Perjalanan pesanan'));
- const note=el('p','nexai-premium-timeline-intro',paymentState(d));box.append(note);
- const steps=[['Pesanan dibuat', d.createdAt, true]];
- const st=String(d.status||'').toLowerCase();
- if(st==='checkout_created'||st==='pending'){
-  if(d.paymentReportedAt)steps.push(['Pembayaran dilaporkan', d.paymentReportedAt, true]);
-  steps.push([d.paymentReportedAt?'Menunggu verifikasi pembayaran':'Menunggu pembayaran atau konfirmasi',null,false]);
- }else if(st==='expired'||st==='cancelled'||st==='canceled'){
-  steps.push([st==='expired'?'Batas pembayaran berakhir':'Pesanan dibatalkan',null,true]);
- }else{
-  const chain=[['confirmed','Pesanan dikonfirmasi','confirmedAt'],['processing','Sedang diproses','processingAt'],['packed','Sedang dikemas','packedAt'],['shipped','Dikirim','shippedAt'],['delivered','Terkirim','deliveredAt'],['completed','Selesai','completedAt']];
-  const i=chain.findIndex(x=>x[0]===st);
-  chain.forEach((x,k)=>{if(k<=i)steps.push([x[1], d[x[2]]||null,true]);});
- }
+ box.append(el('h3','','Perjalanan pesanan'),el('p','nexai-premium-timeline-intro',paymentState(d)));
  const timeline=el('ol','nexai-premium-steps');
- for(const [label,at,done] of steps){
-  const li=el('li',done?'is-done':'is-current');li.append(el('strong','',label));
-  if(at)li.append(el('span','',date(at)));
-  else if(label===steps[steps.length-1][0])li.append(el('span','','Status terakhir yang tercatat'));
+ for(const step of recordedTimeline(d)){
+  const li=el('li',step.current?'is-current':'is-done');li.append(el('strong','',step.label));
+  if(step.at&&date(step.at)!=='Belum tersedia')li.append(el('span','',date(step.at)));
+  if(step.current)li.append(el('span','','Status terakhir yang tercatat'));
   timeline.append(li);
  }
- box.append(timeline);box.append(el('p','nexai-premium-timeline-footnote','Waktu setiap perubahan status hanya ditampilkan jika tersedia di catatan pesanan.'));return box;
+ box.append(timeline,el('p','nexai-premium-timeline-footnote','Status berasal dari catatan toko, bukan pelacakan langsung kurir. Waktu ditampilkan hanya jika tercatat.'));return box;
+}
+function trackingInfo(d){
+ const values=[d.resi,d.awb,d.trackingNumber,d.shipping?.awb,d.shipping?.resi,d.shipping?.trackingNumber].filter(x=>typeof x==='string').map(x=>x.trim()).filter(Boolean);
+ const unique=[...new Set(values)];
+ if(unique.length>1)return {number:'',message:'Nomor resi perlu dikonfirmasi oleh toko.'};
+ const n=unique[0]||'';
+ if(!n||n.length>120||/[\x00-\x1f\x7f]/.test(n)||/^(?:-|—|n\/a|null|undefined|belum.*|tidak.*)$/i.test(n))return {number:'',message:'Nomor resi belum tersedia.'};
+ return {number:n,message:'Gunakan nomor resi untuk memeriksa pengiriman melalui layanan resmi ekspedisi.'};
+}
+function safeOrderContact(d,support=false){
+ try{
+  const raw=window.imamstoreOrderWhatsAppURL?.({...d,orderId:d.orderNumber||d.orderId});
+  if(typeof raw!=='string')return '';
+  const u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||u.port)return '';
+  const wa=u.hostname==='wa.me'&&/^\/\d{8,16}\/?$/.test(u.pathname);
+  const api=u.hostname==='api.whatsapp.com'&&u.pathname==='/send'&&/^\d{8,16}$/.test(u.searchParams.get('phone')||'');
+  if(!wa&&!api)return '';
+  if(!support)return u.href;
+  const id=String(d.orderNumber||d.orderId||'');if(!/^[A-Za-z0-9_-]{1,100}$/.test(id))return '';
+  const target=new URL(wa?u.origin+u.pathname:u.origin+u.pathname+'?phone='+u.searchParams.get('phone'));
+  target.searchParams.set('text','Halo ImamStore, saya membutuhkan bantuan terkait pesanan '+id+'.');return target.href;
+ }catch{}return '';
+}
+function ownsVisibleOrder(d){
+ const user=window.firebase?.auth?.()?.currentUser;
+ return !!(user&&!user.isAnonymous&&user.uid===historyUid&&d.uid===user.uid&&!dialog.hidden);
+}
+async function copyTracking(d,button){
+ if(!ownsVisibleOrder(d))return;
+ const number=trackingInfo(d).number;if(!number)return;
+ try{await navigator.clipboard.writeText(number);button.textContent='Resi berhasil disalin';}
+ catch{button.textContent='Salin manual nomor resi di atas';}
+}
+function afterSales(d){
+ const box=section('Bantuan pesanan & purnajual');
+ const st=String(d.status||'').toLowerCase();
+ const text=['delivered','completed'].includes(st)?'Jika barang tidak sesuai, rusak, atau memerlukan bantuan garansi, hubungi toko dengan nomor pesanan. Pengajuan akan diperiksa sesuai ketentuan yang berlaku.':'Jika memerlukan bantuan terkait pembayaran, pengiriman, atau pesanan ini, hubungi toko dengan nomor pesanan.';
+ box.append(el('p','nexai-invoice-footnote',text));
+ const url=safeOrderContact(d,true);
+ if(url){const a=el('a','nexai-detail-btn','Hubungi toko via WhatsApp');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.addEventListener('click',e=>{if(!ownsVisibleOrder(d))e.preventDefault()});box.append(a);}
+ else box.append(el('p','nexai-invoice-footnote','Kontak toko belum tersedia pada rincian ini. Gunakan menu bantuan ImamStore.'));
+ if(st==='completed'){
+  const unique=new Map((Array.isArray(d.items)?d.items:[]).filter(x=>/^[A-Za-z0-9_-]{1,120}$/.test(String(x.productId||''))).map(x=>[String(x.productId),x]));
+  for(const [pid,item] of unique){const b=el('button','nexai-detail-btn','Beri ulasan '+String(item.nama||'produk'));b.type='button';b.addEventListener('click',()=>{if(ownsVisibleOrder(d))window.imamstoreCustomerTrust?.openFromOrder(pid,String(d.orderId))});box.append(b);}
+ }
+}
+function moneyValue(n){return typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:null}
+function recordedPayment(d){
+ const t=d.totals||{}, subtotal=moneyValue(t.subtotal), discount=moneyValue(t.productDiscount), total=moneyValue(t.totalBayar);
+ const fee=moneyValue(t.shippingFee),shipDiscount=moneyValue(t.shippingDiscount);
+ const pd=moneyValue(t.productVoucherDiscount),sd=moneyValue(t.storeVoucherDiscount);
+ const split=pd!==null&&sd!==null&&discount!==null&&pd+sd===discount;
+ const merchandise=subtotal!==null&&discount!==null&&discount<=subtotal?subtotal-discount:null;
+ const final=fee!==null&&shipDiscount!==null&&shipDiscount<=fee&&merchandise!==null&&total===merchandise+fee-shipDiscount;
+ const legacy=fee===null&&t.shippingFee==null&&d.shipping==null&&shipDiscount===0&&merchandise!==null&&total===merchandise;
+ return {subtotal,discount,total,fee,shipDiscount,pd,sd,split,merchandise,final,legacy};
+}
+function appendRecordedPayment(d){
+ const t=d.totals||{},p=recordedPayment(d),items=Array.isArray(d.items)?d.items:[];
+ const box=section('Ringkasan pembayaran');
+ const amount=(name,value)=>line(box,name,value===null?'Belum tersedia':rupiah(value));
+ line(box,'Jumlah item',t.totalItem??items.reduce((a,x)=>a+(Number(x.qty)||0),0));amount('Subtotal produk',p.subtotal);
+ if(p.split){amount('Voucher produk',p.pd);amount('Voucher toko',p.sd);}else amount('Total potongan produk & toko',p.discount);
+ if(typeof t.productVoucherName==='string'&&t.productVoucherName)line(box,'Nama voucher produk',t.productVoucherName);
+ if(typeof t.storeVoucherName==='string'&&t.storeVoucherName)line(box,'Nama voucher toko',t.storeVoucherName);
+ const ship=d.vouchers?.shipping;const shipName=t.shippingVoucherName||(typeof ship==='object'?ship?.name:ship);
+ if(typeof shipName==='string'&&shipName)line(box,'Voucher ongkir',shipName);
+ if(p.final){amount('Ongkos kirim',p.fee);amount('Potongan ongkir',p.shipDiscount);}
+ else if(p.legacy){line(box,'Ongkos kirim final','Belum tercatat pada pesanan ini');const legacyFee=moneyValue(d.shippingCost);if(legacyFee!==null)amount('Ongkos kirim (catatan lama)',legacyFee);const potential=moneyValue(ship?.potentialDiscount);if(potential!==null&&shipName)line(box,'Potensi potongan ongkir','Hingga '+rupiah(potential));}
+ else line(box,'Ongkos kirim','Rincian perlu dikonfirmasi oleh toko');
+ const total=el('div','nexai-invoice-line nexai-invoice-total');total.append(el('span','',p.final?'Total pembayaran':p.legacy?'Total produk setelah diskon':'Total yang tercatat'),el('strong','',p.total===null?'Belum tersedia':rupiah(p.total)));box.append(total);
+ return p.final?'Nominal sesuai catatan pesanan, termasuk ongkos kirim dan potongan yang tercatat. Ini bukan bukti pembayaran.':p.legacy?'Total produk belum termasuk ongkos kirim final. Ini bukan bukti pembayaran.':'Rincian nominal perlu dikonfirmasi dengan toko. Ini bukan bukti pembayaran.';
 }
 const line=(parent,label,value)=>{const row=el('div','nexai-invoice-line');row.append(el('span','',label),el('strong','',val(value)));parent.append(row)};
 const section=(heading)=>{const node=el('section','nexai-invoice-section');node.append(el('h3','',heading));invoiceBody.append(node);return node};
 function closeInvoice(){invoice.hidden=true;invoiceBody.replaceChildren();delete invoice.dataset.orderId;detailFocus?.focus?.()}
 function close(){loadToken++;historyRecoverOnFeed=false;stopHistoryRecovery();stopLiveOrders();closeInvoice();dialog.hidden=true;document.body.style.removeProperty('overflow');list.replaceChildren();historyCount=0;historyCursor=null;hasMoreOrders=false;historyUid='';dialog.removeAttribute('data-owner-uid');renderHistoryPager();searchInput.value='';activeFilter='all';chips.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.filter==='all')));applyPremiumFilter();previousFocus?.focus?.()}
 function showInvoice(data,{preservePosition=false}={}){
+ if(!ownsVisibleOrder(data))return;
  const panel=invoice.querySelector('.nexai-invoice-panel');
  const formerScroll=preservePosition?panel?.scrollTop||0:0;
  if(!preservePosition)detailFocus=document.activeElement;
@@ -93,35 +165,15 @@ function showInvoice(data,{preservePosition=false}={}){
  line(ship,'Alamat',customer.alamat||customer.address);line(ship,'Kota',customer.kota||customer.city);
  line(ship,'Provinsi',customer.provinsi||customer.province);line(ship,'Kode pos',customer.kodepos||customer.postal);
  line(ship,'Ekspedisi',data.ekspedisi||data.shipping?.courier);
- line(ship,'Nomor resi / AWB',data.awb||data.resi||data.trackingNumber||data.shipping?.awb);
- const breakdown=section('Ringkasan pembayaran');
- line(breakdown,'Jumlah item',totals.totalItem??items.reduce((a,x)=>a+(Number(x.qty)||0),0));
- line(breakdown,'Subtotal produk',rupiah(totals.subtotal));
- line(breakdown,'Diskon produk',rupiah(totals.productDiscount||0));
- line(breakdown,'Voucher produk',totals.productVoucherName||data.vouchers?.product);
- const shippingMeta=data.vouchers?.shipping;
- const shippingName=totals.shippingVoucherName||
-  (shippingMeta&&typeof shippingMeta==='object'?shippingMeta.name:shippingMeta);
- const shippingSelected=typeof shippingName==='string'&&shippingName.trim().length>0;
- const appliedShipping=Number(totals.shippingDiscount)||0;
- const rawPotential=shippingMeta&&typeof shippingMeta==='object'?shippingMeta.potentialDiscount:null;
- const hasPotential=rawPotential!==null&&rawPotential!==undefined&&
-  Number.isSafeInteger(Number(rawPotential))&&Number(rawPotential)>=0;
- line(breakdown,'Voucher ongkir',shippingName||'Tidak digunakan');
- const shippingFee=Number.isSafeInteger(totals.shippingFee)&&totals.shippingFee>=0?totals.shippingFee:null;
- line(breakdown,'Diskon ongkir diterapkan',shippingFee===null&&shippingSelected&&appliedShipping===0?'Belum diterapkan':rupiah(appliedShipping));
- if(shippingSelected&&shippingFee===null){
-  line(breakdown,'Potensi diskon ongkir',hasPotential?
-   'Hingga '+rupiah(rawPotential)+' (menunggu biaya pengiriman)':
-   'Menunggu konfirmasi biaya pengiriman');
- }
-
- line(breakdown,'Ongkos kirim',shippingFee!==null?rupiah(shippingFee):Number.isFinite(Number(data.shippingCost))&&data.shippingCost!==undefined?rupiah(data.shippingCost):'Dikonfirmasi penjual');
- const total=el('div','nexai-invoice-line nexai-invoice-total');total.append(el('span','',shippingFee!==null?'Total pembayaran final':'Total produk setelah diskon'),el('strong','',rupiah(totals.totalBayar)));breakdown.append(total);
+ const tracking=trackingInfo(data);
+ line(ship,'Nomor resi / AWB',tracking.number||'Belum tersedia');
+ ship.append(el('p','nexai-invoice-footnote',tracking.message));
+ if(tracking.number){const b=el('button','nexai-detail-btn','Salin nomor resi');b.type='button';b.addEventListener('click',()=>copyTracking(data,b));ship.append(b);}
+ const paymentNote=appendRecordedPayment(data);
  if(data.catatan){const notes=section('Catatan pelanggan');notes.append(el('p','nexai-invoice-footnote',data.catatan))}
- const foot=el('p','nexai-invoice-footnote',shippingFee!==null?'Total pembayaran sudah termasuk biaya kirim setelah diskon yang tercatat. Ini bukan bukti transfer; nomor pesanan bukan nomor resi.':'Total produk di atas belum termasuk biaya kirim. Potongan ongkir final mengikuti biaya pengiriman yang dikonfirmasi penjual. Ini bukan bukti pembayaran; nomor pesanan bukan nomor resi.');
+ const foot=el('p','nexai-invoice-footnote',paymentNote+' Nomor pesanan bukan nomor resi.');
  invoiceBody.append(foot);
- const copy=el('button','nexai-invoice-primary','Salin nomor pesanan');copy.type='button';copy.addEventListener('click',()=>copyId(id,copy));invoiceBody.append(copy);reportAction(data,invoiceBody);
+ const copy=el('button','nexai-invoice-primary','Salin nomor pesanan');copy.type='button';copy.addEventListener('click',()=>{if(ownsVisibleOrder(data))copyId(id,copy)});invoiceBody.append(copy);reportAction(data,invoiceBody);afterSales(data);
  invoice.hidden=false;
  if(panel)panel.scrollTop=formerScroll;
  if(!preservePosition)document.getElementById('nexaiInvoiceClose')?.focus();
@@ -154,7 +206,7 @@ function renderOrder(data){
  const total=el('div','nexai-order-money');total.append(el('span','','Total pesanan'),el('strong','',rupiah(data.totals?.totalBayar)));card.append(total);
  const context=el('p','nexai-premium-next-step',paymentState(data));card.append(context);
  const actions=el('div','nexai-order-actions nexai-premium-actions');
- const waUrl=window.imamstoreOrderWhatsAppURL?.({...data,orderId:data.orderNumber||data.orderId});
+ const waUrl=safeOrderContact(data);
  const detail=el('button','nexai-premium-primary','Lihat Rincian');detail.type='button';detail.addEventListener('click',()=>showInvoice(data));
  const reported=data.status==='checkout_created'&&Boolean(data.paymentReportedAt);
  const due=data.paymentDueAt?.toDate?.()||(data.paymentDueAt?new Date(data.paymentDueAt):null);
@@ -171,13 +223,13 @@ function renderOrder(data){
  const summary=el('summary','', 'Opsi lainnya');secondary.append(summary);
  const menu=el('div','nexai-premium-menu');
  if(canReport){const moreDetail=el('button','','Lihat rincian pesanan');moreDetail.type='button';moreDetail.addEventListener('click',()=>showInvoice(data));menu.append(moreDetail)}
- const copy=el('button','','Salin nomor pesanan');copy.type='button';copy.addEventListener('click',()=>copyId(id,copy));menu.append(copy);
- if(waUrl){const wa=el('a','', 'Hubungi toko via WhatsApp');wa.href=waUrl;wa.target='_blank';wa.rel='noopener noreferrer';menu.append(wa)}
+ const copy=el('button','','Salin nomor pesanan');copy.type='button';copy.addEventListener('click',()=>{if(ownsVisibleOrder(data))copyId(id,copy)});menu.append(copy);
+ if(waUrl){const wa=el('a','', 'Hubungi toko via WhatsApp');wa.href=waUrl;wa.target='_blank';wa.rel='noopener noreferrer';wa.addEventListener('click',e=>{if(!ownsVisibleOrder(data))e.preventDefault()});menu.append(wa)}
  if(data.status==='completed'){
   const unique=new Map(items.filter(x=>/^[A-Za-z0-9_-]{1,120}$/.test(String(x.productId||''))).map(x=>[String(x.productId),x]));
   for(const [pid,item] of unique){
    const review=el('button','','Beri ulasan '+String(item.nama||'produk'));review.type='button';
-   review.addEventListener('click',()=>window.imamstoreCustomerTrust?.openFromOrder(pid,String(data.orderId)));menu.append(review);
+   review.addEventListener('click',()=>{if(ownsVisibleOrder(data))window.imamstoreCustomerTrust?.openFromOrder(pid,String(data.orderId))});menu.append(review);
   }
  }
  secondary.append(menu);actions.append(secondary);card.append(actions);
@@ -186,6 +238,7 @@ function renderOrder(data){
 // R3: payment report is accessible from Pesanan Saya even after checkout/WhatsApp.
 // It never marks the order as paid: Admin still verifies actual bank settlement.
 async function reportPaid(data,button){
+ if(!ownsVisibleOrder(data))return;
  if(data.status!=='checkout_created'||!data.paymentDueAt)return;
  const due=data.paymentDueAt?.toDate?.()||new Date(data.paymentDueAt);
  if(!Number.isFinite(due.getTime())||due.getTime()<=Date.now()){
@@ -198,7 +251,7 @@ async function reportPaid(data,button){
   text:'Laporan akan dikirim ke toko untuk diperiksa. Laporan ini bukan bukti pembayaran berhasil.',
   icon:'question',showCancelButton:true,confirmButtonText:'Ya, laporkan',cancelButtonText:'Batal',
   confirmButtonColor:'#8cc63f'});
- if(!decision.isConfirmed)return;
+ if(!decision.isConfirmed||!ownsVisibleOrder(data))return;
  const user=window.firebase?.auth?.()?.currentUser;
  if(!user||user.isAnonymous){await Swal.fire({icon:'warning',title:'Silakan masuk kembali'});return}
  button.disabled=true;const original=button.textContent;button.textContent='Mengirim laporan…';
