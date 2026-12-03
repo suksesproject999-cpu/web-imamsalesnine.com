@@ -135,6 +135,52 @@ function imageOf(x){const v=typeof x==='string'?x:(x?.url||x?.src||x?.gambar||''
 function adapt(p){const raw=p.harga;const n=Number(typeof raw==='object'?raw?.normal:raw);const promo=Number(typeof raw==='object'?raw?.promo:p.hargaPromo);const v=Array.isArray(p.varian)?p.varian.map(x=>typeof x==='string'?x:String(x?.nama||x?.name||x?.label||x?.warna||'')).filter(Boolean):[];const pictures=[...(Array.isArray(p.gallery)?p.gallery:[]),...(Array.isArray(p.galeri)?p.galeri:[]),...(Array.isArray(p.images)?p.images:[])].map(imageOf).filter(Boolean);return {...p,id:String(p.id),nama:String(p.nama||''),gambar:imageOf(p.gambar),gallery:pictures,harga:{normal:Number.isFinite(n)?n:0,promo:Number.isFinite(promo)&&promo>0?promo:null},varian:v,stok:typeof p.stok==='object'&&p.stok?p.stok:{status:Number(p.stok)===0?'Habis':'Ready',jumlah:p.stok},garansi:p.garansi||{},spesifikasi:p.spesifikasi||{},views:Number(p.views)||0,terjual:Number(p.terjual)||0}}
 /* Detail first paint uses the same authoritative price resolver as purchase sheet.
  * A product can have no parent price while each SKU has a valid price. */
+/* R60: read-only product comparison; reuse current catalog and unified pricing. */
+function r60Catalog(){try{const list=window.imamstoreV29?.products?.();return Array.isArray(list)?list:[]}catch{return []}}
+function r60Active(p){return !!p&&p.id!=null&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&p.status!=='nonaktif';}
+function r60Key(v){return String(v??'').normalize('NFKC').trim().toLocaleLowerCase('id-ID');}
+function r60Candidates(list,base,query){
+ const cat=r60Key(base?.kategori),q=r60Key(query),seen=new Set();if(!cat||!r60Active(base))return [];
+ return list.filter(p=>{const id=String(p?.id);if(!r60Active(p)||id===String(base.id)||seen.has(id)||r60Key(p.kategori)!==cat)return false;seen.add(id);return !q||r60Key([p.nama,p.brand,p.sku].join(' ')).includes(q);}).slice(0,12);
+}
+function r60Price(p,engine,now=Date.now()){
+ try{const entries=Array.isArray(p?.varian)?p.varian:[];
+  if(entries.length>100)return null;
+  const names=entries.map(v=>typeof v==='string'?v:String(v?.nama??v?.name??v?.label??v?.warna??''));
+  if(names.some(v=>!v.trim())||new Set(names.map(r60Key)).size!==names.length)return null;
+  const quotes=entries.length?names.map(name=>engine?.variantQuote?.(p,name,now)):[engine?.quote?.(p,now)];
+  if(quotes.some(q=>q?.verified!==true||!Number.isSafeInteger(q.price)||q.price<=0))return null;
+  const prices=quotes.map(q=>q.price);return {min:Math.min(...prices),max:Math.max(...prices)};
+ }catch{return null;}
+}
+function r60Scalar(v){if(typeof v==='string')return v.trim().slice(0,240)||'—';if(typeof v==='number'&&Number.isFinite(v))return String(v);if(typeof v==='boolean')return v?'Ya':'Tidak';return '—';}
+function r60Specs(a,b){const obj=p=>p?.spesifikasi&&typeof p.spesifikasi==='object'&&!Array.isArray(p.spesifikasi)?p.spesifikasi:{};const x=obj(a),y=obj(b);return [...new Set([...Object.keys(x),...Object.keys(y)])].filter(k=>!['__proto__','constructor','prototype'].includes(k)).slice(0,24).map(k=>[k.replace(/_/g,' ').slice(0,80),r60Scalar(Object.hasOwn(x,k)?x[k]:null),r60Scalar(Object.hasOwn(y,k)?y[k]:null)]);}
+function r60Rows(a,b,engine,now){const price=p=>{const q=r60Price(p,engine,now);return !q?'Harga belum tersedia':q.min===q.max?formatRupiah(q.min):formatRupiah(q.min)+' – '+formatRupiah(q.max)};const count=p=>Array.isArray(p.varian)?p.varian.length:0;const fit=p=>{const n=r59FitSafe(p).length;return n?n+' data kendaraan':'Belum tercantum'};return [['Harga per pcs',price(a),price(b)],['Merek',r60Scalar(a.brand),r60Scalar(b.brand)],['SKU',r60Scalar(a.sku),r60Scalar(b.sku)],['Jumlah pilihan varian',String(count(a)),String(count(b))],['Garansi',r60Scalar(a.garansi?.lama),r60Scalar(b.garansi?.lama)],['Kecocokan kendaraan',fit(a),fit(b)],...r60Specs(a,b)];}
+function r60Node(tag,value){const n=document.createElement(tag);if(value!==undefined)n.textContent=String(value);return n;}
+function r60Button(label,action,id){const n=r60Node('button',label);n.type='button';n.className='nine-detail-link';n.dataset.r60Action=action;if(id!==undefined)n.dataset.r60Id=String(id);return n;}
+function r60Render(){
+ const panel=host.querySelector('#r60Compare');if(!panel||!panel.open)return;
+ const list=r60Catalog(),base=list.find(p=>String(p?.id)===String(currentProduct?.id));const out=panel.querySelector('[data-r60-output]'),results=panel.querySelector('[data-r60-results]');if(!out||!results)return;
+ results.replaceChildren();out.replaceChildren();
+ if(!r60Active(base)){out.append(r60Node('p','Katalog belum tersedia. Coba lagi.'));return;}
+ const query=panel.querySelector('[data-r60-query]')?.value||'';
+ const candidates=r60Candidates(list,base,query);
+ for(const p of candidates)results.append(r60Button(String(p.nama||p.id),'select',p.id));
+ if(!candidates.length)results.append(r60Node('p','Tidak ada produk sejenis dalam hasil pencarian.'));
+ const other=list.find(p=>String(p?.id)===panel.dataset.r60Selected);
+ if(!r60Active(other)||String(other.id)===String(base.id)||r60Key(other.kategori)!==r60Key(base.kategori)){delete panel.dataset.r60Selected;out.append(r60Node('p','Pilih produk pembanding.'));return;}
+ const wrap=r60Node('div');wrap.style.overflowX='auto';const table=r60Node('table');table.style.cssText='width:100%;min-width:280px;table-layout:fixed;border-collapse:collapse;font-size:13px;overflow-wrap:anywhere';
+ const head=r60Node('thead'),hr=r60Node('tr');for(const v of ['Informasi',base.nama||base.id,other.nama||other.id]){const th=r60Node('th',v);th.scope='col';th.style.cssText='padding:8px 4px;text-align:left;border-bottom:1px solid #ddd';hr.append(th)}head.append(hr);table.append(head);
+ const body=r60Node('tbody');for(const row of r60Rows(base,other,window.imamstoreUnifiedPrice,Date.now())){const tr=r60Node('tr');row.forEach((v,i)=>{const td=r60Node(i===0?'th':'td',v);if(i===0)td.scope='row';td.style.cssText='padding:8px 4px;text-align:left;vertical-align:top;border-bottom:1px solid #eee';tr.append(td)});body.append(tr)}table.append(body);wrap.append(table);out.append(wrap,r60Node('p','Harga katalog saat ini, sebelum voucher dan ongkir. Ketersediaan dan harga akhir diperiksa saat pembelian.'),r60Button('Perbarui perbandingan','refresh'),r60Button('Lihat detail produk pembanding','open',other.id));
+ const bundle=host.querySelector('#imamstoreSmartBundleSlot');if(bundle&&!bundle.hidden)out.append(r60Button('Lihat paket Beli Bersamaan produk utama','bundle'));
+}
+function r60Handle(e){const b=e.target.closest('[data-r60-action]'),panel=host.querySelector('#r60Compare');if(!b||!panel?.contains(b))return false;e.preventDefault();e.stopPropagation();const action=b.dataset.r60Action;
+ if(action==='select'){panel.dataset.r60Selected=b.dataset.r60Id;r60Render();panel.querySelector('[data-r60-output]')?.scrollIntoView({block:'nearest'});}
+ else if(action==='refresh')r60Render();
+ else if(action==='bundle'){const slot=host.querySelector('#imamstoreSmartBundleSlot');if(slot&&!slot.hidden)slot.scrollIntoView({block:'start',behavior:'smooth'});}
+ else if(action==='open'){const list=r60Catalog(),base=list.find(p=>String(p?.id)===String(currentProduct?.id)),other=list.find(p=>String(p?.id)===b.dataset.r60Id);if(r60Active(base)&&r60Active(other)&&String(other.id)!==String(base.id)&&r60Key(other.kategori)===r60Key(base.kategori))document.dispatchEvent(new CustomEvent('imamstore:open-product',{detail:{id:String(other.id)}}));else r60Render();}return true;
+}
+
 /* R59: explicit, product-wide fitment; no fuzzy or inferred compatibility. */
 function r59FitKey(v){return v.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');}
 function r59FitRows(value){
@@ -315,6 +361,7 @@ let html = `
         <button type="button" class="nine-detail-link" onclick="nineOpenSpecs()"><span>Spesifikasi Produk</span><i class="fa-solid fa-chevron-right"></i></button>
         <div class="nine-detail-divider"></div>
         <div id="r59FitSlot" hidden></div>
+        <section class="nine-description" aria-label="Perbandingan produk"><details id="r60Compare"><summary class="nine-section-head">Bandingkan Produk</summary><p>Bandingkan dengan produk sejenis di katalog.</p><label for="r60Query">Cari nama, merek atau SKU</label><input id="r60Query" data-r60-query maxlength="100" type="search" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px"><div data-r60-results></div><div data-r60-output aria-live="polite"></div></details></section><div class="nine-detail-divider"></div>
         <section class="nine-description"><div class="nine-section-head">Deskripsi Produk</div><div class="nine-description-text" id="nineDescription">${product.deskripsi || "Belum ada deskripsi."}</div><button type="button" id="nineDescToggle" onclick="nineToggleDescription()">Selengkapnya <i class="fa-solid fa-chevron-down"></i></button></section>
       </div>
     </div>
@@ -782,7 +829,12 @@ function updateOriginalSticky(){
 }
 // Keep the original layout but make share, wishlist, and product search usable.
 host.addEventListener('input',e=>{if(['r59FitBrand','r59FitModel','r59FitYear'].includes(e.target?.id)){const result=host.querySelector('#r59FitResult');if(result)result.textContent='';}});
+host.addEventListener('toggle',e=>{if(e.target?.id==='r60Compare'&&e.target.open)r60Render();},true);
+host.addEventListener('input',e=>{if(e.target?.id==='r60Query')r60Render();});
+document.addEventListener('imamstore:flash-price-change',r60Render);
+document.addEventListener('imamstore:catalog-updated',r60Render);
 host.addEventListener('click',async e=>{
+ if(r60Handle(e))return;
  if(e.target.closest('[data-r59-fit-check]')){e.preventDefault();e.stopPropagation();r59FitCheck();return;}
  const wish=e.target.closest('.wishlist-btn');if(wish){e.preventDefault();e.stopPropagation();window.toggleWishlist(activeProduct()?.id);return}
  const share=e.target.closest('[data-share-product]');if(share){e.preventDefault();const p=activeProduct();if(!p)return;window.imamstoreShareChoices?.open(p,share);return}
