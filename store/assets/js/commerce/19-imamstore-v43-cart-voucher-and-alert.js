@@ -528,15 +528,17 @@ function terms(v){
  '<header class="v43-compact-head"><h2>Syarat & Ketentuan Voucher</h2><p>Rincian penggunaan voucher</p></header>'+
  '<div class="v43-compact-scroll"><div class="v43-terms-identity"><span class="v43-terms-icon"><i class="fa-solid '+v.icon+'" aria-hidden="true"></i></span><div><b id="v43TermsTitle"></b><small id="v43TermsDesc"></small></div></div>'+
  '<div class="v43-terms-grid"><div><small>Minimal belanja</small><strong id="v43TermsMinimum"></strong></div><div><small>Berlaku sampai</small><strong id="v43TermsExpiry"></strong></div><div><small>Potongan</small><strong id="v43TermsValue"></strong></div><div><small>Batas potongan</small><strong id="v43TermsMaximum"></strong></div></div>'+
- '<section class="v43-terms-notes"><h3>Ketentuan penggunaan</h3><p id="v43TermsLimit"></p><p id="v43TermsCategory"></p><p id="v43TermsAudience"></p><p id="v43TermsCombination"></p><p id="v43TermsShipping"></p></section></div>'+
+ '<section class="v43-terms-notes"><h3>Ketentuan penggunaan</h3><p id="v43TermsLimit"></p><p id="v43TermsStart"></p><p id="v43TermsQuota"></p><p id="v43TermsCategory"></p><p id="v43TermsAudience"></p><p id="v43TermsCombination"></p><p id="v43TermsShipping"></p></section></div>'+
  '<footer class="v43-compact-foot"><button class="ref-green" id="v43TermsOk" type="button">Kembali ke Voucher</button></footer></div>',root=>{
   root.querySelector('#v43TermsTitle').textContent=v.name;
-  root.querySelector('#v43TermsDesc').textContent=v.description;
+  root.querySelector('#v43TermsDesc').textContent=v.description||'Ketentuan promo mengikuti rincian di bawah.';
   root.querySelector('#v43TermsMinimum').textContent=money(v.min);
   root.querySelector('#v43TermsExpiry').textContent=validUntil;
   root.querySelector('#v43TermsValue').textContent=amount;
-  root.querySelector('#v43TermsMaximum').textContent=v.maxDiscount==null?'Tidak dicantumkan':money(v.maxDiscount);
+  root.querySelector('#v43TermsMaximum').textContent=v.maxDiscount==null?(v.type?.endsWith('_percent')?'Tidak ditetapkan':money(v.discount)):money(v.maxDiscount);
   root.querySelector('#v43TermsLimit').textContent=v.limit||'Batas penggunaan tidak dicantumkan.';
+  root.querySelector('#v43TermsStart').textContent=v.startsOn?'Mulai berlaku '+new Date(v.startsOn+'T00:00:00+07:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Jakarta'})+' (WIB).':'Berlaku sesuai periode dan status promo.';
+  root.querySelector('#v43TermsQuota').textContent=Number.isSafeInteger(v.maxTotalUses)&&v.maxTotalUses>0?'Kuota total promo: '+v.maxTotalUses.toLocaleString('id-ID')+' penggunaan. Ketersediaan diperiksa oleh server.':'Kuota dan ketersediaan mengikuti kebijakan promo saat digunakan.';
   const slot=slotOf(v);
   const category=slot==='product'?'Produk':slot==='store'?'Belanja Toko':'Ongkir';
   root.querySelector('#v43TermsCategory').textContent='Kategori: '+category+'. Maksimal satu voucher untuk kategori ini dalam satu pesanan. Memilih voucher lain pada kategori yang sama menggantikan voucher sebelumnya.';
@@ -623,7 +625,7 @@ function useVoucherCatalog(data){
  const list=data.filter(v=>v&&/^[A-Z0-9_]{3,40}$/.test(v.code)).map(v=>({
   id:v.code,name:v.name,description:v.description||'',type:v.type,
   discount:Number(v.discount),min:Number(v.minimumSubtotal),maxDiscount:v.maxDiscount,
-  expired:v.expiresOn,icon:v.type==='shipping_fixed'?'fa-truck':v.type?.endsWith('_percent')?'fa-percent':'fa-tags',
+  startsOn:v.startsOn||null,maxTotalUses:v.maxTotalUses??null,expired:v.expiresOn,icon:v.type==='shipping_fixed'?'fa-truck':v.type?.endsWith('_percent')?'fa-percent':'fa-tags',
   requiresFollow:v.requiresFollow===true,requiresMembership:v.requiresMembership===true||v.audience==='member',audience:v.audience||'public',canCombineWithProductVoucher:v.canCombineWithProductVoucher!==false,allowOnDiscounted:v.allowOnDiscounted!==false,
   maxUsesPerAccount:Number(v.maxUsesPerAccount),limit:'Maksimal '+Number(v.maxUsesPerAccount)+' kali per akun'
  }));

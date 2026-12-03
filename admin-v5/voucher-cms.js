@@ -54,6 +54,26 @@
   if(min!=null)input.min=String(min);if(max!=null){if(type==='text')input.maxLength=Number(max);else input.max=String(max)}if(placeholder)input.placeholder=placeholder;
   input.autocomplete='off';wrap.append(input);form.append(wrap);return input;
  };
+ // R57A: presentation only. The existing save payload and server rules remain authoritative.
+ function previewVoucherTerms(v){
+  const slot=v.type.startsWith('store_')?'Belanja Toko':v.type==='shipping_fixed'?'Ongkir':'Produk';
+  const nominal=(x)=>/^\d+$/.test(String(x??''))&&Number.isSafeInteger(Number(x))&&Number(x)>=0?rupiah(Number(x)):'Belum diisi';
+  const lines=[
+   'Kategori: '+slot+' — maksimal satu voucher per kategori dalam satu pesanan.',
+   'Potongan: '+(v.type.endsWith('_percent')?(v.discount?String(v.discount)+'%':'Belum diisi'):nominal(v.discount)),
+   'Minimal belanja: '+nominal(v.minimumSubtotal),
+   'Berlaku: '+(v.startsOn||'Sejak diaktifkan')+' sampai '+(v.expiresOn||'Belum diisi')+' (WIB).',
+   'Batas penggunaan: '+(v.maxUsesPerAccount||'Belum diisi')+' kali per akun.',
+   'Kuota total: '+(v.maxTotalUses||'Tidak dibatasi oleh kuota total')+'.',
+   v.audience==='member'?'Khusus Member ImamStore aktif.':v.audience==='follower'?'Khusus pengikut ImamStore.':'Untuk semua pelanggan yang memenuhi syarat.',
+  ];
+  if(v.type.endsWith('_percent'))lines.push('Batas nominal potongan: '+(v.maxDiscount?nominal(v.maxDiscount):'Tidak ditetapkan')+'.');
+  if(slot==='Produk')lines.push(v.allowOnDiscounted?'Dapat berlaku pada produk promo sesuai kebijakan.':'Hanya produk harga reguler yang memenuhi syarat.');
+  if(slot==='Belanja Toko')lines.push(v.canCombineWithProductVoucher?'Dapat digabung dengan satu voucher Produk jika memenuhi syarat.':'Tidak dapat digabung dengan voucher Produk.');
+  if(slot==='Ongkir')lines.push('Potongan tidak melebihi biaya pengiriman yang memenuhi syarat.');
+  if(v.description)lines.push('Keterangan tambahan: '+v.description);
+  return lines;
+ }
  function renderForm(v=null){
   mode='edit';editing=v?.code||'';type=v?.type||'product_fixed';$('ivcTitle').textContent=v?'Edit Voucher':'Voucher Baru';$('ivcNew').hidden=true;
   const body=content(),foot=$('ivcFooter');clear(body);clear(foot);
@@ -75,7 +95,8 @@
   field(form,'Kuota total (opsional)','maxTotalUses',v?.maxTotalUses??'',{type:'number',min:1,required:false,placeholder:'Kosong = tidak dibatasi'});
   field(form,'Mulai berlaku','startsOn',safeDate(v?.startsOn),{type:'date',required:false});
   field(form,'Berlaku sampai','expiresOn',v?.expiresOn||'2027-12-31',{type:'date'});
-  field(form,'Keterangan promo','description',v?.description||'',{max:200,required:false,wide:true});
+  const description=field(form,'Deskripsi promo / ketentuan tambahan','description',v?.description||'',{max:200,required:false,wide:true,placeholder:'Contoh: Promo apresiasi pelanggan ImamStore'});
+  description.closest('label').append(create('small','ivc-muted','Maksimal 200 karakter. Teks publik; tidak mengubah aturan diskon, kuota atau kelayakan.'));
   const stackWrap=create('div','ivc-field wide');stackWrap.id='ivcStackWrap';
   const allowDiscount=btn('Tidak dapat digabung dengan produk yang sudah diskon',()=>{
    allowDiscount.dataset.active=String(allowDiscount.dataset.active!=='true');
@@ -112,6 +133,14 @@
    statusbtn.textContent=statusbtn.dataset.active==='true'?'Aktif — ketuk untuk menonaktifkan':'Nonaktif — ketuk untuk mengaktifkan';
   });statusbtn.dataset.active=String(v?.active!==false);statuswrap.append(create('span','','Status Voucher'),statusbtn);form.append(statuswrap);
   pick(type);
+  const preview=create('section','ivc-field wide');
+  preview.append(create('strong','','Pratinjau Syarat & Ketentuan'));
+  const previewList=create('ul');preview.append(previewList,create('small','ivc-muted','Pratinjau informasi. Ketentuan dan kelayakan akhir mengikuti validasi server.'));form.append(preview);
+  function updatePreview(){
+   const data=Object.fromEntries(new FormData(form));
+   previewList.replaceChildren(...previewVoucherTerms({...data,type,audience,allowOnDiscounted:allowDiscount.dataset.active==='true',canCombineWithProductVoucher:combo.dataset.active==='true'}).map(line=>create('li','',line)));
+  }
+  form.addEventListener('input',updatePreview);form.addEventListener('change',updatePreview);form.addEventListener('click',updatePreview);updatePreview();
   const cancel=btn('Batal',()=>renderList());const save=btn('Simpan Voucher',()=>form.requestSubmit(),true);
   foot.append(cancel,save);
   form.addEventListener('submit',async event=>{
