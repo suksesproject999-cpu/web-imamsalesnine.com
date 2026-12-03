@@ -132,6 +132,7 @@ export async function membershipOverview(db,uid,{catalog,now=Date.now()}={}){
  for(const d of docs){const o=d.data();if(!validCompletedOrder(o,uid))continue;completed++;
   const value=completedSavings(o,uid);if(value!==null){verified++;savings+=value}}
  const result={completed,verified,savings,scanned:docs.length,partial:snap.docs.length>100,active,offers:null};
+ if(active)result.loyalty=loyaltyPreview(docs,uid,active,result.partial);
  if(active&&typeof catalog==='function'){
   try{const today=new Date(now+7*3600000).toISOString().slice(0,10),until=new Date(now+7*3600000+7*86400000).toISOString().slice(0,10);
    const policies=await catalog(db,{now});
@@ -140,4 +141,40 @@ export async function membershipOverview(db,uid,{catalog,now=Date.now()}={}){
   }catch{/* A failed catalog never becomes a false claim of no offers. */}
  }
  return result;
+}
+
+/** R61B: non-redeemable loyalty preview, not a stored wallet or payment instrument. */
+const FINAL_LOYALTY_STATUS=new Set(['selesai','completed','complete']);
+export function loyaltyPoints(order,uid){
+ if(!order||order.uid!==uid||!FINAL_LOYALTY_STATUS.has(String(order.status||'').trim().toLowerCase()))return null;
+ // Existing schema has no canonical refund ledger. Exclude known flags; no monetary entitlement.
+ if(order.refunded===true||order.returned===true||order.cancelled===true||order.refund!=null||order.returnRequest!=null||order.refundAmount!=null&&order.refundAmount!==0||order.totals?.refundAmount!=null&&order.totals.refundAmount!==0||order.refundStatus!=null&&order.refundStatus!==''&&order.refundStatus!=='none'||order.returnStatus!=null&&order.returnStatus!==''&&order.returnStatus!=='none')return null;
+ if(order.paymentStatus!=null&&!['paid','lunas','verified','confirmed','settled'].includes(String(order.paymentStatus).toLowerCase()))return null;
+ if(completedSavings(order,uid)===null)return null;
+ return Math.floor((order.totals.subtotal-order.totals.productDiscount)/1000);
+}
+export function loyaltyPreview(docs,uid,active,partial=false){
+ if(!active)return null;
+ const seen=new Set();let points=0,eligible=0;
+ for(const d of docs.slice(0,100)){
+  if(typeof d.id!=='string'||!d.id||seen.has(d.id))continue;
+  seen.add(d.id);const o=d.data();if(o?.orderId!=null&&o.orderId!==d.id)continue;
+  const value=loyaltyPoints(o,uid);if(value===null)continue;points+=value;eligible++;
+ }
+ return {points,eligible,scanned:Math.min(docs.length,100),partial:!!partial,redeemable:false,rate:1000};
+}
+/** Bounded aggregate only; does not send customer identities, balances or raw orders. */
+export async function membershipAnalytics(db,now=Date.now()){
+ const [members,orders]=await Promise.all([db.collection(MEMBERSHIP_COLLECTION).limit(201).get(),db.collection('orders').limit(201).get()]);
+ const active=new Set(),seen=new Set(),counts=new Map();let registered=0,pending=0,suspended=0,unverified=0,points=0,eligible=0,savings=0;
+ for(const d of members.docs.slice(0,200)){
+  const m=d.data();if(seen.has(d.id))continue;seen.add(d.id);
+  if(!verifyMembership(m,d.id)||!VALID.has(m.status)){unverified++;continue;}
+  registered++;if(memberActive(m,now,d.id))active.add(d.id);else if(m.status==='pending')pending++;else if(m.status==='suspended')suspended++;else unverified++;
+ }
+ seen.clear();for(const d of orders.docs.slice(0,200)){
+  if(seen.has(d.id))continue;seen.add(d.id);const o=d.data();if(!active.has(o?.uid)||o.orderId!=null&&o.orderId!==d.id)continue;
+  const v=loyaltyPoints(o,o.uid);if(v===null)continue;eligible++;points+=v;savings+=completedSavings(o,o.uid);counts.set(o.uid,(counts.get(o.uid)||0)+1);
+ }
+ return {registered,active:active.size,pending,suspended,unverified,eligible,repeat:[...counts.values()].filter(x=>x>=2).length,points,savings,memberScanned:Math.min(200,members.docs.length),orderScanned:Math.min(200,orders.docs.length),partial:members.docs.length>200||orders.docs.length>200};
 }

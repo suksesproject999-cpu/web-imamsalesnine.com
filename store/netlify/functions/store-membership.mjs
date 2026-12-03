@@ -1,6 +1,8 @@
 /** ImamStore R44: dedicated, authenticated membership endpoint. */
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
-import {readMembership,enrollMembership,refreshMembership,adminSetMembership,membershipOverview,MembershipError} from '../lib/store-membership.mjs';
+import {readMembership,enrollMembership,refreshMembership,adminSetMembership,membershipOverview,membershipAnalytics,MembershipError} from '../lib/store-membership.mjs';
+import {authorized,requireAdminSession} from './profit-intelligence.mjs';
+import {ProfitError} from '../lib/profit-intelligence.mjs';
 import {listVoucherCatalog} from '../lib/voucher-catalog.mjs';
 const ORIGINS=new Set(['https://store.imamsales.com','https://imamsales.com','https://www.imamsales.com']);
 const badContext=()=>['deploy-preview','branch-deploy'].includes(process.env.CONTEXT||'');
@@ -8,7 +10,7 @@ function reply(status,data,origin=''){
  const headers=new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'});
  if(ORIGINS.has(origin)){
   headers.set('Access-Control-Allow-Origin',origin);headers.set('Access-Control-Allow-Methods','POST, OPTIONS');
-  headers.set('Access-Control-Allow-Headers','Authorization, Content-Type');
+  headers.set('Access-Control-Allow-Headers','Authorization, Content-Type, X-Imam-Admin-Session');
  }
  return new Response(status===204?null:JSON.stringify(data),{status,headers});
 }
@@ -30,7 +32,13 @@ export default async function handler(request,context){
   let body;try{body=JSON.parse(raw)}catch{return reply(400,{success:false,code:'INVALID_JSON'},origin)}
   if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.action!=='string')return reply(400,{success:false,code:'REQUEST_SHAPE_INVALID'},origin);
   let data;
-  if(body.action==='overview'){
+  if(body.action==='admin_analytics'){
+   if(context?.deploy?.context!=='production')throw new MembershipError('STAGING_NOT_ISOLATED',503);
+   if(Object.keys(body).join(',')!=='action')throw new MembershipError('REQUEST_SHAPE_INVALID');
+   if(!authorized(user,String(process.env.FIREBASE_ADMIN_UID||'').trim()))throw new MembershipError('ADMIN_REQUIRED',403);
+   await requireAdminSession(request.headers.get('X-Imam-Admin-Session')||'');
+   data=await membershipAnalytics(db);
+  }else if(body.action==='overview'){
    if(context?.deploy?.context!=='production')throw new MembershipError('STAGING_NOT_ISOLATED',503);
    if(Object.keys(body).join(',')!=='action')throw new MembershipError('REQUEST_SHAPE_INVALID');
    data=await membershipOverview(db,user.uid,{catalog:listVoucherCatalog});
@@ -57,7 +65,7 @@ export default async function handler(request,context){
   }else throw new MembershipError('ACTION_INVALID');
   return reply(200,{success:true,membership:data},origin);
  }catch(e){
-  if(e instanceof MembershipError)return reply(e.status,{success:false,code:e.code},origin);
+  if(e instanceof MembershipError||e instanceof ProfitError)return reply(e.status,{success:false,code:e.code},origin);
   if(e?.code==='auth/user-not-found')return reply(404,{success:false,code:'ACCOUNT_NOT_FOUND'},origin);
   console.error('[ImamStore membership]',String(e?.code||e?.name||'SERVER_ERROR').slice(0,70));
   return reply(503,{success:false,code:'MEMBERSHIP_SERVICE_UNAVAILABLE'},origin);

@@ -64,7 +64,14 @@
   else{const grid=el('div','imem-metrics');for(const [label,value] of [['Penghematan voucher',overview.verified?rupiah(overview.savings):overview.completed?'Belum tersedia':rupiah(0)],['Pesanan selesai',String(overview.completed)]]){const cell=el('div','');cell.append(el('small','',label),el('strong','',value));grid.append(cell)}hero.append(grid);
    hero.append(el('p','imem-muted',(overview.partial?'Ringkasan terbatas pada 100 pesanan yang diperiksa. ':'')+overview.verified+' dari '+overview.completed+' pesanan memiliki rincian pembayaran yang konsisten.'));
   }
-  body.append(hero);const b=act(overview?'Perbarui ringkasan':'Lihat penghematan',loadOverview);b.disabled=overviewLoading||busy;body.append(b);
+  body.append(hero);
+  if(current.active){const card=el('section','imem-loyalty');card.append(el('small','imem-loyalty-label','LOYALTY • PROGRAM PERSIAPAN'),el('h3','','Poin loyalitas estimasi'));
+   const l=overview?.loyalty;
+   if(overview?.active===true&&l&&l.redeemable===false&&Number.isSafeInteger(l.points)&&l.points>=0&&Number.isSafeInteger(l.eligible)&&l.eligible>=0&&l.eligible<=100){card.append(el('strong','imem-points',l.points.toLocaleString('id-ID')+' Poin'),el('p','',l.eligible+' pesanan memenuhi pemeriksaan.'+(l.partial?' Riwayat yang diperiksa terbatas.':'')));}
+   else card.append(el('p','','Perbarui ringkasan untuk melihat estimasi poin.'));
+   card.append(el('p','imem-loyalty-note','Simulasi 1 poin per Rp1.000 belanja produk setelah diskon. Bukan saldo, belum dapat ditukar dan dapat berubah jika status pesanan berubah.'));body.append(card);
+  }
+  const b=act(overview?'Perbarui ringkasan':'Lihat penghematan',loadOverview);b.disabled=overviewLoading||busy;body.append(b);
   if(current.active){const box=el('section','imem-benefits');box.append(el('h3','','Benefit membership'),el('p','','Akses promo eksklusif sesuai ketentuan voucher.'));
    if(overview&&!overview.error&&overview.active===true){box.append(el('h4','','Promo berakhir dalam 7 hari'));
     if(!Array.isArray(overview.offers))box.append(el('p','','Informasi promo belum tersedia.'));
