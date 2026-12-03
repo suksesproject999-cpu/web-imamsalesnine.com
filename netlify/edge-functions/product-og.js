@@ -4,9 +4,8 @@
  * Sends real Open Graph tags IN THE INITIAL HTML, before any JS runs.
  * Uses only product data that is already public in Firestore Security Rules.
  */
-import {describeCatalogOffers} from '../../store/netlify/lib/checkout-quote.mjs';
+import {photoSource} from '../../store/netlify/lib/seo-public.mjs';
 
-const FIRESTORE = 'https://firestore.googleapis.com/v1/projects/apin-web/databases/(default)/documents';
 const ORIGIN = 'https://store.imamsales.com';
 const PRODUCT_ID = /^[A-Za-z0-9_-]{1,120}$/;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -21,88 +20,6 @@ function escapeHtml(value) {
 }
 function plain(value, max=190) {
   return String(value ?? '').replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|amp|quot|lt|gt);/gi,' ').replace(/\s+/g,' ').trim().slice(0,max);
-}
-function decodeField(v) {
-  if (!v || typeof v !== 'object') return undefined;
-  if ('stringValue' in v) return v.stringValue;
-  if ('integerValue' in v) return Number(v.integerValue);
-  if ('doubleValue' in v) return Number(v.doubleValue);
-  if ('booleanValue' in v) return v.booleanValue;
-  if ('timestampValue' in v) return v.timestampValue;
-  if ('nullValue' in v) return null;
-  if ('arrayValue' in v) return (v.arrayValue?.values || []).map(decodeField);
-  if ('mapValue' in v) return decodeFields(v.mapValue?.fields || {});
-  return undefined;
-}
-function decodeFields(fields) { return Object.fromEntries(Object.entries(fields || {}).map(([k,v]) => [k,decodeField(v)])); }
-function productFromDocument(doc) {
-  if (!doc?.fields) return null;
-  const id = decodeField(doc.fields.id) ?? String(doc.name || '').split('/').pop();
-  return { ...decodeFields(doc.fields), id:String(id) };
-}
-function rawPhotoCandidates(product) {
-  if (!product) return [];
-  return [product.gambar,product.image,product.thumbnail,product.foto,product.fotoUtama,
-    product.mainImage,product.photo,product.imageUrl,
-    ...(Array.isArray(product.gallery)?product.gallery:[]),
-    ...(Array.isArray(product.galeri)?product.galeri:[]),
-    ...(Array.isArray(product.images)?product.images:[]),
-    ...(Array.isArray(product.fotoProduk)?product.fotoProduk:[])];
-}
-function photoSource(product) {
-  for (const candidate of rawPhotoCandidates(product)) {
-    const value = typeof candidate === 'string' ? candidate : (candidate?.url || candidate?.src || candidate?.gambar || candidate?.image);
-    if (typeof value !== 'string') continue;
-    const raw = value.trim();
-    if (!raw || /(?:no-image\.|placeholder\.)/i.test(raw)) continue;
-    if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(raw)) return {kind:'inline',source:raw};
-    try {
-      const url = new URL(raw, ORIGIN + '/');
-      if (url.protocol !== 'https:' || url.username || url.password) continue;
-      const host = url.hostname.toLowerCase();
-      if (host==='localhost'||host.endsWith('.local')||host==='0.0.0.0'||host==='::1'||/^127\./.test(host)||/^10\./.test(host)||/^192\.168\./.test(host)||/^169\.254\./.test(host)||/^172\.(?:1[6-9]|2\d|3[01])\./.test(host)) continue;
-      return {kind:'url',source:url.href};
-    } catch { /* Try next photo */ }
-  }
-  return null;
-}
-// A 404 is distinct from a transport/permission failure. Never treat an outage
-// as proof that a CMS override (including hidden or sold-out state) is absent.
-async function liveJson(url, {allowMissing=false,...options}={}) {
-  const response=await fetch(url,{...options,signal:AbortSignal.timeout(3500),
-    headers:{Accept:'application/json','Cache-Control':'no-cache',...(options.headers||{})}});
-  if(response.status===404&&allowMissing) return null;
-  if(!response.ok) throw Error('CATALOG_UNAVAILABLE');
-  return response.json();
-}
-function visible(p) {
-  return !!p&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&
-    !['nonaktif','draft','private','unpublished','deleted','archived','hidden','inactive','pending'].includes(String(p.status||'').trim().toLowerCase())&&
-    !['private','hidden','draft','unpublished'].includes(String(p.visibility||'').trim().toLowerCase());
-}
-async function liveCMS(id) {
-  const direct=await liveJson(FIRESTORE+'/cms_products/'+encodeURIComponent(id),{allowMissing:true});
-  if(direct!==null){
-    const product=productFromDocument(direct);
-    if(!product||String(product.id)!==id) throw Error('CMS_ID_CONFLICT');
-    return {product,direct:true};
-  }
-  // Legacy aliases are supported for metadata only; checkout reads direct ID.
-  const values=[{stringValue:id}];
-  if(/^(0|[1-9]\d{0,14})$/.test(id)) values.push({integerValue:id});
-  const rows=await liveJson(FIRESTORE+':runQuery',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({structuredQuery:{from:[{collectionId:'cms_products'}],where:{fieldFilter:{field:{fieldPath:'id'},op:'IN',value:{arrayValue:{values}}}},limit:2}})});
-  if(!Array.isArray(rows)) throw Error('CMS_QUERY_INVALID');
-  const matches=rows.filter(row=>row.document).map(row=>productFromDocument(row.document));
-  if(matches.length>1||matches.some(p=>!p||String(p.id)!==id)) throw Error('CMS_ID_CONFLICT');
-  return {product:matches[0]||null,direct:false};
-}
-async function liveSeed(id) {
-  const rows=await liveJson(ORIGIN+'/produk.json');
-  if(!Array.isArray(rows)) throw Error('SEED_CATALOG_INVALID');
-  const matches=rows.filter(p=>p&&String(p.id)===id);
-  if(matches.length>1) throw Error('SEED_ID_CONFLICT');
-  return matches[0]||null;
 }
 // Static share snapshot is an identity/image fallback only, never an Offer source.
 async function preparedProduct(id) {
@@ -124,18 +41,25 @@ async function preparedProduct(id) {
 }
 
 async function loadProduct(request,id) {
-  const [cms,seed]=await Promise.allSettled([liveCMS(id),liveSeed(id)]);
-  // Even if seed lookup fails, a hidden CMS document must never be resurrected.
-  if(cms.status==='fulfilled'&&cms.value.product&&!visible(cms.value.product)) return {product:null,state:'hidden',trusted:false};
-  if(cms.status==='fulfilled'&&seed.status==='fulfilled'){
-    const current=cms.value.product?{...(seed.value||{}),...cms.value.product,id}:seed.value;
-    if(!current) return {product:null,state:'missing',trusted:false};
-    if(!visible(current)) return {product:null,state:'hidden',trusted:false};
-    return {product:current,state:cms.value.direct?'cms':'legacy-or-seed',trusted:cms.value.direct};
+  try {
+    const response=await fetch(ORIGIN+'/.netlify/functions/seo-product?id='+encodeURIComponent(id),{
+      headers:{Accept:'application/json','Cache-Control':'no-cache'},redirect:'error',signal:AbortSignal.timeout(5000)});
+    if(!response.ok)throw Error('CATALOG_UNAVAILABLE');
+    const loaded=await response.json();
+    if(!['hidden','missing','cms','legacy-or-seed','unverified'].includes(loaded?.state))throw Error('BRIDGE_INVALID');
+    if(['hidden','missing'].includes(loaded.state))return {product:null,state:loaded.state,projection:null};
+    if(!loaded.product||String(loaded.product.id)!==id)throw Error('BRIDGE_INVALID');
+    const q=loaded.projection;
+    let projection=null;
+    if(loaded.state==='cms'&&q?.hasVariants===true)projection={hasVariants:true,offers:[]};
+    else if(loaded.state==='cms'&&q?.hasVariants===false&&Array.isArray(q.offers)&&q.offers.length===1){
+      const o=q.offers[0];
+      if(Number.isSafeInteger(o?.price)&&o.price>0&&o.price<=1_000_000_000&&[null,0,1].includes(o.quantity))projection=q;
+    }
+    return {product:loaded.product,state:loaded.state,projection};
+  } catch {
+    return {product:await preparedProduct(id),state:'unverified',projection:null};
   }
-  // Preserve link preview during outages, but never publish stale commercial claims.
-  const ready=cms.status==='fulfilled'&&cms.value.product?cms.value.product:await preparedProduct(id);
-  return {product:ready,state:'unverified',trusted:false};
 }
 function shareImage(photo,id,product) {
   if (!photo) return {url:'',kind:'missing'};
@@ -190,9 +114,7 @@ function productJsonLd(product,id,photo,projection) {
     availability:'https://schema.org/'+(offer.quantity>0?'InStock':'OutOfStock')};
   return JSON.stringify(data).replace(/</g,'\\u003c').replace(/&/g,'\\u0026').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 }
-function pageTags(product,id, photo, trusted) {
-  let projection=null;
-  if(trusted){try{projection=describeCatalogOffers(product);}catch{/* Omit uncertain commercial claims. */}}
+function pageTags(product,id, photo, projection) {
   const title = plain(product.nama || product.name || 'Produk ImamStore', 90) + ' | ImamStore';
   const descr = [plain(product.deskripsi || product.description || '',150),'Lihat foto, varian dan ulasan di ImamStore.'].filter(Boolean).join(' ').slice(0,250);
   // The real product content is currently at the query URL. /p/<id>/ redirects there.
@@ -317,7 +239,7 @@ export default async function productOpenGraph(request,context) {
     return new Response(original.body,{status:original.status,headers});
   }
   const photo=photoSource(product);
-  const meta=pageTags(product,id,photo,loaded.trusted);
+  const meta=pageTags(product,id,photo,loaded.projection);
   const originResponse=await context.next();
   if (!originResponse.ok || !(originResponse.headers.get('content-type')||'').includes('text/html')) return originResponse;
   const html=await originResponse.text();
