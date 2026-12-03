@@ -1,7 +1,7 @@
 /* ImamStore R44 — explicit, free membership. Never equates Follow with Membership. */
 (()=>{'use strict';
  const ENDPOINT='/.netlify/functions/store-membership';
- let current={uid:'',known:false,active:false,status:'none'},requestSerial=0,busy=false,opened=false,overview=null,overviewLoading=false,overviewSerial=0;
+ let current={uid:'',known:false,active:false,status:'none'},requestSerial=0,busy=false,opened=false,overview=null,overviewLoading=false,overviewSerial=0,reminders=null;
  const $=id=>document.getElementById(id);
  const auth=()=>{try{return window.firebase?.auth?.()}catch{return null}};
  const account=()=>{const u=auth()?.currentUser;return u&&!u.isAnonymous?u:null};
@@ -12,8 +12,9 @@
   MEMBERSHIP_SERVICE_UNAVAILABLE:'Layanan membership belum tersedia. Silakan coba lagi.'});
  const initial=uid=>({uid,known:false,active:false,status:'none'});
  function notify(){window.dispatchEvent(new CustomEvent('imamstore:membership-state',{detail:{...current}}));}
- function set(status,uid){if(account()?.uid!==uid)return false;current={...status,uid,known:true,active:status.active===true};notify();render();return true}
- function invalidate(){++requestSerial;++overviewSerial;overview=null;overviewLoading=false;message('');current=initial(account()?.uid||'');notify();render()}
+ function clearReminders(){reminders=null;window.dispatchEvent(new Event('imamstore:membership-reminders'));}
+ function set(status,uid){if(account()?.uid!==uid)return false;current={...status,uid,known:true,active:status.active===true};if(!current.active)clearReminders();notify();render();return true}
+ function invalidate(){++requestSerial;++overviewSerial;overview=null;overviewLoading=false;clearReminders();message('');current=initial(account()?.uid||'');notify();render()}
  async function api(action,extra={}){
   const user=account();if(!user)throw new Error('AUTH_REQUIRED');
   const token=await user.getIdToken();
@@ -54,7 +55,9 @@
   const serial=++overviewSerial;overviewLoading=true;overview=null;render();
   try{const data=await api('overview');if(serial!==overviewSerial||uid!==account()?.uid||!opened)return;
    if(!data||![data.completed,data.verified,data.scanned,data.savings].every(v=>Number.isSafeInteger(v)&&v>=0)||data.verified>data.completed||data.completed>data.scanned||data.scanned>100)throw Error('INVALID_OVERVIEW');overview=data;
-  }catch{if(serial===overviewSerial&&uid===account()?.uid&&opened)overview={error:true}}
+   reminders=data.active===true&&current.active&&current.uid===uid&&Array.isArray(data.offers)?{uid,active:true,at:Date.now(),offers:data.offers.slice(0,5).map(o=>({name:o?.name,expiresOn:o?.expiresOn}))}:null;
+   window.dispatchEvent(new Event('imamstore:membership-reminders'));
+  }catch{if(serial===overviewSerial&&uid===account()?.uid&&opened){overview={error:true};clearReminders()}}
   finally{if(serial===overviewSerial){overviewLoading=false;render()}}
  }
  function renderOverview(body){
@@ -114,5 +117,5 @@
  function bindAuth(){const a=auth();if(!a?.onAuthStateChanged){setTimeout(bindAuth,350);return}
   a.onAuthStateChanged(()=>invalidate());}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{mount();bindAuth()},{once:true});else{mount();bindAuth()}
- window.imamstoreMembership=Object.freeze({status,open,getState:()=>({...current})});
+ window.imamstoreMembership=Object.freeze({status,open,getState:()=>({...current}),getReminderSnapshot:()=>reminders&&current.active&&current.uid===account()?.uid&&reminders.uid===current.uid?{...reminders,offers:reminders.offers.map(o=>({...o}))}:null});
 })();

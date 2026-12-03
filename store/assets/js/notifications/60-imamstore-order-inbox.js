@@ -9,15 +9,15 @@
  const STORAGE='imamsales:r12:reviewed:'; // keep existing R12A read flags
  const root=document.createElement('section');
  root.id=ID;
- root.setAttribute('aria-label','Notifikasi pesanan');
+ root.setAttribute('aria-label','Notifikasi ImamStore');
  root.innerHTML=`
-  <button type="button" class="imam-r12-bell" hidden aria-label="Notifikasi pesanan" aria-haspopup="dialog" aria-expanded="false">
+  <button type="button" class="imam-r12-bell" hidden aria-label="Notifikasi ImamStore" aria-haspopup="dialog" aria-expanded="false">
    <i class="fa-solid fa-bell" aria-hidden="true"></i>
    <span class="imam-r12-count" hidden></span>
   </button>
-  <section class="imam-r12-panel" role="dialog" aria-label="Notifikasi Pesanan" hidden>
-   <div class="imam-r12-head"><strong>Notifikasi Pesanan</strong><button class="imam-r12-x" type="button" aria-label="Tutup notifikasi"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
-   <p class="imam-r12-sub">Kabar pesanan yang belum kamu lihat. Kamu bisa memberikan ulasan kapan saja lewat Pesanan Saya.</p>
+  <section class="imam-r12-panel" role="dialog" aria-label="Notifikasi ImamStore" hidden>
+   <div class="imam-r12-head"><strong>Notifikasi</strong><button class="imam-r12-x" type="button" aria-label="Tutup notifikasi"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+   <p class="imam-r12-sub">Kabar pesanan dan pengingat promo member.</p>
    <div class="imam-r12-items" role="list"></div>
   </section>
   <div class="imam-r12-toast" role="status" aria-live="polite" hidden></div>`;
@@ -46,6 +46,8 @@
  #imamOrderInboxR12 button:focus-visible{outline:3px solid #8cc63f;outline-offset:2px}
  @media(prefers-reduced-motion:reduce){#imamOrderInboxR12 button{transition:none}}
  @media(max-width:390px){#imamOrderInboxR12{left:12px}#imamOrderInboxR12 .imam-r12-panel,#imamOrderInboxR12 .imam-r12-toast{width:calc(100vw - 24px)}}
+ #imamOrderInboxR12 .imam-r61c-label{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.02em;color:#527b30;background:#eff6e5;border-radius:7px;padding:5px 8px;justify-self:start}
+ #imamOrderInboxR12 .imam-r61c-meta{font-size:12px;color:#667465}
  #imamOrderInboxR12 [hidden]{display:none}`;
  document.head.append(style);
  document.body.append(root);
@@ -56,11 +58,61 @@
  const toast=root.querySelector('.imam-r12-toast');
  const close=root.querySelector('.imam-r12-x');
  let uid='',unsubscribe=null,history=[],statuses=new Map(),bootstrapped=false,listenerAuth=null;
- let verifiedPage=null,feedError=null;
+ let verifiedPage=null,feedError=null,generation=0,progress=null;
  const volatileReads=new Map(); // fallback if storage is unavailable
  const validId=x=>/^[A-Za-z0-9_-]{1,120}$/.test(String(x||''));
  const orderId=o=>String(o?.orderId||'');
  const completed=o=>String(o?.status||'').toLowerCase()==='completed';
+ // R61C pure helpers: store status codes only, never customer or item details.
+ const PROGRESS='imamsales:r61c:progress:',PROMO_READ='imamsales:r61c:promo-read:';
+ const PROGRESS_LABELS=Object.freeze({confirmed:'Pesanan dikonfirmasi',processing:'Pesanan diproses',packed:'Pesanan dikemas',shipped:'Pesanan dikirim',delivered:'Pesanan tercatat terkirim',cancelled:'Pesanan dibatalkan',expired:'Batas pembayaran berakhir'});
+ const canonicalStatus=value=>{const x=String(value||'').toLowerCase();return x==='canceled'?'cancelled':x;};
+ const KNOWN=new Set(['checkout_created','pending','completed',...Object.keys(PROGRESS_LABELS)]);
+ const isoDay=now=>new Date(now+7*3600000).toISOString().slice(0,10);
+ function cleanProgress(value){
+  const result=Object.create(null);
+  if(!value||typeof value!=='object'||Array.isArray(value))return result;
+  for(const [id,v] of Object.entries(value).slice(0,11))if(validId(id)&&v&&KNOWN.has(v.status))result[id]={status:v.status,unread:v.unread===true&&Object.hasOwn(PROGRESS_LABELS,v.status)};
+  return result;
+ }
+ function nextProgress(prior,latest,owner){
+  const result=Object.create(null);const old=cleanProgress(prior);
+  for(const o of latest.slice(0,11)){
+   const id=orderId(o),status=canonicalStatus(o.status);if(o.uid!==owner||!validId(id)||!KNOWN.has(status))continue;
+   const before=old[id];result[id]={status,unread:!!(Object.hasOwn(PROGRESS_LABELS,status)&&before&&(before.status!==status||before.unread))};
+  }
+  return result;
+ }
+ function cleanOffers(snapshot,owner,now=Date.now()){
+  if(!snapshot||snapshot.uid!==owner||snapshot.active!==true||!Number.isSafeInteger(snapshot.at)||snapshot.at>now||now-snapshot.at>15*60000||!Array.isArray(snapshot.offers))return [];
+  const today=isoDay(now),until=isoDay(now+7*86400000),seen=new Set(),result=[];
+  for(const o of snapshot.offers.slice(0,5)){
+   if(typeof o?.name!=='string'||!o.name.trim()||o.name.length>200||typeof o.expiresOn!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(o.expiresOn)||o.expiresOn<today||o.expiresOn>until)continue;
+   const key=JSON.stringify([o.name,o.expiresOn]);if(seen.has(key))continue;seen.add(key);result.push({key,name:o.name,expiresOn:o.expiresOn});
+  }return result;
+ }
+ // End R61C pure helpers.
+ const currentOwner=()=>{try{const u=window.firebase?.auth?.()?.currentUser;return u&&!u.isAnonymous?u.uid:''}catch{return ''}};
+ const readLocal=key=>{try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}};
+ const writeLocal=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{}};
+ let promoSeen=new Set();
+ const promoRead=()=>{const x=readLocal(PROMO_READ+uid);return new Set([...(Array.isArray(x)?x.filter(v=>typeof v==='string'&&v.length<=500).slice(-40):[]),...promoSeen]);};
+ function promoItems(){const seen=promoRead();return cleanOffers(window.imamstoreMembership?.getReminderSnapshot?.(),uid).filter(x=>!seen.has(x.key));}
+ function progressItems(){return Object.entries(progress||{}).filter(([,v])=>v.unread);}
+ function closePanel(){panel.hidden=true;bell.setAttribute('aria-expanded','false');hideToast();}
+ function addNotice(label,title,copy,actionLabel,action,dismiss){
+  const card=document.createElement('article');card.className='imam-r12-item';card.setAttribute('role','listitem');
+  const tag=document.createElement('span');tag.className='imam-r61c-label';tag.textContent=label;
+  const heading=document.createElement('strong');heading.textContent=title;
+  const text=document.createElement('p');text.textContent=copy;
+  const actions=document.createElement('div');actions.className='imam-r12-actions';
+  const a=document.createElement('button');a.type='button';a.textContent=actionLabel;a.onclick=action;
+  const b=document.createElement('button');b.type='button';b.textContent='Tandai dibaca';b.onclick=dismiss;
+  actions.append(a,b);card.append(tag,heading,text,actions);items.append(card);
+ }
+ function seeProgress(id,owner){if(owner!==uid||owner!==currentOwner()||!progress?.[id])return;progress[id].unread=false;writeLocal(PROGRESS+uid,progress);render();}
+ function seePromo(key,owner){if(owner!==uid||owner!==currentOwner())return;promoSeen.add(key);writeLocal(PROMO_READ+uid,[...promoRead()].slice(-40));render();}
+
  const firstProduct=o=>Array.isArray(o?.items)?o.items.find(x=>validId(x?.productId))||null:null;
  function readMap(id){
   let disk={};try{const data=JSON.parse(localStorage.getItem(STORAGE+id)||'{}');if(data&&typeof data==='object'&&!Array.isArray(data))disk=data}catch{}
@@ -70,16 +122,21 @@
  function pendingItems(){const read=readMap(uid);return history.filter(o=>completed(o)&&read[orderId(o)]!=='read')}
  function hideToast(){toast.hidden=true;toast.replaceChildren();toast.dataset.orderId=''}
  function render(){
-  const pending=pendingItems();
-  count.hidden=!pending.length;
-  count.textContent=pending.length>9?'9+':String(pending.length);
-  bell.setAttribute('aria-label',pending.length?`${pending.length} notifikasi pesanan baru`:'Notifikasi pesanan');
+  if(!uid||currentOwner()!==uid){items.replaceChildren();bell.hidden=true;count.hidden=true;closePanel();return;}
+  const pending=pendingItems(),updates=progressItems(),promos=promoItems(),total=pending.length+updates.length+promos.length;
+  count.hidden=!total;
+  count.textContent=total>9?'9+':String(total);
+  bell.setAttribute('aria-label',total?`${total} notifikasi baru`:'Notifikasi ImamStore');
   // The bell is an unread indicator, not a permanent floating widget.
-  bell.hidden=!uid||!pending.length;
+  bell.hidden=!uid||!total;
   items.replaceChildren();
-  if(!pending.length){
+  if(!total){
+   closePanel();
    const empty=document.createElement('p');empty.className='imam-r12-empty';empty.textContent='Semua pemberitahuan sudah dilihat. Riwayat pesanan tetap tersedia di Pesanan Saya.';items.append(empty);return;
   }
+  const owner=uid;
+  for(const [id,v] of updates)addNotice('PESANAN',PROGRESS_LABELS[v.status],'Pesanan #'+id+'. Lihat status terakhir di Pesanan Saya.','Lihat pesanan',()=>{if(owner!==currentOwner())return;seeProgress(id,owner);closePanel();window.nexaiOpenOrders?.();},()=>seeProgress(id,owner));
+  for(const offer of promos)addNotice('MEMBERSHIP',offer.name,'Promo tercatat berlaku sampai '+offer.expiresOn.split('-').reverse().join('/')+'. Kuota dan kelayakan tetap diperiksa saat digunakan.','Lihat membership',()=>{if(owner!==currentOwner())return;seePromo(offer.key,owner);closePanel();window.imamstoreMembership?.open?.();},()=>seePromo(offer.key,owner));
   for(const order of pending){
    const product=firstProduct(order);
    const card=document.createElement('article');card.className='imam-r12-item';card.setAttribute('role','listitem');
@@ -94,12 +151,13 @@
    actions.append(action,dismiss);card.append(title,body,actions);items.append(card);
   }
  }
- function markSeen(order){if(!uid)return;const key=orderId(order);if(!key)return;
+ function markSeen(order){if(!uid||uid!==currentOwner()||order.uid!==uid)return;const key=orderId(order);if(!key)return;
   const map=readMap(uid);map[key]='read';writeMap(uid,map);
   if(toast.dataset.orderId===key)hideToast();
   render();
  }
  function openReview(order){
+  if(!uid||uid!==currentOwner()||order.uid!==uid)return;
   const product=firstProduct(order);
   markSeen(order);
   panel.hidden=true;bell.setAttribute('aria-expanded','false');hideToast();
@@ -121,20 +179,21 @@
  }
  function reset(){
   if(unsubscribe){try{unsubscribe()}catch{}}unsubscribe=null;
-  uid='';history=[];statuses.clear();bootstrapped=false;verifiedPage=null;feedError=null;
+  ++generation;uid='';history=[];statuses.clear();bootstrapped=false;verifiedPage=null;feedError=null;progress=null;promoSeen=new Set();
   hideToast();items.replaceChildren();count.hidden=true;bell.hidden=true;panel.hidden=true;bell.setAttribute('aria-expanded','false');
  }
  function subscribe(user){
   if(user?.uid&&user.uid===uid&&unsubscribe)return;
   reset();if(!user||user.isAnonymous||!window.firebase?.firestore||!window.firebase?.auth)return;
-  uid=user.uid;const subscribedUid=uid;
+  uid=user.uid;const subscribedUid=uid,epoch=generation;progress=null; // wait for a server-confirmed page
   // Shared, server-confirmed newest page for both the inbox and Pesanan Saya.
   // One look-ahead document supports accurate ten-at-a-time pagination.
   const query=firebase.firestore().collection('orders').where('uid','==',uid).orderBy('createdAt','desc').limit(11);
   unsubscribe=query.onSnapshot({includeMetadataChanges:false},snapshot=>{
-   if(uid!==subscribedUid||firebase.auth().currentUser?.uid!==subscribedUid||snapshot.metadata?.fromCache||snapshot.metadata?.hasPendingWrites)return;
+   if(epoch!==generation||uid!==subscribedUid||currentOwner()!==subscribedUid||snapshot.metadata?.fromCache||snapshot.metadata?.hasPendingWrites)return;
    verifiedPage={docs:Array.from(snapshot.docs),receivedAt:Date.now()};feedError=null;
-   const latest=snapshot.docs.map(doc=>({...doc.data(),orderId:doc.data().orderId||doc.id}));
+   const latest=snapshot.docs.map(doc=>({...doc.data(),orderId:doc.data().orderId||doc.id})).filter(o=>o.uid===subscribedUid);
+   progress=nextProgress(progress??readLocal(PROGRESS+uid),latest,uid);writeLocal(PROGRESS+uid,progress);
    const transitions=[];
    for(const data of latest){
     const key=orderId(data),now=String(data.status||'').toLowerCase(),previous=statuses.get(key);
@@ -151,16 +210,20 @@
    if(transitions.length){if(!panel.hidden)hideToast();else showToast(transitions[0]);}
    bootstrapped=true;
   },error=>{
-   feedError=String(error?.code||'unknown');verifiedPage=null;
+   if(epoch!==generation||uid!==subscribedUid||currentOwner()!==subscribedUid)return;
+   feedError=String(error?.code||'unknown');verifiedPage=null;progress=null;history=[];
    console.warn('[ImamStore] order feed error',feedError);
    window.dispatchEvent(new CustomEvent('imamstore:order-feed-error',{detail:{uid:subscribedUid,code:feedError}}));
-   hideToast();count.hidden=true;bell.hidden=true;
+   hideToast();render();
   });
  }
- bell.onclick=()=>{if(bell.hidden)return;panel.hidden=!panel.hidden;bell.setAttribute('aria-expanded',String(!panel.hidden));hideToast()};
+ bell.onclick=()=>{if(bell.hidden)return;render();if(bell.hidden)return;panel.hidden=!panel.hidden;bell.setAttribute('aria-expanded',String(!panel.hidden));hideToast()};
  close.onclick=()=>{panel.hidden=true;bell.setAttribute('aria-expanded','false')};
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden){panel.hidden=true;bell.setAttribute('aria-expanded','false');if(!bell.hidden)bell.focus()}});
- window.addEventListener('storage',e=>{if(uid&&e.key===STORAGE+uid){volatileReads.delete(uid);render();if(!pendingItems().length)hideToast()}});
+ window.addEventListener('storage',e=>{if(!uid||uid!==currentOwner())return;if(e.key===STORAGE+uid){volatileReads.delete(uid);render();if(!pendingItems().length)hideToast()}else if(e.key===PROGRESS+uid&&verifiedPage&&progress){const incoming=cleanProgress(readLocal(PROGRESS+uid));for(const [id,v] of Object.entries(progress))if(incoming[id]?.status===v.status&&incoming[id].unread===false)v.unread=false;render();}else if(e.key===PROMO_READ+uid)render();});
+ window.addEventListener('imamstore:membership-reminders',()=>render());
+ window.addEventListener('imamstore:membership-state',()=>render());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
  function connect(){
   if(window.firebase?.auth?.())listenerAuth=firebase.auth().onAuthStateChanged(subscribe);
   else setTimeout(connect,600);

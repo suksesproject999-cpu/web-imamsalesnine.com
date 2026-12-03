@@ -578,7 +578,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!invoice.hidden)
 const actions=document.querySelector('.hero-actions')||document.querySelector('.store-actions');
 if(actions&&!document.getElementById('nexaiOrdersLauncher')){const b=el('button','nexai-orders-open','Pesanan Saya');b.id='nexaiOrdersLauncher';b.type='button';b.addEventListener('click',open);actions.append(b)}
 if(!document.querySelector('script[data-imamstore-notifications-r12]')){
- const s=document.createElement('script');s.src='/assets/js/notifications/60-imamstore-order-inbox.js';
+ const s=document.createElement('script');s.src='/assets/js/notifications/60-imamstore-order-inbox.js?v=R61C-20261203';
  s.dataset.imamstoreNotificationsR12='1';document.head.appendChild(s);
 }
 if(new URLSearchParams(location.search).get('orders')==='1'){open()}
