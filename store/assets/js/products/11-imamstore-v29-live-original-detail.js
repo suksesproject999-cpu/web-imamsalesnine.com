@@ -135,6 +135,52 @@ function imageOf(x){const v=typeof x==='string'?x:(x?.url||x?.src||x?.gambar||''
 function adapt(p){const raw=p.harga;const n=Number(typeof raw==='object'?raw?.normal:raw);const promo=Number(typeof raw==='object'?raw?.promo:p.hargaPromo);const v=Array.isArray(p.varian)?p.varian.map(x=>typeof x==='string'?x:String(x?.nama||x?.name||x?.label||x?.warna||'')).filter(Boolean):[];const pictures=[...(Array.isArray(p.gallery)?p.gallery:[]),...(Array.isArray(p.galeri)?p.galeri:[]),...(Array.isArray(p.images)?p.images:[])].map(imageOf).filter(Boolean);return {...p,id:String(p.id),nama:String(p.nama||''),gambar:imageOf(p.gambar),gallery:pictures,harga:{normal:Number.isFinite(n)?n:0,promo:Number.isFinite(promo)&&promo>0?promo:null},varian:v,stok:typeof p.stok==='object'&&p.stok?p.stok:{status:Number(p.stok)===0?'Habis':'Ready',jumlah:p.stok},garansi:p.garansi||{},spesifikasi:p.spesifikasi||{},views:Number(p.views)||0,terjual:Number(p.terjual)||0}}
 /* Detail first paint uses the same authoritative price resolver as purchase sheet.
  * A product can have no parent price while each SKU has a valid price. */
+/* R59: explicit, product-wide fitment; no fuzzy or inferred compatibility. */
+function r59FitKey(v){return v.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');}
+function r59FitRows(value){
+ if(value===undefined)return [];
+ if(!Array.isArray(value)||value.length>40)throw Error('Kecocokan kendaraan: maksimal 40 baris.');
+ const rows=[],seen=new Set();
+ for(const [i,row] of value.entries()){
+  const bad=()=>{throw Error('Kecocokan kendaraan baris '+(i+1)+': merek, model dan rentang tahun wajib valid.');};
+  if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).sort().join(',')!=='brand,from,model,note,to')bad();
+  for(const [key,max] of [['brand',60],['model',100],['note',200]]){
+   const v=row[key];if(typeof v!=='string'||v.length>max||/[<>|\u0000-\u001f\u007f]/.test(v)||(key!=='note'&&!v.trim()))bad();
+  }
+  if(!Number.isInteger(row.from)||!Number.isInteger(row.to)||row.from<1900||row.to>2100||row.from>row.to)bad();
+  const normalized={brand:row.brand.trim(),model:row.model.trim(),from:row.from,to:row.to,note:row.note.trim()};
+  const k=JSON.stringify([r59FitKey(normalized.brand),r59FitKey(normalized.model),normalized.from,normalized.to]);
+  if(seen.has(k)||rows.some(r=>r59FitKey(r.brand)===r59FitKey(normalized.brand)&&r59FitKey(r.model)===r59FitKey(normalized.model)&&r.from<=normalized.to&&normalized.from<=r.to))throw Error('Kecocokan kendaraan baris '+(i+1)+': rentang tahun duplikat atau bertumpuk.');
+  seen.add(k);rows.push(normalized);
+ }
+ return rows;
+}
+function r59FitMatch(rows,brand,model,year){
+ if(!rows.length||typeof brand!=='string'||typeof model!=='string'||!brand.trim()||!model.trim()||typeof year!=='string'||!/^\d{4}$/.test(year.trim())||Number(year)<1900||Number(year)>2100)return {kind:'unknown',rows:[]};
+ const matching=rows.filter(r=>r59FitKey(r.brand)===r59FitKey(brand)&&r59FitKey(r.model)===r59FitKey(model)&&Number(year)>=r.from&&Number(year)<=r.to);
+ return {kind:matching.length?'listed':'unlisted',rows:matching};
+}
+function r59FitEscape(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function r59FitSafe(p){try{return r59FitRows(p?.aplikasi?.vehicleCompatibility);}catch{return [];}}
+function r59FitMarkup(p){
+ const rows=r59FitSafe(p),e=r59FitEscape;
+ if(!rows.length)return '';
+ return `<div class="nine-detail-divider"></div><section class="nine-description" aria-label="Kecocokan kendaraan"><div class="nine-section-head">Kecocokan Kendaraan</div><p>Data kecocokan dari toko. Periksa tipe, soket dan spesifikasi kendaraan sebelum membeli.</p><details><summary>Daftar kendaraan (${rows.length})</summary><div class="nine-spec-list">${rows.map(r=>`<div class="nine-spec-item"><span>${e(r.brand)} ${e(r.model)}</span><strong>${r.from}–${r.to}${r.note?' · '+e(r.note):''}</strong></div>`).join('')}</div></details><div><label for="r59FitBrand">Merek</label><input id="r59FitBrand" type="text" maxlength="60" placeholder="Contoh: Honda" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;margin:4px 0 8px;padding:8px;border:1px solid #ccc;border-radius:6px"><label for="r59FitModel">Model / tipe</label><input id="r59FitModel" type="text" maxlength="100" placeholder="Contoh: Vario 125" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;margin:4px 0 8px;padding:8px;border:1px solid #ccc;border-radius:6px"><label for="r59FitYear">Tahun</label><input id="r59FitYear" type="text" inputmode="numeric" maxlength="4" placeholder="2022" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;margin:4px 0 8px;padding:8px;border:1px solid #ccc;border-radius:6px"><button type="button" data-r59-fit-check class="nine-detail-link"><span>Cek kecocokan</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button><p id="r59FitResult" role="status" aria-live="polite"></p></div></section>`;
+}
+function r59FitSync(p){
+ const slot=host.querySelector('#r59FitSlot');if(!slot)return;
+ const rows=r59FitSafe(p),signature=JSON.stringify(rows);
+ if(slot.dataset.fitSignature===signature)return;
+ slot.innerHTML=r59FitMarkup(p);slot.dataset.fitSignature=signature;slot.hidden=!rows.length;
+}
+function r59FitCheck(){
+ const result=host.querySelector('#r59FitResult');if(!result)return;
+ const p=currentProduct,rows=r59FitSafe(p);
+ const value=id=>host.querySelector('#'+id)?.value||'';
+ const match=r59FitMatch(rows,value('r59FitBrand'),value('r59FitModel'),value('r59FitYear'));
+ result.textContent=match.kind==='listed'?'Terdaftar sesuai data toko. '+match.rows.map(r=>r.note).filter(Boolean).join(' / ')+' Pastikan tipe dan soket sesuai.':match.kind==='unlisted'?'Kendaraan belum tercantum. Hubungi toko untuk memastikan kecocokan.':'Isi merek, model dan tahun yang valid.';
+}
+
 function resolveDetailFirstPrice(product,variant){
  let source=window.imamstoreActiveProduct;
  if(!source||String(source.id)!==String(product.id)){
@@ -268,6 +314,7 @@ let html = `
         <div class="nine-detail-divider"></div>
         <button type="button" class="nine-detail-link" onclick="nineOpenSpecs()"><span>Spesifikasi Produk</span><i class="fa-solid fa-chevron-right"></i></button>
         <div class="nine-detail-divider"></div>
+        <div id="r59FitSlot" hidden></div>
         <section class="nine-description"><div class="nine-section-head">Deskripsi Produk</div><div class="nine-description-text" id="nineDescription">${product.deskripsi || "Belum ada deskripsi."}</div><button type="button" id="nineDescToggle" onclick="nineToggleDescription()">Selengkapnya <i class="fa-solid fa-chevron-down"></i></button></section>
       </div>
     </div>
@@ -437,6 +484,7 @@ stroke-linejoin="round">
 `;
 
 renderPage(html, false);
+r59FitSync(product);
 document.dispatchEvent(new CustomEvent('imamstore:bundle-detail',{detail:{id:String(product.id)}}));
 
 const stickyPrice = document.getElementById("stickyPrice");
@@ -733,7 +781,9 @@ function updateOriginalSticky(){
  host.querySelectorAll('#stickyQty').forEach(x=>x.textContent=selectedQty);
 }
 // Keep the original layout but make share, wishlist, and product search usable.
+host.addEventListener('input',e=>{if(['r59FitBrand','r59FitModel','r59FitYear'].includes(e.target?.id)){const result=host.querySelector('#r59FitResult');if(result)result.textContent='';}});
 host.addEventListener('click',async e=>{
+ if(e.target.closest('[data-r59-fit-check]')){e.preventDefault();e.stopPropagation();r59FitCheck();return;}
  const wish=e.target.closest('.wishlist-btn');if(wish){e.preventDefault();e.stopPropagation();window.toggleWishlist(activeProduct()?.id);return}
  const share=e.target.closest('[data-share-product]');if(share){e.preventDefault();const p=activeProduct();if(!p)return;window.imamstoreShareChoices?.open(p,share);return}
 },true);
@@ -772,6 +822,8 @@ function syncOpenDetailGalleryFromCms(){
  const data=adapt(raw);
  currentProduct.gambar=data.gambar;
  currentProduct.gallery=data.gallery;
+ currentProduct.aplikasi=data.aplikasi;
+ r59FitSync(currentProduct);
  if(String(window.imamstoreActiveProduct?.id??'')===id)window.imamstoreActiveProduct=raw;
  // Sebelum sinkron harga yang sudah ada berjalan, pastikan varian yang dipilih
  // memang ada pada katalog CMS terbaru. Tidak menambah fetch/listener/timer.
