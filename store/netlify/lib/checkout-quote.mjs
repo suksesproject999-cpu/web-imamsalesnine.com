@@ -84,14 +84,16 @@ function flashActive(p, now) {
   if (start===null || end===null || end<=start || now<start || now>=end) return false;
   return amount(f.price)>0;
 }
-function baseQuote(p, now) {
+function baseQuote(p, now, allowVariantPrice=false) {
   const normal=amount(p?.harga?.normal??p?.harga);
   const promo=amount(p?.harga?.promo??p?.hargaPromo);
   const regular=promotionalRegular(normal,promo,p?.promoRule,now);
   const campaign=flashActive(p, now);
   const useFlash=campaign && amount(p.flashSale.price)<regular;
   const price=useFlash?amount(p.flashSale.price):regular;
-  if (!Number.isSafeInteger(price) || price<=0) fail('PRICE_UNAVAILABLE');
+  // R55: the parent may have zero price only when a real SKU was resolved.
+  // quoteVariant still verifies the final effective SKU price strictly.
+  if (!Number.isSafeInteger(price) || price<0 || (price===0 && !allowVariantPrice)) fail('PRICE_UNAVAILABLE');
   return {normal:Math.max(normal,price), regular, price, flash:useFlash, campaign};
 }
 function label(v) {
@@ -113,7 +115,7 @@ function variantFor(p, requested) {
   return {variantId:requested,name,record};
 }
 function quoteVariant(p, variant, now) {
-  const base=baseQuote(p,now), v=variant.record;
+  const v=variant.record, base=baseQuote(p,now,Boolean(v));
   if (!v) return base;
   let normal=base.normal, regular=base.price;
   const explicitNormal=amount(v?.harga?.normal??v.hargaNormal??v.normal??v.priceNormal);
