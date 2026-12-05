@@ -2,7 +2,7 @@ import {route,sameOriginPost,configuration,json,respond} from './_shared/promo-s
 import {registry,RegistryError} from './_shared/promo-studio-registry.mjs';
 import {productionAdmin} from './_shared/promo-studio-admin-auth.mjs';
 const PATH='/admin-v5/studio-access';
-export const config={path:PATH,rateLimit:{windowLimit:30,windowSize:60,aggregateBy:['ip','domain']}};
+export const config={path:'/admin-v5/studio-access',rateLimit:{windowLimit:30,windowSize:60,aggregateBy:['ip','domain']}};
 async function smallJson(request){
  if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||'')||!request.body)throw new RegistryError(400);
  const reader=request.body.getReader();const chunks=[];let size=0;
