@@ -16,7 +16,7 @@ const active=(j,t)=>j&&['queued','running'].includes(j.status)&&t-j.created<AGE;
 function roll(d,t){const day=new Date(t+7*3600000).toISOString().slice(0,10);if(d.day!==day){d.day=day;d.counts={};d.used=0;}}
 function remaining(d,w,t){roll(d,t);return Math.max(0,Math.min((w.role==='owner'?d.ownerLimit:d.vipLimit)-(d.counts[w.key]||0),d.globalLimit-d.used));}
 function policy(d,w,t,env){const r={role:w.role,enabled:d.enabled,configured:configured(env),remaining:remaining(d,w,t),model:MODEL};if(w.role==='owner')r.control={enabled:d.enabled,ownerLimit:d.ownerLimit,vipLimit:d.vipLimit,globalLimit:d.globalLimit,used:d.used};return r;}
-const pub=j=>j?Object.fromEntries(['id','status','created','projectId','sceneIndex','product','aspect','duration','resolution','error','bytes','chunks'].filter(k=>Object.hasOwn(j,k)).map(k=>[k,j[k]])):null;
+const pub=j=>j?Object.fromEntries(['id','status','created','projectId','sceneIndex','product','aspect','duration','resolution','error','providerStatus','providerCode','stage','bytes','chunks'].filter(k=>Object.hasOwn(j,k)).map(k=>[k,j[k]])):null;
 async function get(s,k,init){const r=await s.getWithMetadata(k,{type:'json',consistency:'strong'});if(!r)return {data:init(),etag:null};if(r.data?.v!==1||!r.etag)throw fail(503,'STORAGE');return r;}
 async function change(s,k,init,fn){for(let i=0;i<8;i++){const {data,etag}=await get(s,k,init);if(fn(data)===false)return data;const r=await s.setJSON(k,data,etag?{onlyIfMatch:etag}:{onlyIfNew:true});if(r.modified===true)return data;if(r.modified!==false)throw fail(503,'STORAGE');}throw fail(409,'CONFLICT');}
 async function body(req,max){if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||'')||!req.body)throw fail(400,'INPUT');let size=0;const chunks=[],r=req.body.getReader();try{for(;;){const {done,value}=await r.read();if(done)break;size+=value.length;if(size>max){await r.cancel();throw fail(413,'SIZE');}chunks.push(Buffer.from(value));}}finally{r.releaseLock();}let b;try{b=JSON.parse(Buffer.concat(chunks).toString());}catch{throw fail(400,'INPUT');}if(!b||typeof b!=='object'||Array.isArray(b))throw fail(400,'INPUT');return b;}
@@ -57,7 +57,13 @@ export function createVideoHandler({open,profileOpen,call=bridge,env=process.env
  };
 }
 function prompt(j){return 'Create one realistic automotive advertising clip from the supplied approved reference image. Begin with this image composition. Keep the same adult presenter, product shape, packaging, logo, colors and details as closely as possible. Natural restrained movements, no fabricated specifications, text overlays, pricing, or extra objects. Do not invent product claims. Include discreet visible label ILUSTRASI AI throughout. Direction: '+j.prompt+'. Product: '+j.product+'. '+(j.audio==='narration'&&j.narration?'Use this exact short spoken script in '+({id:'Indonesian',en:'English',ms:'Malay'}[j.language])+', natural delivery, no extra claims: '+j.narration:'No speaking; only natural ambient sound or original subtle music.')+'.';}
-function check(r){if(!r.ok)throw fail(503,[401,403].includes(r.status)?'PROVIDER_AUTH':r.status===429?'PROVIDER_LIMIT':[400,404,422].includes(r.status)?'PROVIDER_INPUT':'PROVIDER');return r;}
+const knownCodes=new Set(['INVALID_ARGUMENT','INVALID_REQUEST','CONTENT_BLOCKED','SAFETY','PERMISSION_DENIED','UNAUTHENTICATED','RESOURCE_EXHAUSTED','RATE_LIMIT_EXCEEDED','DEADLINE_EXCEEDED','GATEWAY_TIMEOUT','INTERNAL','INTERNAL_SERVER_ERROR','API_ERROR','UNAVAILABLE','SERVICE_UNAVAILABLE','FAILED_PRECONDITION','NOT_FOUND','CANCELLED','BILLING_DISABLED','BILLING_REQUIRED','MODEL_NOT_FOUND']);
+function providerCode(d){const raw=d?.errors?.[0]?.code??d?.error?.status??d?.error?.code;const code=typeof raw==='string'?raw.split(/[\/#]/).pop().toUpperCase().replace(/-/g,'_'):'';return knownCodes.has(code)?code:'UNSPECIFIED';}
+const knownStatuses=new Set(['in_progress','pending','queued','running','completed','failed','cancelled','requires_action','requires_continuation','incomplete']);
+function statusOf(d){const v=typeof d?.status==='string'?d.status.toLowerCase():'';return knownStatuses.has(v)?v:'unknown';}
+function mapped(code,fallback){if(['CONTENT_BLOCKED','SAFETY'].includes(code))return 'PROVIDER_SAFETY';if(['INVALID_ARGUMENT','INVALID_REQUEST','MODEL_NOT_FOUND','NOT_FOUND'].includes(code))return 'PROVIDER_INPUT';if(['BILLING_DISABLED','BILLING_REQUIRED','FAILED_PRECONDITION'].includes(code))return 'PROVIDER_BILLING';if(['UNAUTHENTICATED','PERMISSION_DENIED'].includes(code))return 'PROVIDER_AUTH';if(['RESOURCE_EXHAUSTED','RATE_LIMIT_EXCEEDED'].includes(code))return 'PROVIDER_LIMIT';if(['DEADLINE_EXCEEDED','GATEWAY_TIMEOUT'].includes(code))return 'TIMEOUT';if(['INTERNAL','INTERNAL_SERVER_ERROR','API_ERROR','UNAVAILABLE','SERVICE_UNAVAILABLE'].includes(code))return 'PROVIDER_TEMP';return fallback;}
+async function check(r){if(!r.ok){let d;try{d=await responseJson(r,65536);}catch{}const code=providerCode(d);throw Object.assign(fail(503,mapped(code,[401,403].includes(r.status)?'PROVIDER_AUTH':r.status===429?'PROVIDER_LIMIT':[400,404,422].includes(r.status)?'PROVIDER_INPUT':r.status>=500?'PROVIDER_TEMP':'PROVIDER')),{providerCode:code,http:r.status});}return r;}
+function terminal(d){const st=statusOf(d),code=providerCode(d);return Object.assign(fail(503,mapped(code,st==='cancelled'?'PROVIDER_CANCELLED':st==='requires_action'||st==='requires_continuation'?'PROVIDER_ACTION':st==='incomplete'?'PROVIDER_INCOMPLETE':st==='unknown'?'PROVIDER_PROTOCOL':'PROVIDER_RESULT')),{providerStatus:st,providerCode:code});}
 async function responseJson(r,max=36*1024*1024){const reader=r.body?.getReader();if(!reader)throw fail(503,'OUTPUT');const parts=[];let n=0;try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>max){await reader.cancel();throw fail(503,'OUTPUT_SIZE');}parts.push(Buffer.from(value));}}finally{reader.releaseLock();}return JSON.parse(Buffer.concat(parts).toString());}
 export function createVideoWorker({open,env=process.env,fetcher=fetch,clock=Date.now,wait=sleep}){
  return async req=>{
@@ -66,20 +72,37 @@ export function createVideoWorker({open,env=process.env,fetcher=fetch,clock=Date
  let b;try{b=JSON.parse(raw);}catch{return;}if(!keyOK(b.key)||!uuid(b.id)||!Number.isFinite(b.at)||Math.abs(clock()-b.at)>AGE)return;
  const s=await open(),k='job-'+b.key;let claimed=false;
  const {job:j}=await change(s,k,empty,x=>{claimed=false;if(x.job?.id!==b.id||x.job.status!=='queued'||!active(x.job,clock()))return false;x.job.status='running';claimed=true;});if(!claimed)return;
- let result,err,interactionId;
- const headers={'x-goog-api-key':env.STUDIO_VIDEO_GEMINI_KEY.trim(),'Content-Type':'application/json'};
+ let result,err,interactionId,diagnostic={},stage='create',providerStatus='unknown';
+ const headers={'x-goog-api-key':env.STUDIO_VIDEO_GEMINI_KEY.trim(),'Content-Type':'application/json','Api-Revision':'2026-05-20'};
  try{
- const payload={model:MODEL,input:[{type:'image',mime_type:'image/jpeg',data:j.image},{type:'text',text:prompt(j)}],response_format:{type:'video',aspect_ratio:j.aspect,duration:j.duration+'s',resolution:j.resolution},background:true,store:true};
+ const payload={model:MODEL,generation_config:{video_config:{task:'image_to_video'}},input:[{type:'image',mime_type:'image/jpeg',data:j.image},{type:'text',text:prompt(j)}],response_format:{type:'video',aspect_ratio:j.aspect,duration:j.duration+'s',resolution:j.resolution},background:true,store:true};
  const start=await fetcher(API,{method:'POST',headers,body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(60000)});
- let d=await responseJson(check(start));if(typeof d.id==='string'&&/^[A-Za-z0-9_-]{1,250}$/.test(d.id))interactionId=d.id;
- for(let n=0;d.status!=='completed';n++){if(!['in_progress','pending','queued','running'].includes(d.status)||!interactionId)throw fail(503,'PROVIDER_RESULT');if(n>=65||clock()-j.created>12*60*1000)throw fail(503,'TIMEOUT');await wait(10000);d=await responseJson(check(await fetcher(API+'/'+encodeURIComponent(interactionId),{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(20000)})));}
+ let d=await responseJson(await check(start));if(typeof d.id==='string'&&/^[A-Za-z0-9_-]{1,250}$/.test(d.id))interactionId=d.id;
+ providerStatus=statusOf(d);
+ let transient=0,missing=0;
+ for(let n=0;;n++){
+ providerStatus=statusOf(d);
+ if(providerStatus==='completed'){
+ const out=d.steps?.filter(x=>x.type==='model_output').flatMap(x=>x.content||[]).find(x=>x.type==='video'&&x.mime_type==='video/mp4')||d.output_video;
+ if(out?.data)break;
+ if(!interactionId||missing++>=2)throw fail(503,'PROVIDER_EMPTY');
+ }else{
+ if(!['in_progress','pending','queued','running'].includes(providerStatus))throw terminal(d);
+ if(!interactionId)throw fail(503,'PROVIDER_PROTOCOL');
+ }
+ if(n>=65||clock()-j.created>12*60*1000)throw fail(503,'TIMEOUT');
+ stage='poll';await wait(10000);
+ try{d=await responseJson(await check(await fetcher(API+'/'+encodeURIComponent(interactionId),{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(20000)})));transient=0;}
+ catch(e){if((e.code==='PROVIDER_TEMP'||e.name==='TimeoutError'||e.name==='TypeError')&&transient++<2)continue;throw e;}
+ }
+ stage='output';
  const video=d.steps?.filter(x=>x.type==='model_output').flatMap(x=>x.content||[]).find(x=>x.type==='video'&&x.mime_type==='video/mp4')||d.output_video;
  const data=video?.data;if(typeof data!=='string'||data.length>Math.ceil(MAX/3)*4||!(/^[A-Za-z0-9+/]+={0,2}$/.test(data)))throw fail(503,'OUTPUT_SIZE');
  const bytes=Buffer.from(data,'base64');if(bytes.length<24||bytes.length>MAX||bytes.toString('base64')!==data||bytes.subarray(4,8).toString()!=='ftyp')throw fail(503,'OUTPUT');
  const written=await s.setJSON(clipKey(b.key,j.id),{v:1,id:j.id,data},{onlyIfNew:true});if(written.modified!==true)throw fail(503,'STORAGE');result={bytes:bytes.length,chunks:Math.ceil(data.length/CHUNK)};
- }catch(e){err=e.code||'PROVIDER';}
+ }catch(e){err=e.code||'PROVIDER';diagnostic={stage,providerStatus:e.providerStatus||providerStatus,providerCode:e.providerCode||'UNSPECIFIED'};console.warn('[Studio P18.1] video failure',JSON.stringify({job:j.id,error:err,...diagnostic,...(Number.isInteger(e.http)?{http:e.http}:{})}));}
  // Provider holds background interaction; delete once complete/failure where possible. Never resubmit.
  if(interactionId)try{await fetcher(API+'/'+encodeURIComponent(interactionId),{method:'DELETE',headers,redirect:'error',signal:AbortSignal.timeout(10000)});}catch{}
- let saved=false;await change(s,k,empty,x=>{saved=false;if(x.job?.id!==j.id||x.job.status!=='running')return false;x.job={...pub(x.job),...(result||{}),status:result?'done':'failed',...(err?{error:err}:{})};saved=true;});if(result&&!saved)await s.delete(clipKey(b.key,j.id));
+ let saved=false;await change(s,k,empty,x=>{saved=false;if(x.job?.id!==j.id||x.job.status!=='running')return false;x.job={...pub(x.job),...(result||{}),status:result?'done':'failed',...(err?{error:err,...diagnostic}:{})};saved=true;});if(result&&!saved)await s.delete(clipKey(b.key,j.id));
  };
 }
