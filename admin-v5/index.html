@@ -4502,6 +4502,12 @@ body.nexai-seller-workspace #sellerCenterFrame{height:100%!important;min-height:
       </button>
 
       <div class="site-menu-divider"></div>
+      <div class="site-menu-group-label">CREATIVE WORKSPACE</div>
+      <button type="button" class="site-menu-item" id="studioAccessP52Open">
+        <i class="fa-solid fa-user-shield"></i>
+        <span><b>Akses Promo Studio</b><small>Atur izin VIP, masa aktif dan riwayat akses.</small></span>
+      </button>
+      <div class="site-menu-divider"></div>
       <div class="site-menu-group-label">SYSTEM</div>
 
       <button type="button" class="site-menu-item" onclick="adminTool('refresh')">
@@ -14963,5 +14969,142 @@ syncCards();
 <script src="/admin-v5/membership-center.js?v=R61B-20261203" defer></script>
 <script src="/admin-v5/profit-intelligence.js?v=R56.2-20261203" defer></script>
 <script src="/admin-v5/product-promotions.js?v=R41-20261201" defer></script>
+<style id="studioAccessP52Style">
+#studioAccessP52{box-sizing:border-box;width:min(760px,calc(100% - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:0;border:1px solid #3b4b3c;border-radius:20px;background:#151e17;color:#eff5ef;font:14px/1.5 system-ui,sans-serif;overflow:auto;box-shadow:0 26px 80px #0006;color-scheme:dark}
+#studioAccessP52::backdrop{background:#090f0bcc;backdrop-filter:blur(4px)}
+#studioAccessP52 *{box-sizing:border-box}
+#studioAccessP52 [hidden]{display:none}
+#studioAccessP52 header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#151e17;padding:18px;border-bottom:1px solid #354438}
+#studioAccessP52 h2,#studioAccessP52 h3,#studioAccessP52 p{margin:0;color:inherit}
+#studioAccessP52 h2{font-size:21px;font-weight:800;line-height:1.3}
+#studioAccessP52 h3{font-size:15px;margin-bottom:10px;font-weight:750}
+#studioAccessP52 .sa-eyebrow{color:#a5d65c;letter-spacing:.1em;font-size:10px;font-weight:800}
+#studioAccessP52 .sa-body{padding:18px;display:grid;gap:16px}
+#studioAccessP52 .sa-muted{color:#b2c0b2;font-size:12px}
+#studioAccessP52 .sa-card{background:#1b281e;border:1px solid #39483b;border-radius:14px;padding:14px;min-width:0;overflow-wrap:anywhere}
+#studioAccessP52 .sa-warning{background:#38301d;border-color:#665323;color:#f7dfa6}
+#studioAccessP52 .sa-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+#studioAccessP52 .sa-field{display:grid;gap:5px;min-width:0}
+#studioAccessP52 label{font-weight:650;font-size:12px;color:#d4dfd3}
+#studioAccessP52 select,#studioAccessP52 input{min-width:0;width:100%;max-width:100%;min-height:44px;padding:9px 11px;color:#eff5ef;background:#111a14;border:1px solid #425445;border-radius:10px;font:inherit;font-size:16px}
+#studioAccessP52 button{border:1px solid #415344;background:#26372a;border-radius:10px;min-height:42px;padding:9px 13px;color:#eff5ef;font:inherit;font-weight:700;cursor:pointer;white-space:normal}
+#studioAccessP52 button.sa-primary{background:#a5d65c;color:#17230f;border-color:#a5d65c}
+#studioAccessP52 button.sa-danger{background:#41282a;border-color:#6b4346;color:#ffc4c6}
+#studioAccessP52 button:disabled{opacity:.45;cursor:not-allowed}
+#studioAccessP52 :focus-visible{outline:2px solid #a5d65c;outline-offset:2px}
+#studioAccessP52 .sa-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#studioAccessP52 .sa-row>*{min-width:0}
+#studioAccessP52 .sa-list{display:grid;gap:8px;margin-top:10px}
+#studioAccessP52 .sa-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid #354638;border-radius:10px;padding:10px;overflow-wrap:anywhere}
+#studioAccessP52 .sa-tag{color:#dbebd2;font-size:11px;font-weight:800;background:#314532;border-radius:8px;padding:5px 7px;white-space:normal;text-align:center}
+#studioAccessP52 .sa-secret{font-family:monospace;letter-spacing:.03em;overflow-wrap:anywhere;background:#101710;padding:10px;border-radius:8px;display:block;margin:8px 0;color:#d4f4a7}
+#studioAccessP52 .sa-events{padding-left:19px;margin:0;color:#ced9ce;font-size:12px}
+#studioAccessP52 .sa-events li{padding:5px 0;overflow-wrap:anywhere}
+@media(max-width:500px){#studioAccessP52 .sa-grid{grid-template-columns:1fr}#studioAccessP52 .sa-body,#studioAccessP52 header{padding:14px}#studioAccessP52 .sa-item{grid-template-columns:minmax(0,1fr)}}
+</style>
+<dialog id="studioAccessP52" aria-labelledby="sa52Title">
+ <header><div><span class="sa-eyebrow">IMAMSALES · PRIVATE ACCESS</span><h2 id="sa52Title">Akses Promo Studio</h2></div><button type="button" id="sa52Close" aria-label="Tutup pengelolaan akses">✕</button></header>
+ <div class="sa-body">
+  <p id="sa52Status" role="status" aria-live="polite">Memeriksa akses Admin…</p><button type="button" id="sa52Retry" hidden>Coba lagi</button>
+  <div id="sa52Content" hidden>
+   <div id="sa52Mode" class="sa-card sa-warning">Akses VIP masih terkunci hingga isolasi P5.3. Siapkan izin tanpa membagikan kode kepada VIP.</div>
+   <div class="sa-card" style="margin-top:12px">
+    <h3>Kelola izin pengguna</h3>
+    <div class="sa-grid">
+     <label class="sa-field">Pengguna VIP<select id="sa52User"></select></label>
+     <label class="sa-field">Masa berlaku<select id="sa52Days"><option value="1">1 hari</option><option value="7">7 hari</option><option value="14">14 hari</option><option value="30" selected>30 hari</option><option value="60">60 hari</option><option value="90">90 hari</option></select></label>
+    </div>
+    <p class="sa-muted" style="margin:9px 0">Buat izin atau perbarui masa berlaku. Kode baru menggantikan kode dan sesi sebelumnya.</p>
+    <div class="sa-row"><button type="button" id="sa52Grant" class="sa-primary">Buat / perbarui izin</button><button type="button" id="sa52Revoke" class="sa-danger">Cabut izin</button></div>
+    <div id="sa52ConfirmBox" hidden class="sa-card" style="margin-top:10px"><p id="sa52ConfirmText"></p><div class="sa-row" style="margin-top:8px"><button type="button" id="sa52Confirm" class="sa-primary">Konfirmasi</button><button type="button" id="sa52Cancel">Batal</button></div></div>
+   </div>
+   <div id="sa52SecretBox" class="sa-card" style="margin-top:12px" hidden><h3>Kode akses Studio baru</h3><p class="sa-muted" id="sa52SecretInfo"></p><output class="sa-secret" id="sa52Secret"></output><p class="sa-muted">Kode hanya ditampilkan sekali. Jangan bagikan hingga P5.3 selesai.</p><div class="sa-row" style="margin-top:8px"><button type="button" id="sa52Copy">Salin kode</button><button type="button" id="sa52Hide">Sembunyikan</button></div></div>
+   <div class="sa-card" style="margin-top:12px"><h3>Daftar izin</h3><p class="sa-muted" id="sa52Summary"></p><label class="sa-field" style="margin-top:9px">Cari pengguna<input type="search" id="sa52Search" placeholder="Nama atau username"></label><div class="sa-list" id="sa52List"></div><div class="sa-row" style="margin-top:10px"><button type="button" id="sa52Prev">Sebelumnya</button><span id="sa52Page" class="sa-muted"></span><button type="button" id="sa52Next">Berikutnya</button><button type="button" id="sa52Refresh">Muat ulang</button></div></div>
+   <div class="sa-card" style="margin-top:12px"><h3>Riwayat aktivitas</h3><p class="sa-muted">100 aktivitas terakhir ditampilkan. Hingga 500 aktivitas disimpan.</p><ul class="sa-events" id="sa52Events"></ul></div>
+  </div>
+ </div>
+</dialog>
+<script id="studioAccessP52Script">
+(()=>{
+ 'use strict';
+ const $=id=>document.getElementById('sa52'+id), dialog=document.getElementById('studioAccessP52'), launch=document.getElementById('studioAccessP52Open');
+ const date=secs=>secs?new Date(secs*1000).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'})+' WIB':'—';
+ const statusMap={none:'Belum diberi izin',pending:'Menunggu P5.3',active:'Aktif',revoked:'Dicabut',expired:'Kedaluwarsa',changed:'Identitas berubah'};
+ const actions={grant:'Izin dibuat',renew:'Izin diperbarui',revoke:'Izin dicabut',login:'Masuk Studio',logout:'Keluar Studio'};
+ let rows=[],page=0,generation=0,busy=false,decision=null,secret='',selected='',controller=null;
+ function status(m){$('Status').textContent=m;}
+ function clearSecret(){secret='';$('Secret').textContent='';$('SecretInfo').textContent='';$('SecretBox').hidden=true;}
+ function clearDecision(){decision=null;$('ConfirmBox').hidden=true;$('ConfirmText').textContent='';}
+ function buttons(){const row=rows.find(x=>x.id===$('User').value);$('Grant').disabled=busy||!row;$('Revoke').disabled=busy||!row||['none','revoked'].includes(row.status);$('Refresh').disabled=busy;$('User').disabled=busy;$('Days').disabled=busy;$('Confirm').disabled=busy;}
+ function reset(){generation++;controller?.abort();controller=null;busy=false;rows=[];page=0;selected='';$('Retry').hidden=true;clearSecret();clearDecision();$('Content').hidden=true;$('User').replaceChildren();$('List').replaceChildren();$('Events').replaceChildren();$('Search').value='';$('Days').value='30';}
+ async function api(payload,signal){
+  const token=localStorage.getItem('imamsales:session:admin')||(localStorage.getItem('role')==='admin'?localStorage.getItem('token'):null);
+  const user=firebase.auth().currentUser;
+  if(!token||!user||user.isAnonymous||user.uid!==ADMIN_V5_R24_UID)throw Error('Verifikasi akun Admin melalui menu Kelola Pesanan dahulu.');
+  const firebaseToken=await user.getIdToken();
+  const r=await fetch('/admin-v5/studio-access',{method:'POST',cache:'no-store',credentials:'same-origin',redirect:'error',signal,headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,'X-Studio-Admin-Identity':firebaseToken},body:JSON.stringify(payload)});
+  if(r.status===401||r.status===403)throw Error('Akses Admin tidak aktif. Silakan verifikasi kembali.');
+  if(r.status===429)throw Error('Terlalu banyak permintaan. Tunggu sebentar.');
+  if(r.status===409)throw Error('Data sedang diperbarui. Muat ulang dan coba kembali.');
+  if(!r.ok)throw Error('Layanan akses belum tersedia. Coba lagi.');
+  const data=await r.json();if(data.success!==true)throw Error('Permintaan belum berhasil.');return data;
+ }
+ function renderList(){
+  const q=$('Search').value.trim().toLowerCase(), filtered=rows.filter(x=>(x.name+' '+x.username+' '+x.folder).toLowerCase().includes(q));
+  const pages=Math.max(1,Math.ceil(filtered.length/10));page=Math.max(0,Math.min(page,pages-1));$('List').replaceChildren();
+  for(const row of filtered.slice(page*10,page*10+10)){
+   const item=document.createElement('div');item.className='sa-item';
+   const info=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('p'),last=document.createElement('p'),tag=document.createElement('span');
+   title.textContent=row.name+' · '+row.username;detail.className='sa-muted';detail.textContent='Berlaku hingga: '+date(row.until);last.className='sa-muted';last.textContent='Login terakhir: '+date(row.lastLogin)+(row.sessionActive?' · Sesi aktif':'');tag.className='sa-tag';tag.textContent=statusMap[row.status]||'Tidak tersedia';
+   info.append(title,detail,last);item.append(info,tag);$('List').append(item);
+  }
+  if(!filtered.length){const p=document.createElement('p');p.className='sa-muted';p.textContent='Tidak ada pengguna yang sesuai.';$('List').append(p);}
+  $('Page').textContent=(page+1)+' / '+pages;$('Prev').disabled=page===0;$('Next').disabled=page>=pages-1;
+ }
+ function render(data){
+  rows=data.rows;const prev=selected||$('User').value;
+  $('Mode').textContent=data.enabled?'Izin Studio aktif sesuai masa berlaku.':'Akses VIP masih terkunci hingga isolasi P5.3. Siapkan izin tanpa membagikan kode kepada VIP.';
+  $('User').replaceChildren();
+  for(const x of rows){const option=document.createElement('option');option.value=x.id;option.textContent=x.name+' ('+x.username+')';$('User').append(option);}
+  if(rows.some(x=>x.id===prev))$('User').value=prev;selected=$('User').value;
+  $('Summary').textContent=rows.length+' pengguna · '+rows.filter(r=>r.status==='active'||r.status==='pending').length+' izin tercatat';
+  $('Events').replaceChildren();
+  for(const event of data.events){const li=document.createElement('li');li.textContent=(actions[event.action]||'Aktivitas')+' · '+event.username+' · '+date(event.at);$('Events').append(li);}
+  if(!data.events.length){const li=document.createElement('li');li.textContent='Belum ada aktivitas.';$('Events').append(li);}
+  $('Content').hidden=false;renderList();buttons();
+ }
+ async function run(payload){
+  if(busy)return;busy=true;buttons();const g=generation;controller=new AbortController();const ac=controller;const timeout=setTimeout(()=>ac.abort(),20000);const signal=ac.signal;$('Retry').hidden=true;status('Memproses permintaan…');
+  try{
+   const data=await api(payload,signal);if(g!==generation||!dialog.open)return;
+   if(payload.action==='list'){render(data);status('Data akses diperbarui.');}
+   else {
+    clearSecret();
+    if(data.code){secret=data.code;$('Secret').textContent=secret;$('SecretInfo').textContent='Username: '+data.username+' · Hingga '+date(data.until);$('SecretBox').hidden=false;}
+    status(payload.action==='revoke'?'Izin berhasil dicabut.':'Izin berhasil disimpan.');
+    try{const list=await api({action:'list'},signal);if(g===generation&&dialog.open)render(list);}catch{if(g===generation)status('Perubahan tersimpan; muat ulang daftar untuk melihat status terbaru.');}
+   }
+  }catch(e){if(g===generation){status(e.name==='AbortError'?'Permintaan belum terkonfirmasi. Muat ulang daftar sebelum mengulangi.':e.message);if(payload.action==='list'){clearSecret();$('Content').hidden=true;$('Retry').hidden=false;}}}
+  finally{clearTimeout(timeout);if(g===generation){busy=false;controller=null;buttons();}}
+ }
+ function decide(action){const row=rows.find(x=>x.id===$('User').value);if(!row||busy)return;decision={action,id:row.id};if(action==='grant')decision.days=Number($('Days').value);$('ConfirmText').textContent=(action==='grant'?'Buat kode baru dan ganti izin lama untuk ':'Cabut izin dan akhiri sesi Studio untuk ')+row.username+'?';$('ConfirmBox').hidden=false;$('Confirm').focus();}
+ launch.addEventListener('click',()=>{if(dialog.open)return;reset();document.getElementById('site-menu-dropdown')?.classList.remove('is-open');const t=document.getElementById('site-menu-toggle');t?.classList.remove('is-open');t?.setAttribute('aria-expanded','false');t?.querySelector('i')?.classList.remove('fa-xmark');t?.querySelector('i')?.classList.add('fa-bars');dialog.showModal();void run({action:'list'});});
+ $('Close').addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('close',reset);
+ $('User').addEventListener('change',()=>{selected=$('User').value;clearDecision();buttons();});
+ $('Days').addEventListener('change',clearDecision);
+ $('Grant').addEventListener('click',()=>decide('grant'));$('Revoke').addEventListener('click',()=>decide('revoke'));
+ $('Cancel').addEventListener('click',clearDecision);
+ $('Confirm').addEventListener('click',()=>{if(!decision)return;const payload=decision;clearDecision();void run(payload);});
+ $('Refresh').addEventListener('click',()=>{clearDecision();void run({action:'list'});});$('Retry').addEventListener('click',()=>void run({action:'list'}));
+ $('Search').addEventListener('input',()=>{page=0;renderList();});
+ $('Prev').addEventListener('click',()=>{page--;renderList();});$('Next').addEventListener('click',()=>{page++;renderList();});
+ $('Copy').addEventListener('click',async()=>{if(!secret)return;try{await navigator.clipboard.writeText(secret);status('Kode disalin. Simpan secara pribadi.');}catch{status('Penyalinan otomatis tidak tersedia. Pilih dan salin teks kode secara manual.');}});
+ $('Hide').addEventListener('click',clearSecret);
+ try{firebase.auth().onAuthStateChanged(user=>{if(dialog.open&&(!user||user.isAnonymous||user.uid!==ADMIN_V5_R24_UID))dialog.close();});}catch{}
+ window.addEventListener('storage',e=>{if(dialog.open&&(!e.key||['imamsales:session:admin','token','role'].includes(e.key)))dialog.close();});
+ window.addEventListener('pagehide',()=>{if(dialog.open)dialog.close();clearSecret();});
+})();
+</script>
 </body>
 </html>

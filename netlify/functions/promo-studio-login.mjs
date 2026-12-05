@@ -1,3 +1,4 @@
+import {registry,VIP_ACCESS_ENABLED} from './_shared/promo-studio-registry.mjs';
 import {LOGIN,route,sameOriginPost,configuration,validCredentials,issue,cookie,json,respond} from './_shared/promo-studio-session.mjs';
 // Netlify applies the IP+domain limit on the ONLY accepted login path.
 export const config={path:'/promo-by-imamsalesnine/session',rateLimit:{windowLimit:6,windowSize:60,aggregateBy:['ip','domain']}};
@@ -16,6 +17,11 @@ export default async function handler(request){
  let body;try{body=await readSmallJson(request);}catch{return json(400,{success:false});}
  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).sort().join(',')!=='password,username')return json(400,{success:false});
  try{
+  if(body.username!==cfg.username && VIP_ACCESS_ENABLED){
+   const access=await (await registry(cfg)).login(body.username,body.password);
+   if(!access)return json(401,{success:false});
+   return json(200,{success:true},{'Set-Cookie':cookie(access.token,access.maxAge)});
+  }
   if(!await validCredentials(cfg,body.username,body.password))return json(401,{success:false});
   // The owner must not reuse the password of an existing administrative or VIP account.
   let vip=[];try{vip=JSON.parse(process.env.VIP_ACCOUNTS||'[]');}catch{return json(503,{success:false});}
