@@ -6,7 +6,7 @@ export const ENTRY = '/promo-by-imamsalesnine/';
 export const WORKSPACE = ENTRY+'workspace';
 export const LOGIN = ENTRY+'session';
 export const MARKER = 'studio-session-p51';
-export const COOKIE = '__Host-imamsales-studio';
+export const COOKIE = '__Host-imamsales-studio-p53';
 const TTL=3600;
 export const headers={
  'Cache-Control':'private, no-store, max-age=0','Netlify-CDN-Cache-Control':'no-store',
@@ -44,7 +44,7 @@ export async function validCredentials(cfg,username,password){
  const userOK=same(createHash('sha256').update(username).digest(),createHash('sha256').update(cfg.username).digest());
  return userOK&&passwordOK;
 }
-const signature=(body,key)=>createHmac('sha256',key).update('imamsales-promo-studio-v1.'+body).digest();
+const signature=(body,key)=>createHmac('sha256',key).update('imamsales-promo-studio-p53.'+body).digest();
 export function issue(cfg,now=Math.floor(Date.now()/1000)){
  const body=b64(JSON.stringify({v:1,aud:'promo-studio',role:'promo_editor',sub:cfg.username,credential:cfg.credential,iat:now,exp:now+TTL,nonce:randomBytes(18).toString('base64url')}));
  return 'v1.'+body+'.'+b64(signature(body,cfg.key));

@@ -1,8 +1,8 @@
 import {createHmac,createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {COOKIE} from './promo-studio-session.mjs';
 
-// Intentionally hard-locked until P5.3 separates Studio from Admin's origin.
-export const VIP_ACCESS_ENABLED=false;
+// Activate only after confirming the separate Studio site and security checks.
+export const VIP_ACCESS_ENABLED=process.env.PROMO_STUDIO_VIP_ENABLED==='true'&&/^[a-f0-9]{96}$/.test(process.env.PROMO_STUDIO_BRIDGE_KEY||'');
 const KEY='registry-v1', MAX_USERS=500, MAX_EVENTS=500, TTL=3600;
 const safeUser=/^[A-Za-z0-9_.-]{3,64}$/;
 const safeFolder=/^[a-z0-9][a-z0-9-]{1,64}$/;
