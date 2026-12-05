@@ -137,7 +137,7 @@
    focusSafe(document.getElementById('imamstoreTrackingCarrier'));return;
   }
   if(action==='chat'){window.open('https://wa.me/6282210109369','_blank','noopener,noreferrer');return}
-  if(action==='website'){location.href='https://imamsales.com/'}
+  if(action==='website'){if(!window.imamSiteNavigate?.('https://imamsales.com/'))location.href='https://imamsales.com/'}
  }));
  function closeTrack(){
   if(track.hidden)return;track.hidden=true;
