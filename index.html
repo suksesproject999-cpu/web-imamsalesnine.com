@@ -2685,277 +2685,6 @@ box-shadow:
 
 
 
-.menu-overlay{
-    position:fixed;
-    inset:0;
-    width:100%;
-    height:100%;
-    background:
-        rgba(0,0,0,.42);
-    backdrop-filter:blur(5px);
-    -webkit-backdrop-filter:blur(5px);
-    opacity:0;
-    visibility:hidden;
-    pointer-events:none;
-    z-index:99998;
-    transition:
-        opacity .32s ease,
-        visibility .32s ease;
-}
-.menu-overlay.show{
-    opacity:1;
-    visibility:visible;
-    pointer-events:auto;
-}
-.top-menu{
-    position:fixed;
-    top:82px;
-    right:18px;
-    width:330px;
-    max-width:
-        calc(100vw - 36px);
-    max-height:
-        calc(100vh - 100px);
-    overflow-y:auto;
-    overflow-x:hidden;
-    background:
-        rgba(255,255,255,.97);
-    backdrop-filter:blur(24px);
-    -webkit-backdrop-filter:blur(24px);
-    border:1px solid rgba(255,255,255,.75);
-    border-radius:24px;
-    box-shadow:
-        0 30px 80px rgba(0,0,0,.25),
-        0 8px 25px rgba(0,0,0,.08);
-    opacity:0;
-    visibility:hidden;
-    pointer-events:none;
-    transform:
-        translateY(-18px)
-        scale(.94);
-    transform-origin:
-        top right;
-    z-index:100000;
-    transition:
-        opacity .28s ease,
-        transform .42s cubic-bezier(.22,1,.36,1),
-        visibility .28s ease;
-}
-.top-menu.show{
-    opacity:1;
-    visibility:visible;
-    pointer-events:auto;
-    transform:
-        translateY(0)
-        scale(1);
-}
-.menu-header{
-    width:100%;
-    min-height:76px;
-    padding:
-        18px 22px;
-    display:flex;
-    align-items:center;
-    justify-content:flex-start;
-    border-bottom:
-        1px solid #ececec;
-}
-.menu-title{
-    margin:0;
-    padding:0;
-    font-size:24px;
-    line-height:1.2;
-    font-weight:800;
-    color:#292929;
-}
-.top-menu a{
-    position:relative;
-    width:100%;
-    min-height:64px;
-    padding:
-        15px 22px;
-    display:flex;
-    align-items:center;
-    gap:16px;
-    color:#333;
-    text-decoration:none;
-    font-size:17px;
-    font-weight:600;
-    background:transparent;
-    overflow:hidden;
-    transition:
-        background .22s ease,
-        color .22s ease,
-        padding-left .25s ease;
-}
-.top-menu a i{
-    width:28px;
-    min-width:28px;
-    text-align:center;
-    font-size:20px;
-    color:#8CC63F;
-    transition:
-        transform .25s ease,
-        color .25s ease;
-}
-.top-menu a:hover{
-    background:
-        #eef8df;
-    color:
-        #5a8e1c;
-    padding-left:28px;
-}
-.top-menu a:hover i{
-    color:
-        #6fa52d;
-    transform:
-        scale(1.12);
-}
-.top-menu a:active{
-    background:
-        #e5f5d2;
-    transform:
-        scale(.99);
-}
-.top-menu hr{
-    width:
-        calc(100% - 40px);
-    height:1px;
-    margin:
-        6px 20px;
-    padding:0;
-    border:0;
-    background:#ececec;
-}
-.top-menu::-webkit-scrollbar{
-    width:5px;
-}
-.top-menu::-webkit-scrollbar-track{
-    background:transparent;
-}
-.top-menu::-webkit-scrollbar-thumb{
-    background:
-        rgba(140,198,63,.65);
-    border-radius:999px;
-}
-.top-menu{
-    scrollbar-width:thin;
-    scrollbar-color:
-        rgba(140,198,63,.65)
-        transparent;
-}
-body.menu-open{
-    overflow:hidden;
-}
-body.dark-mode .top-menu{
-    background:
-        rgba(25,28,34,.97);
-    border-color:
-        rgba(255,255,255,.08);
-    box-shadow:
-        0 30px 80px rgba(0,0,0,.55),
-        0 8px 30px rgba(0,0,0,.3);
-}
-body.dark-mode .top-menu a{
-    color:#eeeeee;
-}
-body.dark-mode .top-menu a:hover{
-    background:
-        rgba(140,198,63,.12);
-    color:
-        #9ddd4d;
-}
-body.dark-mode .top-menu a:active{
-    background:
-        rgba(140,198,63,.18);
-}
-body.dark-mode .top-menu hr{
-    background:
-        rgba(255,255,255,.08);
-}
-
-
-
-@media(max-width:768px){
-
-
-    .top-menu{
-        top:76px;
-        right:10px;
-        width:
-            calc(100vw - 20px);
-        max-width:
-            calc(100vw - 20px);
-        max-height:
-            calc(100vh - 90px);
-        border-radius:22px;
-    }
-    .menu-header{
-        min-height:72px;
-        padding:
-            18px 22px;
-    }
-    .menu-title{
-        font-size:22px;
-    }
-    .top-menu a{
-        min-height:62px;
-        padding:
-            15px 22px;
-        font-size:16px;
-    }
-    .top-menu a:hover{
-        padding-left:26px;
-    }
-}
-@media(max-width:420px){
-
-    .top-menu{
-        top:72px;
-        right:8px;
-        width:
-            calc(100vw - 16px);
-        max-width:
-            calc(100vw - 16px);
-        border-radius:21px;
-    }
-    .menu-header{
-        min-height:68px;
-        padding:
-            16px 20px;
-    }
-    .menu-title{
-        font-size:21px;
-    }
-    .top-menu a{
-        min-height:60px;
-        padding:
-            14px 20px;
-        gap:15px;
-        font-size:15.5px;
-    }
-    .top-menu a i{
-        width:27px;
-        min-width:27px;
-        font-size:19px;
-    }
-}
-
-.top-menu a:focus-visible{
-    outline:
-        2px solid #8CC63F;
-    outline-offset:
-        -2px;
-}
-@media(prefers-reduced-motion:reduce){
-
-    .top-menu,
-    .menu-overlay,
-    .top-menu a,
-    .top-menu a i{
-        transition:none !important;
-    }
-}
 body.dark-mode{
     background:#0b0e12 !important;
     color:#f3f4f6;
@@ -3287,30 +3016,6 @@ body.dark-mode select:focus{
     outline:
         2px solid rgba(140,198,63,.15);
 }
-body.dark-mode .top-menu{
-    background:
-        rgba(20,24,30,.97);
-    border-color:
-        rgba(255,255,255,.08);
-}
-body.dark-mode .menu-header{
-    border-bottom-color:
-        rgba(255,255,255,.08);
-}
-body.dark-mode .menu-title{
-    color:#fff;
-}
-body.dark-mode .top-menu a{
-    color:#f2f2f2;
-}
-body.dark-mode .top-menu a:hover{
-    background:
-        rgba(140,198,63,.12);
-    color:#9ddd4d;
-}
-body.dark-mode .top-menu a i{
-    color:#8CC63F;
-}
 body.dark-mode footer{
     background:#07090c;
     color:#fff;
@@ -3318,7 +3023,7 @@ body.dark-mode footer{
 body.dark-mode footer p{
     color:#8f98a4;
 }
-body,body .section,body .product-card,body .form-card,body details,body .top-menu,body .search-box,body .brand-hero,body .ai-container,body input,body textarea,body select{
+body,body .section,body .product-card,body .form-card,body details,body .search-box,body .brand-hero,body .ai-container,body input,body textarea,body select{
     transition:
         background-color .35s ease,
         color .35s ease,
@@ -6524,21 +6229,6 @@ body.dark-mode #shoppingMallHero.v37-theme-3{background:linear-gradient(135deg,#
 }
 #btnWhatsApp{color:#25D366!important}
 .v37-wa-label{font-size:10px!important;font-weight:800!important;letter-spacing:.02em}
-#topMenu.v29-drawer .v29-menu-row{
-  grid-template-columns:38px minmax(0,1fr) 18px!important;
-  gap:10px!important;
-}
-.v37-menu-icon{
-  width:34px;height:34px;border-radius:10px;
-  display:grid;place-items:center;
-  background:#f1f8e8;color:#79ad31;
-  font-size:14px;flex:0 0 34px;
-}
-body.dark-mode .v37-menu-icon{background:#222d1a;color:#9bd455}
-@media(max-width:360px){
-  #topMenu.v29-drawer .v29-menu-row{grid-template-columns:34px minmax(0,1fr) 16px!important;gap:8px!important}
-  .v37-menu-icon{width:31px;height:31px;font-size:13px}
-}
 @media(prefers-reduced-motion:reduce){
   #shoppingMallHero,#shoppingMallHero .mall-glow,#shoppingMallHero .mall-pattern{transition:none!important}
   #btnLike.v37-spectrum,#btnWhatsApp.v37-spectrum{animation:none!important}
@@ -6745,12 +6435,6 @@ body.dark-mode .nine-share-btn{background:#24301d;color:#a9d86c;border-color:#45
   }
 }
 :root{--nine-green:#8CC63F;--nine-ink:#20251b;--nine-line:#e8ece4;--nine-soft:#f6f9f2}
-.v17-menu-group{padding:10px 14px 4px;color:#8b9285;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
-.v17-menu-account{display:flex!important;align-items:center!important;gap:11px!important}
-.v17-menu-avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#eef8df;color:#659f25;font-weight:800;flex:0 0 auto}
-.v17-lang-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 14px 16px}
-.v17-lang-btn{height:38px;border:1px solid rgba(140,198,63,.32);border-radius:10px;background:#fff;color:#333;font-weight:700;cursor:pointer}
-.v17-lang-btn.active{background:var(--nine-green);border-color:var(--nine-green);color:#fff}
 .v17-modal{position:fixed;inset:0;z-index:10000050;background:rgba(0,0,0,.58);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;padding:18px}
 .v17-modal.show{display:flex}
 .v17-sheet{width:min(560px,100%);max-height:min(88vh,760px);overflow:auto;background:#fff;border-radius:24px;box-shadow:0 30px 90px rgba(0,0,0,.28);animation:v17In .22s ease}
@@ -6761,7 +6445,7 @@ body.dark-mode .nine-share-btn{background:#24301d;color:#a9d86c;border-color:#45
 .v17-primary,.v17-secondary{width:100%;min-height:46px;border:0;border-radius:12px;font-weight:800;cursor:pointer}.v17-primary{background:var(--nine-green);color:#fff}.v17-secondary{background:#f3f5f1;color:#333;margin-top:8px}.v17-auth-note{font-size:12px;color:#7b8077;line-height:1.6;margin-top:12px}.v17-account-card{padding:16px;border:1px solid var(--nine-line);border-radius:16px;background:var(--nine-soft);margin-bottom:14px}.v17-account-card strong{display:block;font-size:16px}.v17-account-card small{color:#777}
 .v17-track-result{margin-top:14px;padding:14px;border-radius:14px;background:#f7f9f5;border:1px solid var(--nine-line)}.v17-track-result h4{margin:0 0 8px}.v17-track-meta{font-size:12px;color:#666;line-height:1.7}.v17-timeline{display:grid;gap:12px;margin-top:14px}.v17-timeline-item{position:relative;padding-left:22px;font-size:12px;line-height:1.5}.v17-timeline-item:before{content:"";position:absolute;left:2px;top:4px;width:9px;height:9px;border-radius:50%;background:var(--nine-green)}.v17-timeline-item:after{content:"";position:absolute;left:6px;top:14px;bottom:-14px;width:1px;background:#dfe7d6}.v17-timeline-item:last-child:after{display:none}
 .v17-reviews{margin-top:34px;padding:24px;border:1px solid #ecefec;border-radius:20px;background:#fff}.v17-reviews-head{display:flex;align-items:end;justify-content:space-between;gap:14px;margin-bottom:18px}.v17-reviews-head h3{margin:0;font-size:22px}.v17-reviews-head small{color:#777}.v17-review-compose{padding:16px;background:#f8faf6;border:1px solid #e4e9df;border-radius:16px;margin-bottom:18px}.v17-stars{display:flex;gap:6px;margin:8px 0 12px}.v17-stars button{border:0;background:none;padding:0;color:#c9cec4;font-size:25px;cursor:pointer}.v17-stars button.active{color:#ffb400}.v17-review-compose textarea{width:100%;min-height:90px;resize:vertical;padding:12px;border:1px solid #dfe4dc;border-radius:12px;font:inherit}.product-rating-action{display:none!important}.v17-review-list{display:grid;gap:12px}.v17-review-card{padding:15px 0;border-bottom:1px solid #edf0ea}.v17-review-card:last-child{border-bottom:0}.v17-review-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.v17-review-user{font-weight:800;font-size:13px}.v17-review-date{font-size:10px;color:#999}.v17-review-rating{color:#ffb400;font-size:13px;margin:5px 0}.v17-review-text{font-size:13px;line-height:1.65;color:#444;white-space:pre-wrap}.v17-empty{padding:22px;text-align:center;color:#848a80;font-size:13px}
-body.dark-mode .v17-sheet, body.dark-mode .v17-sheet-head, body.dark-mode .v17-reviews{background:#171b20;color:#f4f5f3;border-color:#2d3430}body.dark-mode .v17-sheet-head{border-color:#2d3430}body.dark-mode .v17-field input,body.dark-mode .v17-field select,body.dark-mode .v17-field textarea,body.dark-mode .v17-review-compose textarea{background:#11151a;color:#eee;border-color:#353b36}body.dark-mode .v17-review-compose, body.dark-mode .v17-track-result, body.dark-mode .v17-account-card{background:#12171a;border-color:#2e3830}body.dark-mode .v17-lang-btn{background:#171b20;color:#eee}
+body.dark-mode .v17-sheet, body.dark-mode .v17-sheet-head, body.dark-mode .v17-reviews{background:#171b20;color:#f4f5f3;border-color:#2d3430}body.dark-mode .v17-sheet-head{border-color:#2d3430}body.dark-mode .v17-field input,body.dark-mode .v17-field select,body.dark-mode .v17-field textarea,body.dark-mode .v17-review-compose textarea{background:#11151a;color:#eee;border-color:#353b36}body.dark-mode .v17-review-compose, body.dark-mode .v17-track-result, body.dark-mode .v17-account-card{background:#12171a;border-color:#2e3830}
 @media(max-width:768px){.v17-modal{align-items:flex-end;padding:0}.v17-sheet{width:100%;max-height:91vh;border-radius:24px 24px 0 0}.v17-reviews{padding:17px;margin-top:25px}}
 .social-float{
   position:fixed!important;
@@ -6818,7 +6502,7 @@ html,body{
   -webkit-overflow-scrolling:touch;
   overscroll-behavior-y:auto;
 }
-body:not(.v19-scroll-locked){
+body:not(.v19-scroll-locked):not(.v29-menu-open){
   overflow-y:auto!important;
   touch-action:auto!important;
 }
@@ -6835,24 +6519,68 @@ body:not(.v19-scroll-locked){
   animation:v19spin .62s linear infinite;flex:0 0 auto;
 }
 @keyframes v19spin{to{transform:rotate(360deg)}}
+/* Main website drawer: single motion engine, ported from ImamStore R64.3. */
 :root{--v29-green:#8CC63F;--v29-ink:#28384a;--v29-muted:#8e99a5;--v29-line:#e7ebf0;--v29-panel:#fff}
-#topMenu.v29-drawer{display:block!important;position:fixed!important;top:0!important;right:0!important;bottom:0!important;left:auto!important;width:min(72vw,390px)!important;min-width:286px!important;height:100dvh!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:var(--v29-panel)!important;box-shadow:-24px 0 60px rgba(9,22,38,.20)!important;overflow:hidden!important;z-index:1000002!important;visibility:hidden!important;pointer-events:none!important;transform:translate3d(102%,0,0)!important;opacity:1!important;transition:transform .25s cubic-bezier(.2,.78,.22,1),visibility .25s!important;will-change:auto!important}
-#topMenu.v29-drawer.show{visibility:visible!important;pointer-events:auto!important;transform:translate3d(0,0,0)!important}
-#menuOverlay.v29-overlay{display:block!important;position:fixed!important;inset:0!important;background:rgba(19,31,46,.55)!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;z-index:1000001!important;transition:opacity .22s ease,visibility .22s!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-#menuOverlay.v29-overlay.show{opacity:1!important;visibility:visible!important;pointer-events:auto!important}
+#mainMenuDrawer[hidden]{display:none}
+#mainMenuDrawer{
+ position:fixed;inset:0;z-index:1000002;display:flex;justify-content:flex-end;
+ background:transparent;pointer-events:none;isolation:isolate;overflow:hidden;contain:layout paint;overscroll-behavior:contain;
+}
+body.v29-menu-open{overflow:hidden!important}
+html:has(body.v29-menu-open){overflow:hidden!important}
+#mainMenuDrawer.v29-active{pointer-events:auto}
+#mainMenuDrawer #menuOverlay{
+ position:absolute;inset:0;background:rgba(19,31,46,.55);opacity:0;pointer-events:none;
+ transition:opacity 400ms ease;will-change:opacity;touch-action:none;
+}
+#mainMenuDrawer.v29-active #menuOverlay{pointer-events:auto}
+#mainMenuDrawer.v29-open #menuOverlay{opacity:1}
+#mainMenuDrawer #topMenu{
+ position:relative;z-index:1;flex:0 0 auto;width:min(72vw,390px);min-width:min(286px,100vw);height:100%;
+ background:var(--v29-panel);color:var(--v29-ink);display:flex;flex-direction:column;overflow:hidden;
+ transform:translate3d(100%,0,0);transition:transform 500ms ease;will-change:transform;
+ backface-visibility:hidden;touch-action:pan-y;overscroll-behavior:contain;
+}
+#mainMenuDrawer.v29-open #topMenu{transform:translate3d(0,0,0)}
+#mainMenuDrawer.v29-dragging #topMenu,#mainMenuDrawer.v29-dragging #menuOverlay{transition:none}
 .v29-drawer-inner{height:100%;display:flex;flex-direction:column;padding:22px 24px calc(18px + env(safe-area-inset-bottom));overflow:hidden}
 .v29-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-bottom:18px;border-bottom:1px solid var(--v29-line)}
 .v29-drawer-brand{display:flex;align-items:center;gap:11px;min-width:0}.v29-drawer-logo{width:40px;height:40px;flex:0 0 40px;border-radius:12px;background:#111;color:var(--v29-green);display:grid;place-items:center;font-size:19px;font-weight:950}.v29-drawer-brand strong{display:block;color:#202b38;font-size:15px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.v29-drawer-brand small{display:block;margin-top:3px;color:#7aa632;font-size:9px;font-weight:800}
 .v29-close{width:42px;height:42px;flex:0 0 42px;border:0;border-radius:12px;background:#f1f4f8;color:#33485e;font-size:25px;display:grid;place-items:center;cursor:pointer}.v29-close:active{transform:scale(.95)}
 .v29-lang-wrap{padding:20px 0 15px}.v29-lang-seg{display:grid;grid-template-columns:1fr 1fr;padding:4px;background:#eef2f7;border:1px solid #dfe5ec;border-radius:13px;gap:4px}.v29-lang-btn{height:42px;border:0;border-radius:9px;background:transparent;color:#4c5d72;font-size:13px;font-weight:900;cursor:pointer}.v29-lang-btn.active{background:#fff;color:#64952b;box-shadow:0 2px 9px rgba(22,43,68,.08)}
-.v29-menu-scroll{flex:1;min-height:0;overflow-y:auto;padding:2px 0 8px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}.v29-menu-list{display:flex;flex-direction:column}.v29-section-label{display:block;margin:17px 10px 5px;color:#9aa49a;font-size:8.5px;font-weight:950;letter-spacing:.14em;text-transform:uppercase}
-.v29-menu-row{display:grid!important;grid-template-columns:minmax(0,1fr) 18px!important;align-items:center!important;gap:12px!important;min-height:58px!important;padding:0 8px 0 10px!important;margin:0!important;border:0!important;border-radius:11px!important;background:transparent!important;color:#33465d!important;text-decoration:none!important;box-shadow:none!important;font-size:14px!important;font-weight:800!important;transition:background .15s ease!important}.v29-menu-row:active{background:#eef4e6!important}.v29-row-copy{min-width:0}.v29-row-copy strong{display:block;color:inherit;font-size:14px;font-weight:800;line-height:1.24}.v29-row-copy small{display:block;margin-top:3px;color:#98a3ae;font-size:9.2px;font-weight:650;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.v29-chevron{justify-self:end;color:#9eacbc;font-size:13px}
-.v29-drawer-foot{padding-top:12px;border-top:1px solid var(--v29-line);display:flex;justify-content:space-between;align-items:center;color:#9aa4af;font-size:8.5px}.v29-drawer-foot a{color:#7d8997;text-decoration:none;font-weight:800}
-body.v29-menu-open{overflow:hidden!important}
+.v29-menu-scroll{flex:1;min-height:0;overflow-y:auto;padding:2px 0 8px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y}.v29-menu-list{display:flex;flex-direction:column}.v29-section-label{display:block;margin:18px 10px 7px;color:#65736b;font-size:10px;font-weight:950;letter-spacing:.09em;text-transform:uppercase}
+#topMenu .v29-menu-row{
+ display:grid;grid-template-columns:38px minmax(0,1fr) 18px;align-items:center;gap:10px;
+ width:100%;min-height:62px;padding:5px 8px 5px 10px;margin:0;border:0;border-radius:11px;
+ background:transparent;color:#33465d;text-decoration:none;box-shadow:none;font-size:14px;font-weight:800;
+ overflow:hidden;transition:background .15s ease;-webkit-tap-highlight-color:transparent;
+}
+#topMenu .v29-menu-row:active{background:#eef4e6}
+@media(hover:hover){#topMenu .v29-menu-row:hover{background:#f1f7e9}}
+#topMenu .v29-menu-row:focus-visible,#topMenu .v29-close:focus-visible,#topMenu .v29-lang-btn:focus-visible{outline:2px solid #8CC63F;outline-offset:-2px}
+.v29-row-copy{min-width:0}
+.v29-row-copy strong{display:block;color:inherit;font-size:13.5px;font-weight:800;line-height:1.24}
+.v29-row-copy small{display:block;margin-top:3px;color:#98a3ae;font-size:10.5px;font-weight:650;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v37-menu-icon{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:#f1f8e8;color:#8CC63F;font-size:20px;flex:0 0 34px}
+.v29-chevron{justify-self:end;color:#8CC63F;font-size:19px}
+.v29-drawer-foot{padding-top:12px;border-top:1px solid var(--v29-line);display:flex;justify-content:space-between;align-items:center;color:#9aa4af;font-size:10px}.v29-drawer-foot a{color:#7d8997;text-decoration:none;font-weight:800}
+@media(max-width:900px){.v29-drawer-inner{padding:20px 20px calc(16px + env(safe-area-inset-bottom))}}
+@media(max-width:390px){#mainMenuDrawer #topMenu{width:min(88vw,390px);min-width:min(278px,100vw)}.v29-drawer-inner{padding-left:16px;padding-right:16px}}
+@media(max-width:360px){#topMenu .v29-menu-row{grid-template-columns:34px minmax(0,1fr) 16px;gap:8px}.v37-menu-icon{width:31px;height:31px;font-size:19px}}
+body.dark-mode #mainMenuDrawer #topMenu{background:#151a20}
+.dark-mode .v29-drawer-head,.dark-mode .v29-drawer-foot{border-color:#2b333d}
+.dark-mode .v29-drawer-brand strong,body.dark-mode #topMenu .v29-menu-row{color:#eef1f4}
+.dark-mode .v29-lang-seg{background:#1d242c;border-color:#313b47}
+.dark-mode .v29-lang-btn{color:#bfc7cf}
+.dark-mode .v29-lang-btn.active{background:#28313b;color:#9ed152}
+.dark-mode .v29-close{background:#242c35;color:#e7ebef}
+body.dark-mode .v37-menu-icon{background:#222d1a;color:#9bd455}
+body.dark-mode #topMenu .v29-menu-row:active{background:#263124}
+@media(hover:hover){body.dark-mode #topMenu .v29-menu-row:hover{background:#263124}}
+@media(prefers-reduced-motion:reduce){#mainMenuDrawer #topMenu,#mainMenuDrawer #menuOverlay,#topMenu .v29-menu-row{transition:none}.v29-close:active{transform:none}}
 @supports(content-visibility:auto){.product-bottom>section{content-visibility:auto;contain-intrinsic-size:650px}}
-@media(max-width:900px){#menuOverlay,.v17-modal,#aiModal,.v6-soft-route-veil{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.product-card:hover{transform:none!important}.v29-drawer-inner{padding:20px 20px calc(16px + env(safe-area-inset-bottom))}}
-@media(max-width:390px){#topMenu.v29-drawer{width:84vw!important;min-width:278px!important}.v29-drawer-inner{padding-left:17px;padding-right:17px}.v29-menu-row{min-height:55px!important}}
-body.dark-mode #topMenu.v29-drawer{background:#151a20!important}.dark-mode .v29-drawer-head,.dark-mode .v29-drawer-foot{border-color:#2b333d!important}.dark-mode .v29-drawer-brand strong,.dark-mode .v29-menu-row,.dark-mode .v29-menu-row strong{color:#eef1f4!important}.dark-mode .v29-lang-seg{background:#1d242c;border-color:#313b47}.dark-mode .v29-lang-btn{color:#bfc7cf}.dark-mode .v29-lang-btn.active{background:#28313b;color:#9ed152}.dark-mode .v29-close{background:#242c35;color:#e7ebef}
+@media(max-width:900px){.v17-modal,#aiModal,.v6-soft-route-veil{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.product-card:hover{transform:none!important}}
+
 html{
   width:100%;
   max-width:100%;
@@ -7471,22 +7199,6 @@ body.nexai-track-open{overflow:hidden}
  filter:drop-shadow(0 0 6px rgba(140,198,63,.32));
 }
 #btnStore:hover, #btnStore:focus-visible{color:#a5dc5d!important; -webkit-text-fill-color:#a5dc5d!important}
-#topMenu.v29-drawer .v29-section-label{font-size:10px!important;letter-spacing:.09em!important;margin:18px 10px 7px!important;color:#65736b!important}
-#topMenu.v29-drawer .v29-menu-row{min-height:62px!important;padding-top:5px!important;padding-bottom:5px!important}
-#topMenu.v29-drawer .v29-row-copy strong{font-size:13.5px!important}
-#topMenu.v29-drawer .v29-row-copy small{font-size:10.5px!important;line-height:1.35!important}
-#topMenu.v29-drawer .v29-menu-row:focus-visible,
-#topMenu.v29-drawer .v29-close:focus-visible,
-#topMenu.v29-drawer .v29-lang-btn:focus-visible{outline:2px solid #8CC63F!important;outline-offset:2px}
-#topMenu.v29-drawer .v29-menu-row:hover{background:#f1f7e9!important}
-#topMenu.v29-drawer .v29-drawer-foot{font-size:10px!important}
-@media(max-width:390px){
- #topMenu.v29-drawer{width:min(88vw,390px)!important}
- #topMenu.v29-drawer .v29-drawer-inner{padding-left:16px!important;padding-right:16px!important}
-}
-@media(prefers-reduced-motion:reduce){
- #topMenu.v29-drawer,#menuOverlay.v29-overlay{transition:none!important}
-}
 </style>
 <title>Imam Sales | Sales Representative NINE Autoseries</title>
 <link href="https://imamsales.com/" rel="canonical"/>
@@ -7583,7 +7295,7 @@ Sales Representative • NINE Autoseries
 </div>
 </a>
 <div class="header-actions">
-<button aria-expanded="false" aria-label="Buka menu" class="menu-btn" id="menuBtn" type="button">
+<button aria-expanded="false" aria-controls="topMenu" aria-haspopup="dialog" aria-label="Buka menu" class="menu-btn" id="menuBtn" type="button">
 <span></span>
 <span></span>
 <span></span>
@@ -7598,39 +7310,10 @@ Sales Representative • NINE Autoseries
 </ul>
 </nav>
 </header>
-<!-- NINE TAGLINE HTML | Menu / navigasi | <div> menuOverlay -->
-<div class="menu-overlay" id="menuOverlay"></div>
-<!-- NINE TAGLINE HTML | Menu / navigasi | <div> topMenu -->
-<div class="top-menu" id="topMenu">
-<div class="menu-header">
-<div class="menu-title">Menu</div>
-</div>
-<a href="#" onclick="openAI(); return false;">
-<i class="fa-solid fa-robot"></i>
-<span>AINEX</span>
-</a>
-<a href="https://store.imamsales.com/">
-<i class="fa-solid fa-cart-shopping"></i>
-<span>ImamStore</span>
-</a>
-<a href="/vip/">
-<i class="fa-solid fa-crown"></i>
-<span>Member VVIP</span>
-</a>
-<a class="btn" href="https://wa.me/6282210109369">
-<i class="fa-solid fa-headset"></i>
-
-        Konsultasi Produk
-
-		</a>
-<a href="legal.html">
-<i class="fa-solid fa-scale-balanced"></i>
-<span>Legal</span>
-</a>
-<a href="#" id="themeToggle">
-<i class="fa-solid fa-moon" id="themeIcon"></i>
-<span id="themeText">Mode Gelap</span>
-</a>
+<!-- Main website navigation drawer; motion and visibility owned by one controller. -->
+<div id="mainMenuDrawer" hidden inert aria-hidden="true">
+<div id="menuOverlay" aria-hidden="true"></div>
+<div id="topMenu" class="v29-drawer" role="dialog" aria-modal="true" aria-label="Menu navigasi"></div>
 </div>
 <!-- NINE TAGLINE HTML | Hero / banner | <section> hero -->
 <section aria-labelledby="pb-title" class="pb-hero" id="home">
@@ -10508,304 +10191,6 @@ initNexaiBottomSheetGestures();
 
 /* Mesin pembelian sticky dipindahkan ke Store; fungsi AI tetap dipertahankan. */
 
-/* =====================================================
-   PREMIUM MENU V4
-===================================================== */
-
-document.addEventListener("DOMContentLoaded", () => {
-
-    const btn =
-        document.getElementById("menuBtn");
-
-    const menu =
-        document.getElementById("topMenu");
-
-    const overlay =
-        document.getElementById("menuOverlay");
-
-    const themeToggle =
-        document.getElementById("themeToggle");
-
-    const themeIcon =
-        document.getElementById("themeIcon");
-
-    const themeText =
-        document.getElementById("themeText");
-
-
-    /* ================================================
-       CHECK ELEMENT
-    ================================================ */
-
-    if (!btn || !menu || !overlay) {
-
-        console.error(
-            "Premium Menu: element tidak ditemukan."
-        );
-
-        return;
-
-    }
-
-
-    /* ================================================
-       OPEN MENU
-    ================================================ */
-
-    function openMenu(){
-
-        btn.classList.add("active");
-
-        menu.classList.add("show");
-
-        overlay.classList.add("show");
-
-        btn.setAttribute(
-            "aria-expanded",
-            "true"
-        );
-
-        btn.setAttribute(
-            "aria-label",
-            "Tutup menu"
-        );
-
-        document.body.classList.add(
-            "menu-open"
-        );
-
-    }
-
-
-    /* ================================================
-       CLOSE MENU
-    ================================================ */
-
-    function closeMenu(){
-
-        btn.classList.remove("active");
-
-        menu.classList.remove("show");
-
-        overlay.classList.remove("show");
-
-        btn.setAttribute(
-            "aria-expanded",
-            "false"
-        );
-
-        btn.setAttribute(
-            "aria-label",
-            "Buka menu"
-        );
-
-        document.body.classList.remove(
-            "menu-open"
-        );
-
-    }
-
-
-    /* ================================================
-       TOGGLE
-    ================================================ */
-
-    btn.addEventListener("click", () => {
-
-        const isOpen =
-            menu.classList.contains("show");
-
-        if(isOpen){
-
-            closeMenu();
-
-        }else{
-
-            openMenu();
-
-        }
-
-    });
-
-
-    /* ================================================
-       OVERLAY
-    ================================================ */
-
-    overlay.addEventListener(
-        "click",
-        closeMenu
-    );
-
-
-    /* ================================================
-       ESC
-    ================================================ */
-
-    document.addEventListener(
-        "keydown",
-        (event) => {
-
-            if(
-                event.key === "Escape" &&
-                menu.classList.contains("show")
-            ){
-
-                closeMenu();
-
-                btn.focus();
-
-            }
-
-        }
-    );
-
-
-    /* ================================================
-       MENU LINKS
-    ================================================ */
-
-    document
-        .querySelectorAll("#topMenu a")
-        .forEach(link => {
-
-            link.addEventListener(
-                "click",
-                () => {
-
-                    /*
-                       Beri waktu sedikit supaya
-                       animasi klik terasa natural.
-                    */
-
-                    setTimeout(
-                        closeMenu,
-                        80
-                    );
-
-                }
-            );
-
-        });
-
-
-    /* ================================================
-       DARK MODE
-    ================================================ */
-
-    function updateThemeUI(){
-
-        if(
-            document.body.classList.contains(
-                "dark-mode"
-            )
-        ){
-
-            if(themeIcon){
-
-                themeIcon.className =
-                    "fa-solid fa-sun";
-
-            }
-
-            if(themeText){
-
-                themeText.textContent =
-                    "Mode Terang";
-
-            }
-
-        }else{
-
-            if(themeIcon){
-
-                themeIcon.className =
-                    "fa-solid fa-moon";
-
-            }
-
-            if(themeText){
-
-                themeText.textContent =
-                    "Mode Gelap";
-
-            }
-
-        }
-
-    }
-
-
-    /* LOAD THEME */
-
-    const savedTheme =
-        localStorage.getItem("theme");
-
-    if(savedTheme === "dark"){
-
-        document.body.classList.add(
-            "dark-mode"
-        );
-
-    }
-
-    updateThemeUI();
-
-
-    /* TOGGLE THEME */
-
-    if(themeToggle){
-
-        themeToggle.addEventListener(
-            "click",
-            (event) => {
-
-                event.preventDefault();
-
-                document.body.classList.toggle(
-                    "dark-mode"
-                );
-
-
-                const dark =
-                    document.body.classList.contains(
-                        "dark-mode"
-                    );
-
-
-                localStorage.setItem(
-                    "theme",
-                    dark
-                        ? "dark"
-                        : "light"
-                );
-
-
-                updateThemeUI();
-
-
-                /*
-                   Tutup dropdown setelah
-                   mode dipilih.
-                */
-
-                setTimeout(
-                    closeMenu,
-                    100
-                );
-
-            }
-        );
-
-    }
-
-
-});
-
-
-
-
-
 </script>
 <div id="toast"></div>
 <!-- ======================================
@@ -12735,7 +12120,7 @@ const phrasePairs=[
 ];
 Object.assign(exact,{"PROFIL PROFESIONAL": "PROFESSIONAL PROFILE", "Saya membantu Anda memilih produk otomotif sesuai kebutuhan, dengan informasi yang jelas dan pelayanan personal.": "I help you choose automotive products suited to your needs, with clear information and personal service.", "Galeri Produk": "Product Gallery", "Kenali pilihan produk melalui foto dan informasi visual. Ketuk gambar untuk melihat detail, atau kunjungi ImamStore untuk katalog lengkap.": "Explore products through photos and visual information. Tap a picture for a closer look, or visit ImamStore for the full catalog.", "Informasi produk, konsultasi personal, dan hubungan pelanggan.": "Product information, personal consultation and customer relationships.", "Asisten digital untuk konsultasi produk dan layanan Imam Sales.": "Digital assistant for product consultation and Imam Sales services.", "Butuh informasi produk atau ingin berdiskusi tentang kebutuhan kendaraan dan kerja sama bisnis? Mari terhubung.": "Need product information or want to discuss vehicle needs and business partnerships? Let’s connect.", "Kirim Pesan": "Send Message", "Buka ImamStore": "Open ImamStore", "Putar video": "Play video", "Jeda video": "Pause video", "Video produk": "Product videos", "Pilih video": "Choose video", "Daftar video": "Video list", "Video sebelumnya": "Previous video", "Video selanjutnya": "Next video", "Video belum dapat dimuat.": "The video could not be loaded.", "Coba lagi": "Try again", "Lihat video pengenalan produk dan konsultasikan kebutuhan Anda dengan saya.": "Watch product introduction videos and discuss your needs with me.", "Browser Anda belum mendukung video.": "Your browser does not support video.", "Jelajahi ImamStore": "Explore ImamStore", "Tutup foto": "Close photo", "Foto sebelumnya": "Previous photo", "Foto selanjutnya": "Next photo", "Pratinjau foto produk": "Product photo preview", "Buka foto produk 1": "Open product photo 1", "Foto produk 1": "Product photo 1", "Buka foto produk 2": "Open product photo 2", "Foto produk 2": "Product photo 2", "Buka foto produk 3": "Open product photo 3", "Foto produk 3": "Product photo 3", "Buka foto produk 4": "Open product photo 4", "Foto produk 4": "Product photo 4", "Buka foto produk 5": "Open product photo 5", "Foto produk 5": "Product photo 5", "Buka foto produk 6": "Open product photo 6", "Foto produk 6": "Product photo 6", "Buka foto produk 7": "Open product photo 7", "Foto produk 7": "Product photo 7", "Buka foto produk 8": "Open product photo 8", "Foto produk 8": "Product photo 8", "Buka foto produk 9": "Open product photo 9", "Foto produk 9": "Product photo 9", "Buka foto produk 10": "Open product photo 10", "Foto produk 10": "Product photo 10", "Buka foto produk 11": "Open product photo 11", "Foto produk 11": "Product photo 11", "Buka foto produk 12": "Open product photo 12", "Foto produk 12": "Product photo 12", "Buka foto produk 13": "Open product photo 13", "Foto produk 13": "Product photo 13", "Buka foto produk 14": "Open product photo 14", "Foto produk 14": "Product photo 14", "Buka foto produk 15": "Open product photo 15", "Foto produk 15": "Product photo 15"});
 function translateString(s){const raw=String(s??''),trim=raw.trim();if(!trim)return raw;if(exact[trim])return raw.replace(trim,exact[trim]);let out=raw;for(const [a,b] of phrasePairs)out=out.split(a).join(b);return out.replace(/\b(\d+(?:[.,]\d+)?)\s+terjual\b/gi,'$1 sold').replace(/\b(\d+(?:[.,]\d+)?)\s+dilihat\b/gi,'$1 views').replace(/\b(\d+)\s+Produk\b/g,'$1 Products').replace(/\bProduk\s+(\d+)\b/g,'Product $1').replace(/\b(\d+)\s+menit lalu\b/gi,'$1 minutes ago').replace(/\b(\d+)\s+jam lalu\b/gi,'$1 hours ago').replace(/\b(\d+)\s+hari lalu\b/gi,'$1 days ago')}
-function skip(el){return !el||el.closest?.('script,style,noscript,code,pre,#v17ReviewList,.comment-card,.ai-message.user,[data-pb-gallery-ui]')}
+function skip(el){return !el||el.closest?.('script,style,noscript,code,pre,#mainMenuDrawer,#v17ReviewList,.comment-card,.ai-message.user,[data-pb-gallery-ui]')}
 let texts=[],attrs=[],switchToken=0,internal=false;
 function registerText(n){if(!n||n.nodeType!==3||!n.nodeValue?.trim()||skip(n.parentElement)||n.__v29Tracked)return;n.__v29Tracked=1;n.__v29Original=n.nodeValue;texts.push(n);applyText(n)}
 function registerAttr(el,a){if(!el||el.nodeType!==1||skip(el))return;el.__v29Attrs=el.__v29Attrs||{};if(el.__v29Attrs[a]!==undefined)return;el.__v29Attrs[a]=el.getAttribute(a)||'';attrs.push([el,a]);applyAttr(el,a)}
@@ -12747,13 +12132,174 @@ function applyAll(){const token=++switchToken;let i=0,j=0;texts=texts.filter(n=>
 function tuneImages(root=document){const list=root?.matches?.('img')?[root]:[...(root?.querySelectorAll?.('img')||[])];for(const img of list){img.decoding='async';if(!img.closest('.hero,.gallery-main,.header,.logo,.mall-brand')){if(!img.hasAttribute('loading'))img.loading='lazy';try{img.fetchPriority='low'}catch(_e){}}}}
 function wrapAfter(name,getRoot){const f=window[name];if(typeof f!=='function'||f.__v29)return;const w=function(){const out=f.apply(this,arguments);const done=()=>{const r=getRoot?.();if(r){registerRoot(r);tuneImages(r)}};if(out&&typeof out.then==='function')return out.then(v=>{requestAnimationFrame(done);return v});requestAnimationFrame(done);return out};w.__v29=1;window[name]=w;try{eval(name+'=w')}catch(_e){}}
 function installRenderHooks(){wrapAfter('showPage',()=>document.querySelector('main'));wrapAfter('openAI',()=>$('#aiModal'));wrapAfter('openNexaiHybrid',()=>$('#aiModal'))}
-function closeMenu(){const m=$('#topMenu'),o=$('#menuOverlay'),b=$('#menuBtn');m?.classList.remove('show','active');o?.classList.remove('show');b?.classList.remove('active');b?.setAttribute('aria-expanded','false');document.body.classList.remove('menu-open','v24-menu-open','v25-menu-open','v26-menu-open','v27-menu-open','v29-menu-open')}
+let menuMotion=null;
+function createMenuMotion(drawer,pane,scrim,trigger){
+ const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+ let state='closed',lastFocus=null,motionReady=false;
+ let exitTimer=0,focusTimer=0,gesture=null,dragFrame=0,ignoreClickUntil=0;
+ let onClosed=[];
+ const isOpen=()=>state==='open';
+ function lockScroll(){document.body.classList.add('v29-menu-open')}
+ function unlockScroll(){document.body.classList.remove('v29-menu-open')}
+ function stopTimers(){clearTimeout(exitTimer);clearTimeout(focusTimer);exitTimer=focusTimer=0}
+ function focusSafe(element){if(element?.isConnected)try{element.focus({preventScroll:true})}catch{element.focus()}}
+ function flushCallbacks(){const callbacks=onClosed.splice(0);for(const fn of callbacks)try{fn()}catch(error){console.error('[Imam Sales menu]',error)}}
+ function stopDrag(){
+  if(dragFrame){cancelAnimationFrame(dragFrame);dragFrame=0}
+  gesture=null;drawer.classList.remove('v29-dragging');
+  pane.style.removeProperty('transform');scrim.style.removeProperty('opacity');
+ }
+ function finishClose(){
+  if(state!=='closing')return;
+  stopTimers();state='closed';motionReady=false;drawer.classList.remove('v29-active');
+  unlockScroll();if(drawer.contains(document.activeElement)||document.activeElement===document.body)focusSafe(lastFocus||trigger)
+  drawer.inert=true;drawer.setAttribute('aria-hidden','true');
+  flushCallbacks();
+ }
+ function show(){
+  if(state==='open')return;
+  const wasClosed=state==='closed';
+  stopTimers();stopDrag();
+  if(wasClosed){lastFocus=document.activeElement;lockScroll()}
+  onClosed.length=0;
+  // Keep the drawer mounted offscreen at all times. Avoid display:none -> layout -> double rAF.
+  drawer.inert=false;drawer.removeAttribute('aria-hidden');
+  motionReady=false;drawer.classList.add('v29-active','v29-open');
+  state='open';trigger.classList.add('active');trigger.setAttribute('aria-expanded','true');
+  if(reduced.matches)finishOpen();
+  else focusTimer=setTimeout(finishOpen,560);
+ }
+ function finishOpen(){
+  if(!isOpen()||motionReady||gesture?.dragging)return;
+  clearTimeout(focusTimer);focusTimer=0;motionReady=true;
+  if(!drawer.contains(document.activeElement))focusSafe(pane.querySelector('.v29-close'));
+ }
+ function close(afterClose){
+  if(typeof afterClose==='function')onClosed.push(afterClose);
+  if(state==='closed'){flushCallbacks();return}
+  if(state==='closing')return;
+  stopTimers();stopDrag();
+  state='closing';motionReady=false;drawer.classList.remove('v29-open');
+  trigger.classList.remove('active');trigger.setAttribute('aria-expanded','false');
+  if(reduced.matches){finishClose();return}
+  // transitionend is the primary signal; timeout handles background tabs / cancelled motion.
+  exitTimer=setTimeout(finishClose,560);
+ }
+ pane.addEventListener('transitionend',event=>{
+  if(event.target!==pane||event.propertyName!=='transform')return;
+  if(state==='closing')finishClose();
+  else if(isOpen())finishOpen();
+ });
+
+ drawer.inert=true;drawer.setAttribute('aria-hidden','true');drawer.hidden=false;
+ trigger.setAttribute('aria-expanded','false');
+ trigger.addEventListener('click',()=>isOpen()?close():show());
+ scrim.addEventListener('click',()=>close());
+ // One pointer engine: vertical scrolling stays native; only horizontal right intent grabs the panel.
+ // An implicit TOUCH capture starts on a child button. Transferring it to pane fires
+ // lostpointercapture on that child; that is not a cancel of our new pane capture.
+ function readOffset(width){
+  const transform=window.getComputedStyle(pane).transform;
+  const match=/^matrix(3d)?\(([^)]+)\)$/.exec(transform);
+  if(!match)return 0;
+  const values=match[2].split(',').map(Number),x=values[match[1]?12:4];
+  return Math.min(width,Math.max(0,Number.isFinite(x)?x:0));
+ }
+ function renderDrag(){
+  dragFrame=0;if(!gesture?.dragging)return;
+  const dx=Math.min(gesture.width,Math.max(0,gesture.dx));
+  pane.style.transform='translate3d('+dx+'px,0,0)';
+  scrim.style.opacity=String(Math.max(0,1-dx/gesture.width));
+ }
+ function updateDrag(g,x){
+  g.travel=x-g.x;
+  g.dx=Math.min(g.width,Math.max(0,g.origin+g.travel-g.anchorDx));
+ }
+ const pointerOptions={passive:true,capture:true};
+ pane.addEventListener('pointerdown',event=>{
+  if(!isOpen()||gesture?.dragging||gesture?.settling||!event.isPrimary||(event.pointerType==='mouse'&&event.button!==0))return;
+  gesture={id:event.pointerId,x:event.clientX,y:event.clientY,at:performance.now(),dx:0,travel:0,origin:0,anchorDx:0,width:Math.max(1,pane.getBoundingClientRect().width),dragging:false,settling:false};
+ },pointerOptions);
+ pane.addEventListener('pointermove',event=>{
+  const g=gesture;if(!g||event.pointerId!==g.id||!isOpen()||g.settling)return;
+  const dx=event.clientX-g.x,dy=event.clientY-g.y;
+  if(!g.dragging){
+   if(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)){gesture=null;return}
+   if(dx<-10&&Math.abs(dx)>Math.abs(dy)){gesture=null;return}
+   if(dx<10||dx<Math.abs(dy)*1.15)return;
+   // When grabbed mid-opening, freeze the *visual* position, not the open target.
+   if(!motionReady){g.origin=readOffset(g.width);g.anchorDx=dx}
+   g.dragging=true;
+   clearTimeout(focusTimer);focusTimer=0;
+   drawer.classList.add('v29-dragging');
+   updateDrag(g,event.clientX);renderDrag();
+   try{pane.setPointerCapture(g.id)}catch{}
+   return;
+  }
+  updateDrag(g,event.clientX);
+  if(!dragFrame)dragFrame=requestAnimationFrame(renderDrag);
+ },pointerOptions);
+ function settleDrag(event,cancelled=false){
+  const g=gesture;if(!g||event.pointerId!==g.id)return;
+  if(!g.dragging){gesture=null;return}
+  if(g.settling)return;g.settling=true;
+  if(!cancelled&&Number.isFinite(event.clientX))updateDrag(g,event.clientX);
+  ignoreClickUntil=performance.now()+320;
+  if(dragFrame){cancelAnimationFrame(dragFrame);dragFrame=0}
+  renderDrag();
+  const elapsed=Math.max(1,performance.now()-g.at);
+  const shouldClose=!cancelled&&(g.travel>=Math.min(88,g.width*.25)||(g.travel>36&&g.travel/elapsed>.45));
+  // Commit the exact last finger position before returning to the original R64.2 transition.
+  requestAnimationFrame(()=>{
+   if(gesture!==g)return;
+   void pane.offsetWidth;
+   drawer.classList.remove('v29-dragging');
+   pane.style.removeProperty('transform');scrim.style.removeProperty('opacity');
+   gesture=null;
+   if(shouldClose)close();
+   else if(!motionReady){
+    if(reduced.matches)finishOpen();
+    else focusTimer=setTimeout(finishOpen,560);
+   }
+  });
+ }
+ pane.addEventListener('pointerup',event=>settleDrag(event),pointerOptions);
+ pane.addEventListener('pointercancel',event=>settleDrag(event,true),pointerOptions);
+ pane.addEventListener('lostpointercapture',event=>{
+  // Ignore the descendant's implicit capture loss during transfer, but recover on a real loss.
+  if(event.target===pane)settleDrag(event,true);
+ },pointerOptions);
+ pane.addEventListener('click',event=>{
+  if(performance.now()<ignoreClickUntil){event.preventDefault();event.stopImmediatePropagation()}
+ },true);
+ document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){
+   if(state!=='closed'){event.preventDefault();close()}
+   return;
+  }
+  if(event.key==='Tab'&&isOpen()){
+   const focusable=Array.from(pane.querySelectorAll('button:not([hidden]):not([disabled]),a[href],input:not([disabled]),select:not([disabled])')).filter(el=>el.getClientRects().length);
+   if(!focusable.length)return;
+   const first=focusable[0],last=focusable[focusable.length-1];
+   if(!drawer.contains(document.activeElement)){event.preventDefault();focusSafe(event.shiftKey?last:first)}
+   else if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}
+   else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}
+  }
+ },true);
+
+ window.addEventListener('pageshow',event=>{
+  if(event.persisted&&state!=='closed'){onClosed.length=0;close();finishClose()}
+ });
+ return {show,close,isOpen};
+}
+function closeMenu(afterClose){if(menuMotion)menuMotion.close(afterClose);else if(typeof afterClose==='function')afterClose()}
+function openMenu(){menuMotion?.show()}
 function menuItem(title,sub,action,href='#'){const icons={home:'fa-house',mall:'fa-store',ai:'fa-robot',vip:'fa-crown',consult:'fa-headset',legal:'fa-scale-balanced',theme:'fa-circle-half-stroke'};const icon=icons[action]||'fa-circle';return `<a class="v29-menu-row" href="${href}" data-v29="${action}"><span class="v37-menu-icon"><i class="fa-solid ${icon}"></i></span><span class="v29-row-copy"><strong>${title}</strong>${sub?`<small>${sub}</small>`:''}</span><i class="fa-solid fa-chevron-right v29-chevron"></i></a>`}
 function renderMenu(){
  const m=$('#topMenu');if(!m)return;
  const L=currentLang(),dark=document.body.classList.contains('dark-mode');
+ m.setAttribute('aria-label',T('Menu navigasi','Navigation menu'));
  const section=(id,en)=>`<span class="v29-section-label">${T(id,en)}</span>`;
- m.className='top-menu v29-drawer';m.dataset.v17='1';
  m.innerHTML=`<div class="v29-drawer-inner">
  <div class="v29-drawer-head"><div class="v29-drawer-brand"><span class="v29-drawer-logo">IS</span><span><strong>Imam Sales</strong><small>Sales Representative · NINE</small></span></div><button class="v29-close" type="button" data-v29="close" aria-label="${T('Tutup menu','Close menu')}">×</button></div>
  <div class="v29-lang-wrap"><div class="v29-lang-seg" role="group" aria-label="${T('Bahasa','Language')}"><button type="button" class="v29-lang-btn ${L==='id'?'active':''}" data-lang="id" aria-pressed="${L==='id'}">ID</button><button type="button" class="v29-lang-btn ${L==='en'?'active':''}" data-lang="en" aria-pressed="${L==='en'}">EN</button></div></div>
@@ -12772,28 +12318,36 @@ function renderMenu(){
  <div class="v29-drawer-foot"><span>© Imam Sales</span><span>Personal website</span></div></div>`;
 }
 
-function openMenu(){renderMenu();const m=$('#topMenu'),o=$('#menuOverlay'),b=$('#menuBtn');o?.classList.add('v29-overlay','show');m?.classList.add('show');b?.classList.add('active');b?.setAttribute('aria-expanded','true');document.body.classList.add('v29-menu-open')}
-function toggleMenu(e){e?.preventDefault();e?.stopPropagation();e?.stopImmediatePropagation();$('#topMenu')?.classList.contains('show')?closeMenu():openMenu()}
 function syncThemeFromStorage(){const saved=localStorage.getItem('theme');document.body.classList.toggle('dark-mode',saved==='dark')}
-function toggleTheme(){closeMenu();const dark=!document.body.classList.contains('dark-mode');document.body.classList.toggle('dark-mode',dark);localStorage.setItem('theme',dark?'dark':'light');requestAnimationFrame(renderMenu)}
-function setLanguage(l){const v=l==='en'?'en':'id';if(currentLang()===v){closeMenu();return}closeMenu();localStorage.setItem(langKey,v);document.documentElement.lang=v==='en'?'en':'id';renderMenu();applyAll();indexDocumentIncremental(document.body);document.dispatchEvent(new CustomEvent('nine:languagechange',{detail:{lang:v}}))}
-function delegate(e){const lb=e.target.closest?.('.v29-lang-btn');if(lb){e.preventDefault();setLanguage(lb.dataset.lang);return}const a=e.target.closest?.('[data-v29]');if(!a)return;const k=a.dataset.v29;if(k==='close'){e.preventDefault();closeMenu()}else if(k==='theme'){e.preventDefault();toggleTheme()}else if(k==='ai'){e.preventDefault();closeMenu();setTimeout(()=>{try{window.openAI?.()}catch(_e){window.openNexaiHybrid?.()}},0)}else if(k==='home'){e.preventDefault();closeMenu();window.scrollTo({top:0,behavior:'smooth'})}else if(k==='mall'||k==='vip'||k==='consult'||k==='legal')closeMenu()}
+function toggleTheme(){closeMenu(()=>{const dark=!document.body.classList.contains('dark-mode');document.body.classList.toggle('dark-mode',dark);localStorage.setItem('theme',dark?'dark':'light');renderMenu()})}
+function setLanguage(l){const v=l==='en'?'en':'id';if(currentLang()===v){closeMenu();return}closeMenu(()=>{localStorage.setItem(langKey,v);document.documentElement.lang=v==='en'?'en':'id';renderMenu();applyAll();indexDocumentIncremental(document.body);document.dispatchEvent(new CustomEvent('nine:languagechange',{detail:{lang:v}}))})}
+function delegate(e){
+ if(!menuMotion?.isOpen()){e.preventDefault();return}
+ const lb=e.target.closest?.('.v29-lang-btn');if(lb){e.preventDefault();setLanguage(lb.dataset.lang);return}
+ const a=e.target.closest?.('[data-v29]');if(!a)return;
+ const k=a.dataset.v29;
+ if(k==='close'){e.preventDefault();closeMenu()}
+ else if(k==='theme'){e.preventDefault();toggleTheme()}
+ else if(k==='ai'){e.preventDefault();closeMenu(()=>{try{if(typeof window.openAI==='function')window.openAI();else window.openNexaiHybrid?.()}catch(_e){window.openNexaiHybrid?.()}})}
+ else if(k==='home'){e.preventDefault();closeMenu(()=>window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}))}
+ else if(k==='mall'||k==='vip'||k==='legal'){
+  if(e.button===0&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&(!a.target||a.target==='_self')){
+   e.preventDefault();const url=a.href;closeMenu(()=>{if(k!=='mall'||!window.imamSiteNavigate?.(url))window.location.assign(url)})
+  }else closeMenu();
+ }else if(k==='consult')closeMenu();
+}
 function patchSwal(){if(!window.Swal?.fire||window.Swal.fire.__v29)return;const f=window.Swal.fire.bind(window.Swal);const w=function(a,...r){if(currentLang()==='en'&&a&&typeof a==='object'){a={...a};for(const k of ['title','text','confirmButtonText','cancelButtonText','denyButtonText','footer'])if(typeof a[k]==='string')a[k]=translateString(a[k])}return f(a,...r)};w.__v29=1;window.Swal.fire=w}
 function boot(){
- const m=$('#topMenu'),oldO=$('#menuOverlay'),oldB=$('#menuBtn');if(!m||!oldB)return;
- const b=oldB.cloneNode(true);oldB.replaceWith(b);
- let o=oldO;if(oldO){o=oldO.cloneNode(true);oldO.replaceWith(o)}
- o?.classList.add('v29-overlay');renderMenu();
- b.addEventListener('click',toggleMenu,true);
- o?.addEventListener('click',e=>{e.preventDefault();closeMenu()},true);
- m.addEventListener('click',delegate,true);
- document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});
+ const drawer=$('#mainMenuDrawer'),m=$('#topMenu'),o=$('#menuOverlay'),b=$('#menuBtn');if(!drawer||!m||!o||!b||menuMotion)return;
+ syncThemeFromStorage();renderMenu();
+ menuMotion=createMenuMotion(drawer,m,o,b);
+ m.addEventListener('click',delegate);
  if(window.V17){
   window.V17.closeDrawer=closeMenu;window.V17.setLanguage=setLanguage;
   const legacyOpen=window.V17.openModal;
   window.V17.openModal=function(id){const out=legacyOpen?.apply(this,arguments);requestAnimationFrame(()=>{const root=document.getElementById(id);if(root)registerRoot(root)});return out}
  }
- installRenderHooks();patchSwal();syncThemeFromStorage();tuneImages(document);indexDocumentIncremental(document.body);
+ installRenderHooks();patchSwal();tuneImages(document);indexDocumentIncremental(document.body);
 
  window.V29={setLanguage,renderMenu,openMenu,closeMenu,translateRoot:registerRoot,applyAll};
 }
