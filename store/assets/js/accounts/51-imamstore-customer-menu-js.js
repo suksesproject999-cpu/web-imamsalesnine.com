@@ -43,7 +43,7 @@
   else focusTimer=setTimeout(finishOpen,560);
  }
  function finishOpen(){
-  if(!isOpen()||motionReady)return;
+  if(!isOpen()||motionReady||gesture?.dragging)return;
   clearTimeout(focusTimer);focusTimer=0;motionReady=true;
   if(!drawer.contains(document.activeElement))focusSafe(closeButton);
  }
@@ -75,53 +75,80 @@
  trigger.addEventListener('click',show);
  closeButton.addEventListener('click',()=>close());
  scrim.addEventListener('click',()=>close());
- // One pointer engine for touch/pen/mouse. Paint at most once per animation frame.
+ // One pointer engine: vertical scrolling stays native; only horizontal right intent grabs the panel.
+ // An implicit TOUCH capture starts on a child button. Transferring it to pane fires
+ // lostpointercapture on that child; that is not a cancel of our new pane capture.
+ function readOffset(width){
+  const transform=window.getComputedStyle(pane).transform;
+  const match=/^matrix(3d)?\(([^)]+)\)$/.exec(transform);
+  if(!match)return 0;
+  const values=match[2].split(',').map(Number),x=values[match[1]?12:4];
+  return Math.min(width,Math.max(0,Number.isFinite(x)?x:0));
+ }
  function renderDrag(){
   dragFrame=0;if(!gesture?.dragging)return;
   const dx=Math.min(gesture.width,Math.max(0,gesture.dx));
   pane.style.transform='translate3d('+dx+'px,0,0)';
   scrim.style.opacity=String(Math.max(0,1-dx/gesture.width));
  }
+ function updateDrag(g,x){
+  g.travel=x-g.x;
+  g.dx=Math.min(g.width,Math.max(0,g.origin+g.travel-g.anchorDx));
+ }
+ const pointerOptions={passive:true,capture:true};
  pane.addEventListener('pointerdown',event=>{
-  // Never grab an in-flight panel at an incorrect drag origin.
-  if(!isOpen()||!motionReady||!event.isPrimary||(event.pointerType==='mouse'&&event.button!==0))return;
-  gesture={id:event.pointerId,x:event.clientX,y:event.clientY,at:performance.now(),dx:0,width:Math.max(1,pane.getBoundingClientRect().width),dragging:false};
- },{passive:true});
+  if(!isOpen()||gesture?.dragging||gesture?.settling||!event.isPrimary||(event.pointerType==='mouse'&&event.button!==0))return;
+  gesture={id:event.pointerId,x:event.clientX,y:event.clientY,at:performance.now(),dx:0,travel:0,origin:0,anchorDx:0,width:Math.max(1,pane.getBoundingClientRect().width),dragging:false,settling:false};
+ },pointerOptions);
  pane.addEventListener('pointermove',event=>{
-  const g=gesture;if(!g||event.pointerId!==g.id||!isOpen())return;
+  const g=gesture;if(!g||event.pointerId!==g.id||!isOpen()||g.settling)return;
   const dx=event.clientX-g.x,dy=event.clientY-g.y;
   if(!g.dragging){
-   if(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)){gesture=null;return}
-   if(dx<12||dx<Math.abs(dy)*1.25)return;
-   g.dragging=true;drawer.classList.add('ism-dragging');
+   if(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)){gesture=null;return}
+   if(dx<-10&&Math.abs(dx)>Math.abs(dy)){gesture=null;return}
+   if(dx<10||dx<Math.abs(dy)*1.15)return;
+   // When grabbed mid-opening, freeze the *visual* position, not the open target.
+   if(!motionReady){g.origin=readOffset(g.width);g.anchorDx=dx}
+   g.dragging=true;
+   clearTimeout(focusTimer);focusTimer=0;
+   drawer.classList.add('ism-dragging');
+   updateDrag(g,event.clientX);renderDrag();
    try{pane.setPointerCapture(g.id)}catch{}
+   return;
   }
-  g.dx=Math.max(0,dx);
+  updateDrag(g,event.clientX);
   if(!dragFrame)dragFrame=requestAnimationFrame(renderDrag);
- },{passive:true});
+ },pointerOptions);
  function settleDrag(event,cancelled=false){
   const g=gesture;if(!g||event.pointerId!==g.id)return;
   if(!g.dragging){gesture=null;return}
   if(g.settling)return;g.settling=true;
+  if(!cancelled&&Number.isFinite(event.clientX))updateDrag(g,event.clientX);
   ignoreClickUntil=performance.now()+320;
   if(dragFrame){cancelAnimationFrame(dragFrame);dragFrame=0}
   renderDrag();
   const elapsed=Math.max(1,performance.now()-g.at);
-  const shouldClose=!cancelled&&(g.dx>=Math.min(88,g.width*.25)||(g.dx>36&&g.dx/elapsed>.45));
-  // Keep the last dragged position painted before switching back to CSS transitions.
+  const shouldClose=!cancelled&&(g.travel>=Math.min(88,g.width*.25)||(g.travel>36&&g.travel/elapsed>.45));
+  // Commit the exact last finger position before returning to the original R64.2 transition.
   requestAnimationFrame(()=>{
    if(gesture!==g)return;
-   // Commit the dragged transform before enabling the single CSS transition.
    void pane.offsetWidth;
    drawer.classList.remove('ism-dragging');
    pane.style.removeProperty('transform');scrim.style.removeProperty('opacity');
    gesture=null;
    if(shouldClose)close();
+   else if(!motionReady){
+    if(reduced.matches)finishOpen();
+    else focusTimer=setTimeout(finishOpen,560);
+   }
   });
  }
- pane.addEventListener('pointerup',event=>settleDrag(event),{passive:true});
- pane.addEventListener('pointercancel',event=>settleDrag(event,true),{passive:true});
- pane.addEventListener('lostpointercapture',event=>settleDrag(event,true),{passive:true});
+ pane.addEventListener('pointerup',event=>settleDrag(event),pointerOptions);
+ pane.addEventListener('pointercancel',event=>settleDrag(event,true),pointerOptions);
+ pane.addEventListener('lostpointercapture',event=>{
+  // Ignore the descendant's implicit capture loss during transfer, but recover on a real loss.
+  if(event.target===pane)settleDrag(event,true);
+ },pointerOptions);
  pane.addEventListener('click',event=>{
   if(performance.now()<ignoreClickUntil){event.preventDefault();event.stopImmediatePropagation()}
  },true);
