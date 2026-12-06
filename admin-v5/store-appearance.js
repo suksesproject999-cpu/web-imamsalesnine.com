@@ -6,8 +6,8 @@
  dialog.innerHTML=`<div class="isa-head"><div><small>IMAMSTORE · SELLER CENTER</small><h2 id="isaTitle">Tampilan ImamStore</h2></div><button type="button" data-close aria-label="Tutup">✕</button></div>
  <p>Pilih lokasi banner, unggah foto, lalu publikasikan. Perubahan berlaku untuk semua pengunjung.</p>
  <label class="isa-label">Lokasi tampilan<select data-placement disabled><option value="header">Header toko</option><option value="main">Banner utama</option></select></label>
- <div class="isa-preview" aria-label="Contoh pratinjau header di ponsel"><div><strong>store.imamsales.com</strong><small>IMAMSTORE · PUSAT BELANJA</small></div></div>
- <p class="isa-note">Pratinjau ilustratif. Foto header dan utama menggunakan lapisan gelap agar teks terbaca.</p>
+ <div class="isa-preview" aria-label="Pratinjau tampilan ImamStore"><img class="isa-artwork" alt="Pratinjau foto banner" hidden><div><strong>store.imamsales.com</strong><small>IMAMSTORE · PUSAT BELANJA</small></div></div>
+ <p class="isa-note">Pratinjau ilustratif. Hanya foto header menggunakan lapisan gelap agar teks terbaca.</p>
  <label class="isa-label">Foto baru (JPG, PNG, WebP · maks. 12 MB)<input type="file" accept="image/jpeg,image/png,image/webp" data-file></label>
  <div class="isa-actions"><button type="button" data-save disabled>Publikasikan foto</button><button type="button" data-toggle disabled hidden>Sembunyikan banner</button><button type="button" data-reset disabled>Kembalikan default</button></div>
  <p role="status" aria-live="polite" data-status></p>`;
@@ -25,13 +25,18 @@
   $('[data-close]').disabled=busy;
  }
  function render(photo){
-  const {slot}=choice(), category=slot==='category';
-  preview.dataset.slot=slot;preview.querySelector('strong').textContent=slot==='header'?'store.imamsales.com':slot==='main'?'Pilihan Produk Otomotif':'';
+  const {slot}=choice(), category=slot==='category', validPhoto=!!photo&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo);
+  const artwork=preview.querySelector('.isa-artwork'), standalone=slot!=='header'&&validPhoto;
+  preview.dataset.slot=slot;preview.dataset.photo=standalone?'true':'false';
+  preview.querySelector('strong').textContent=slot==='header'?'store.imamsales.com':slot==='main'?'Pilihan Produk Otomotif':'';
   preview.querySelector('small').textContent=slot==='header'?'IMAMSTORE · PUSAT BELANJA':slot==='main'?'IMAM SALES SELECTION':'';
-  note.textContent=category?'Saran ukuran 1200 × 400 px (3:1). Banner mengikuti kategori, tanpa teks tambahan.':'Pratinjau ilustratif. Foto dipotong mengikuti layar; letakkan objek utama di tengah. Lapisan gelap menjaga teks terbaca.';
-  if(photo&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo))
-   preview.style.backgroundImage=(category?'':'linear-gradient(125deg,rgba(6,14,9,.76),rgba(8,17,11,.62)),')+'url("'+photo+'")';
-  else preview.style.removeProperty('background-image');
+  note.textContent=category?'Saran ukuran 1200 × 400 px (3:1). Banner mengikuti kategori, tanpa teks tambahan.':slot==='main'?'Banner utama tampil utuh sesuai proporsi foto, tanpa teks atau lapisan gelap tambahan. Saran ukuran 1200 × 400 px (3:1). Pastikan seluruh teks sudah ada pada desain foto.':'Pratinjau ilustratif. Foto dipotong mengikuti layar; letakkan objek utama di tengah. Lapisan gelap menjaga teks terbaca.';
+  artwork.hidden=!standalone;
+  if(standalone){artwork.src=photo;preview.style.removeProperty('background-image')}
+  else{artwork.removeAttribute('src');
+   if(validPhoto)preview.style.backgroundImage='linear-gradient(125deg,rgba(6,14,9,.76),rgba(8,17,11,.62)),url("'+photo+'")';
+   else preview.style.removeProperty('background-image');
+  }
  }
  async function api(payload,target=choice()){
   const user=window.firebase?.auth?.()?.currentUser;if(!user||user.isAnonymous)throw new Error('AUTH_REQUIRED');
