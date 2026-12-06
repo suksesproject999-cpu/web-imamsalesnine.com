@@ -8,12 +8,12 @@
  const closeButton=document.getElementById('imamstoreMenuClose');
  const track=document.getElementById('imamstoreTracking'),account=document.getElementById('imamstoreAccountStatus');
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
- let state='closed',restoreOverflow='',lastFocus=null,trackFocus=null;
+ let state='closed',lastFocus=null,trackFocus=null;
  let exitTimer=0,focusTimer=0,gesture=null,dragFrame=0,ignoreClickUntil=0;
  let onClosed=[];
  const isOpen=()=>state==='open';
- function lockScroll(){restoreOverflow=document.body.style.overflow;document.body.style.overflow='hidden'}
- function unlockScroll(){document.body.style.overflow=restoreOverflow}
+ function lockScroll(){document.body.classList.add('ism-scroll-locked')}
+ function unlockScroll(){document.body.classList.remove('ism-scroll-locked')}
  function stopTimers(){clearTimeout(exitTimer);clearTimeout(focusTimer);exitTimer=focusTimer=0}
  function focusSafe(element){if(element?.isConnected)try{element.focus({preventScroll:true})}catch{element.focus()}}
  function flushCallbacks(){const callbacks=onClosed.splice(0);for(const fn of callbacks)try{fn()}catch(error){console.error('[ImamStore menu]',error)}}
@@ -25,8 +25,8 @@
  function finishClose(){
   if(state!=='closing')return;
   stopTimers();state='closed';drawer.classList.remove('ism-active','ism-closing');
+  if(track.hidden){unlockScroll();if(drawer.contains(document.activeElement)||document.activeElement===document.body)focusSafe(lastFocus||trigger)}
   drawer.inert=true;drawer.setAttribute('aria-hidden','true');
-  if(track.hidden){unlockScroll();focusSafe(lastFocus||trigger)}
   flushCallbacks();
  }
  function show(){
@@ -41,7 +41,7 @@
   state='open';trigger.setAttribute('aria-expanded','true');
   // Focusing at animation end avoids forcing mobile Chrome to relayout mid-transition.
   if(reduced.matches)focusSafe(closeButton);
-  else focusTimer=setTimeout(()=>{if(isOpen())focusSafe(closeButton)},400);
+  else focusTimer=setTimeout(()=>{if(isOpen())focusSafe(closeButton)},510);
  }
  function close(afterClose){
   if(typeof afterClose==='function')onClosed.push(afterClose);
@@ -52,7 +52,7 @@
   trigger.setAttribute('aria-expanded','false');
   if(reduced.matches){finishClose();return}
   // transitionend is the primary signal; timeout handles background tabs / cancelled motion.
-  exitTimer=setTimeout(finishClose,390);
+  exitTimer=setTimeout(finishClose,550);
  }
  pane.addEventListener('transitionend',event=>{
   if(event.target===pane&&event.propertyName==='transform'&&state==='closing')finishClose();
@@ -95,6 +95,7 @@
  function settleDrag(event,cancelled=false){
   const g=gesture;if(!g||event.pointerId!==g.id)return;
   if(!g.dragging){gesture=null;return}
+  if(g.settling)return;g.settling=true;
   ignoreClickUntil=performance.now()+320;
   if(dragFrame){cancelAnimationFrame(dragFrame);dragFrame=0}
   renderDrag();
@@ -103,6 +104,8 @@
   // Keep the last dragged position painted before switching back to CSS transitions.
   requestAnimationFrame(()=>{
    if(gesture!==g)return;
+   // Commit the dragged transform before enabling the single CSS transition.
+   void pane.offsetWidth;
    drawer.classList.remove('ism-dragging');
    pane.style.removeProperty('transform');scrim.style.removeProperty('opacity');
    gesture=null;
@@ -111,6 +114,7 @@
  }
  pane.addEventListener('pointerup',event=>settleDrag(event),{passive:true});
  pane.addEventListener('pointercancel',event=>settleDrag(event,true),{passive:true});
+ pane.addEventListener('lostpointercapture',event=>settleDrag(event,true),{passive:true});
  pane.addEventListener('click',event=>{
   if(performance.now()<ignoreClickUntil){event.preventDefault();event.stopImmediatePropagation()}
  },true);
@@ -120,21 +124,19 @@
   else{document.querySelector('.tabs [data-tab="'+tab+'"]')?.click();window.storeResetVerticalHeader?.();document.getElementById('panel-'+tab)?.scrollTo({top:0,behavior:'instant'});window.imamstoreRefreshScrollTop?.()}
  }
  drawer.querySelectorAll('[data-ism-action]').forEach(btn=>btn.addEventListener('click',async()=>{
+  if(!isOpen())return;
   const action=btn.dataset.ismAction;
   if(['toko','produk','kategori','favorit'].includes(action)){close(()=>navigateTab(action));return}
+  if(action==='keranjang'){close(()=>window.imamstoreCartBridge?.openCart?.());return}
+  if(action==='pesanan'){close(()=>window.nexaiOpenOrders?.());return}
+  if(action==='lacak'){close(()=>{trackFocus=trigger;track.hidden=false;lockScroll();focusSafe(document.getElementById('imamstoreTrackingCarrier'))});return}
   // Actions that need user activation (window.open, auth) start during the click.
   close();
-  if(action==='keranjang'){window.imamstoreCartBridge?.openCart?.();return}
-  if(action==='pesanan'){window.nexaiOpenOrders?.();return}
   if(action==='login'){await window.nexaiRequireCustomerLogin?.();syncAccount();return}
   if(action==='logout'){
    const a=window.firebase?.auth?.();if(!loginUser())return;
    try{await a.signOut();syncAccount();window.imamstoreToast?.('Anda berhasil keluar dari akun','success')}catch(e){console.warn('Logout ImamStore gagal',String(e?.code||'unknown'));alert('Belum berhasil keluar. Silakan coba lagi.')}
    return;
-  }
-  if(action==='lacak'){
-   trackFocus=trigger;track.hidden=false;document.body.style.overflow='hidden';
-   focusSafe(document.getElementById('imamstoreTrackingCarrier'));return;
   }
   if(action==='chat'){window.open('https://wa.me/6282210109369','_blank','noopener,noreferrer');return}
   if(action==='website'){if(!window.imamSiteNavigate?.('https://imamsales.com/'))location.href='https://imamsales.com/'}
