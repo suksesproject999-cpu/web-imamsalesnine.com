@@ -1,4 +1,5 @@
 // Public storefront appearance; only a verified store admin can change it.
+import {handleTheme} from '../lib/store-theme.mjs';
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
 const ORIGINS=new Set(['https://imamsales.com','https://www.imamsales.com','https://store.imamsales.com']);
 const MAX=360_000, COLLECTION='store_appearance';
@@ -42,7 +43,7 @@ function placement(url){
   if(!id||Buffer.byteLength(id)>512||/[\/\x00-\x1f]/.test(id)||id==='.'||id==='..')throw fail(400,'PLACEMENT_INVALID');
   return {slot,id,key:'category-'+Buffer.from(id).toString('base64url')};
  }
- if(!['header','main','list'].includes(slot)||id)throw fail(400,'PLACEMENT_INVALID');
+ if(!['header','main','list','theme'].includes(slot)||id)throw fail(400,'PLACEMENT_INVALID');
  return {slot,id:'',key:slot==='main'?'main-banner':slot};
 }
 export function makeHandler(getServices=getPresenceFirebase){
@@ -57,6 +58,14 @@ export function makeHandler(getServices=getPresenceFirebase){
    const {auth,db}=getServices();
    const isAdmin=new URL(request.url).searchParams.get('admin')==='1';
    if(request.method==='POST'||isAdmin||slot==='list')await admin(request,auth);
+   if(slot==='theme'){
+    const data=await handleTheme(request,db,isAdmin||request.method==='POST');
+    const response=answer(200,data,origin);
+    if(request.method==='GET'&&!isAdmin){
+     response.headers.set('Cache-Control','public, max-age=30, stale-if-error=120');
+    }
+    return response;
+   }
    if(slot==='list'){
     if(request.method!=='GET')throw fail(405,'METHOD_NOT_ALLOWED');
     const snapshot=await db.collection('store_categories').get();
