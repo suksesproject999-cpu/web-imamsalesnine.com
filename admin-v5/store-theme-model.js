@@ -120,17 +120,19 @@
     return end;
   }
   const seeds = {
-    signature: ['#bb4027','#ab4727','#a75529','#d74824'],
-    midnight: ['#ecc58a','#d7819c','#91c9ae','#eea061'],
-    mega: ['#c62e48','#b83f70','#924b89','#dc3f34'],
-    ramadan: ['#237657','#926320','#287c77','#b07222'],
-    electric: ['#2464b8','#6646a4','#13778b','#a24587']
+    signature: ['#325b36','#9a5133','#426d59','#ae5236'],
+    midnight: ['#ddc69c','#d49885','#9fbfb1','#dfa584'],
+    mega: ['#973d49','#9c513e','#685365','#b44842'],
+    ramadan: ['#27634f','#906136','#406c63','#a05a34'],
+    electric: ['#275680','#994f3e','#366e73','#a7523b']
   };
   function palette(input, pref = 'auto') {
     const t = normalize(input), d = { ...settings, ...t.design }, c = d.colors || {};
     const mode = ['light','dark'].includes(pref) ? pref : t.mode, dark = mode === 'dark';
     const bg = (name, fallback) => surfaceColor(c[name] || fallback, dark);
-    const page = bg('page', dark ? '#13171a' : '#f5f5f5'), surface = bg('surface', dark ? '#202529' : '#ffffff');
+    const paper = dark ? mix('#111417',t.header,.23) : mix('#ffffff',t.accent,.12);
+    const card = dark ? mix('#202428',t.header,.22) : mix('#ffffff',t.accent,.025);
+    const page = bg('page',paper), surface = bg('surface',card);
     const popup = bg('popup', surface), sheet = bg('sheet', surface), cart = bg('cart', page), checkout = bg('checkout', page);
     const accent = t.accent, header = t.header, headerInk = inkOn(header);
     const headerEnd = mix(header, headerInk === '#ffffff' ? '#000000' : '#ffffff', 0.46);
@@ -192,5 +194,26 @@
       accent:readable(t.accent,['#101810'],'#ffffff'), header:readable(t.header,['#ffffff'],'#000000') };
   }
   const legacy = c => ({ base:legacyTheme(c.base), schedule:c.schedule ? { ...c.schedule, theme:legacyTheme(c.schedule.theme) } : null });
-  return Object.freeze({ presets, fonts, colors, settings, defaults, normalize, config, effective, palette, apply, contrast, legacy, validName, library, libraryLimit, validKey });
+  // Additional ready-made themes use the existing R67 custom format in the API, cache and backups.
+  function choice(key, group, name, header, accent, price, discount, voucher, flash) {
+    const mode = group === 'Gelap' ? 'dark' : 'light';
+    const theme = normalize({id:'custom', name, header, accent, mode, ornament:'none',
+      design:{shadow:'soft', colors:{price, discount, voucher, flash}}});
+    return {key, group, theme};
+  }
+  const classicChoice = (index,group) => ({key:presets[index].id,group,theme:presets[index]});
+  const catalogue = Object.freeze([
+    classicChoice(0,'Harian'),
+    choice('sage','Harian','Sage Linen','#354c42','#c6ceb2','#395e4c','#936044','#4d6c66','#a0543c'),
+    classicChoice(4,'Harian'),
+    choice('harbor','Harian','Harbor Teal','#163f46','#9ecdc1','#245f63','#995939','#4a6b68','#ae563a'),
+    choice('porcelain','Harian','Porcelain Indigo','#363954','#c4c5df','#443e74','#945346','#58627b','#a34e44'),
+    choice('bronze','Harian','Bronze Atelier','#4c3b31','#dbbc94','#75472d','#985640','#506858','#a04d39'),
+    classicChoice(1,'Gelap'),
+    choice('graphite','Gelap','Graphite Copper','#302e30','#d8aa8c','#e4b395','#d69982','#a5beb2','#e6a386'),
+    choice('tide','Gelap','Night Tide','#162d38','#9bcacc','#a5d4d0','#e2ae9a','#a9b9d3','#e5a48f'),
+    classicChoice(3,'Kampanye'),classicChoice(2,'Kampanye'),
+    choice('garnet','Kampanye','Garnet Rose','#552c40','#e0b5bd','#803952','#995442','#705369','#af4e57')
+  ].map(Object.freeze));
+  return Object.freeze({ presets, catalogue, fonts, colors, settings, defaults, normalize, config, effective, palette, apply, contrast, legacy, validName, library, libraryLimit, validKey });
 });

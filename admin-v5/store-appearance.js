@@ -15,7 +15,7 @@
  <p role="status" aria-live="polite" data-status></p></section>
  <section data-isa-theme hidden>
   <p class="ist-active" data-theme-active>Tema resmi ImamStore</p>
-  <div class="ist-editor-layout"><div class="ist-settings"><h3>Advanced Theme Editor</h3><p class="isa-note">Pilih tema dasar atau sesuaikan salah satu preset.</p><div data-theme-base></div>
+  <div class="ist-editor-layout"><div class="ist-settings"><h3>Tema siap pakai</h3><p class="isa-note">Pilih satu palet untuk melihatnya di toko. Tekan Publikasikan tema saat sudah cocok.</p><div data-theme-base></div>
   <label class="ist-schedule-toggle"><input type="checkbox" data-schedule-enabled> Aktifkan tema secara terjadwal</label>
   <div data-schedule-box hidden><p>Periode otomatis · zona waktu WIB. Setelah berakhir, kembali ke tema dasar.</p><div data-theme-scheduled></div><label class="isa-label">Mulai (WIB)<input type="datetime-local" data-schedule-start></label><label class="isa-label">Berakhir (WIB)<input type="datetime-local" data-schedule-end></label></div>
   <details class="ist-library"><summary>Koleksi tema</summary>
@@ -163,7 +163,10 @@
   themePanel.setAttribute('aria-busy',String(themeBusy));
  }
  function setupThemeEditor(target,key){
-  target.innerHTML=`<label class="isa-label">Pilih tema<select data-preset></select></label>
+  target.innerHTML=`<div class="ist-collection-tabs" data-groups role="group" aria-label="Kelompok tema"></div>
+   <div class="ist-choices" data-choices role="group" aria-label="Tema siap pakai"></div>
+   <button type="button" class="ist-jump" data-show-preview>Lihat pratinjau</button>
+   <details class="ist-advanced" data-advanced><summary>Pengaturan lanjutan</summary><label class="isa-label">Tema dan rancangan<select data-preset></select></label>
    <button type="button" data-customize>Sesuaikan preset</button><fieldset data-custom hidden><legend>Rancangan tema</legend>
    <label class="isa-label">Nama tema<input data-name maxlength="48"></label>
    <div class="ist-tools"><label class="isa-label">Aksen<input type="color" data-accent></label><label class="isa-label">Header<input type="color" data-header></label>
@@ -175,7 +178,7 @@
    <label class="isa-label">Bayangan<select data-shadow><option value="none">Tanpa bayangan</option><option value="soft">Ringan</option><option value="standard">Standar</option><option value="deep">Tegas</option></select></label>
    <label class="isa-label">Ukuran huruf <output data-scale-label></output><input type="range" min="85" max="125" step="1" data-scale></label>
    <label class="isa-label">Kelengkungan sudut <output data-radius-label></output><input type="range" min="0" max="160" step="1" data-radius></label>
-   <label class="isa-label">Transisi warna<select data-motion><option value="none">Langsung</option><option value="soft">Lembut</option><option value="calm">Perlahan</option></select></label></div></details></fieldset>`;
+   <label class="isa-label">Transisi warna<select data-motion><option value="none">Langsung</option><option value="soft">Lembut</option><option value="calm">Perlahan</option></select></label></div></details></fieldset></details>`;
   const q=s=>target.querySelector(s),preset=q('[data-preset]'),custom=q('[data-custom]');
   const fields=Object.fromEntries(['name','accent','header','mode','ornament','font','shadow','scale','radius','motion'].map(k=>[k,q('[data-'+k+']')]));
   const colors={},container=q('[data-colors]');
@@ -185,10 +188,45 @@
    row.className='ist-role';enabled.type='checkbox';enabled.dataset.roleEnabled=role;picker.type='color';picker.dataset.roleColor=role;picker.setAttribute('aria-label',label);
    wrap.append(enabled,document.createTextNode(label));row.append(wrap,picker);container.append(row);colors[role]={enabled,picker};
   }
+  const cards=new Map(),groups=new Map();
+  const byKey=new Map(M.catalogue.map(entry=>[entry.key,entry]));
+  const byTheme=new Map(M.catalogue.map(entry=>[JSON.stringify(M.normalize(entry.theme)),entry.key]));
+  let activeGroup='Harian';
+  function displayGroup(group){
+   activeGroup=group;
+   for(const [name,button] of groups)button.setAttribute('aria-pressed',String(name===group));
+   for(const [id,button] of cards)button.hidden=byKey.get(id).group!==group;
+  }
+  function markChoice(id){
+   for(const [key,button] of cards)button.setAttribute('aria-pressed',String(key===id));
+  }
+  for(const item of M.catalogue){
+   if(!groups.has(item.group)){
+    const button=document.createElement('button');button.type='button';button.textContent=item.group;
+    button.addEventListener('click',()=>displayGroup(item.group));
+    groups.set(item.group,button);q('[data-groups]').append(button);
+   }
+   const swatch=document.createElement('span'),label=document.createElement('span'),button=document.createElement('button');
+   const palette=M.palette(item.theme);button.type='button';button.className='ist-choice';button.dataset.choice=item.key;
+   swatch.className='ist-swatch';swatch.setAttribute('aria-hidden','true');
+   for(const color of [palette.header,palette.accent,palette.page,palette.price]){
+    const chip=document.createElement('i');chip.style.backgroundColor=color;swatch.append(chip);
+   }
+   label.textContent=item.theme.name;button.append(swatch,label);button.setAttribute('aria-pressed','false');
+   button.addEventListener('click',()=>{set(item.theme);previewSchedule=key==='schedule';themeChanged();});
+   cards.set(item.key,button);q('[data-choices]').append(button);
+  }
+  displayGroup(activeGroup);
+  q('[data-show-preview]').addEventListener('click',()=>{
+   previewSchedule=key==='schedule';previewTheme();
+   const control=$('[data-preview-scene]'),trigger=control.nextElementSibling;
+   const focus=trigger?.classList.contains('imam-r3-status-trigger')?trigger:control;
+   focus.focus({preventScroll:true});focus.scrollIntoView({block:'center'});
+  });
   let source, reuse=[];
   const customName=t=>t.name.length>39?t.name:t.name+' Kustom';
   function read(){
-   if(preset.value!=='custom')return M.normalize(M.presets.find(t=>t.id===preset.value));
+   if(byKey.has(preset.value))return M.normalize(byKey.get(preset.value).theme);
    const d={colors:{}};
    for(const k of Object.keys(M.settings))d[k]=['scale','radius'].includes(k)?Number(fields[k].value):fields[k].value;
    for(const [role,{enabled,picker}] of Object.entries(colors))if(enabled.checked)d.colors[role]=picker.value;
@@ -206,9 +244,12 @@
    const trigger=el.nextElementSibling;
    if(trigger?.classList.contains('imam-r3-status-trigger'))trigger.textContent=el.selectedOptions[0]?.textContent||'Pilih';
   }
-  function set(t){
+  function set(t,editing=false){
+   const id=editing?'custom':byTheme.get(JSON.stringify(M.normalize(t)))||'custom';
+   if(byKey.has(id))displayGroup(byKey.get(id).group);
+   markChoice(id);
    source=t.source || (t.id==='custom'?undefined:t.id);
-   setSelect(preset,t.id);fields.name.value=t.id==='custom'?t.name:customName(t);
+   setSelect(preset,id);fields.name.value=t.id==='custom'?t.name:customName(t);
    for(const k of ['accent','header'])fields[k].value=t[k];
    for(const k of ['mode','ornament'])setSelect(fields[k],t[k]);
    const d={...M.settings,...t.design};
@@ -221,19 +262,20 @@
   function options(){
    reuse=[];
    for(const c of [themeState.config,...themeState.history.map(h=>h.config)])for(const t of [c.base,c.schedule?.theme]){
-    if(t?.id==='custom'&&!reuse.some(x=>JSON.stringify(x)===JSON.stringify(t)))reuse.push(t);
+    if(t?.id==='custom'&&!byTheme.has(JSON.stringify(M.normalize(t)))&&!reuse.some(x=>JSON.stringify(x)===JSON.stringify(t)))reuse.push(t);
    }
-   preset.replaceChildren(...M.presets.map(t=>new Option(t.name,t.id)),new Option('Buat tema kustom','custom'),...reuse.map((t,i)=>new Option('Dari riwayat · '+t.name,'reuse:'+i)));
+   preset.replaceChildren(...M.catalogue.map(item=>new Option(item.theme.name,item.key)),new Option('Buat tema kustom','custom'),...reuse.map((t,i)=>new Option('Dari riwayat · '+t.name,'reuse:'+i)));
   }
   function editPreset(){
-   const t=M.presets.find(p=>p.id===preset.value);
-   if(t)set({...t,id:'custom',source:t.id,name:customName(t)});
+   const t=byKey.get(preset.value)?.theme;
+   if(t)set(t.id==='custom'?{...t,name:customName(t)}:{...t,id:'custom',source:t.id,name:customName(t)},true);
    themeChanged();
   }
   q('[data-customize]').addEventListener('click',editPreset);
   preset.addEventListener('change',()=>{
    if(preset.value.startsWith('reuse:'))set(reuse[Number(preset.value.slice(6))]);
-   else if(preset.value!=='custom')set(M.presets.find(t=>t.id===preset.value));
+   else if(byKey.has(preset.value))set(byKey.get(preset.value).theme);
+   else markChoice('custom');
    syncAppearance();themeChanged();
   });
   const edited=e=>{if(e.target!==preset){syncAppearance();themeChanged();}};
@@ -247,7 +289,7 @@
   const boundary=(field,node)=>previous&&fmtWib(previous[field])===node.value?previous[field]:timeWib(node.value);
   return M.config({base,schedule:scheduleEnabled.checked?{theme:themeFields.schedule.get(),start:boundary('start',start),end:boundary('end',end)}:null});
  }
- const frameURL=new URL('/assets/theme-preview.html?v=R67',API);
+ const frameURL=new URL('/assets/theme-preview.html?v=R67.1',API);
  const frameStage=$('[data-frame-stage]'),frameStatus=$('[data-frame-status]');
  let frameReady=false,message=null,frameTimeout,previewKey='';
  function fitFrame(){
