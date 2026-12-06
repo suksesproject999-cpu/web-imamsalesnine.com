@@ -700,13 +700,14 @@ function render(){
   shelves.innerHTML=enabled.map(c=>{
    const items=products.filter(p=>Array.isArray(p.storeCategories)&&p.storeCategories.includes(c.id));
    if(!items.length)return '';
-   return `<div class="section"><div class="section-head"><h2>${esc(c.name)}</h2><button class="more" data-store-category="${esc(c.id)}">Lihat Semua ›</button></div><div class="store-category-rail" data-horizontal-scroll>${items.map(card).join('')}<button class="store-category-more" data-store-category="${esc(c.id)}"><i class="fa-solid fa-arrow-right"></i><span>Lihat Semua</span></button></div></div>`;
+   return `<div class="section" data-appearance-category="${esc(c.id)}"><div class="store-category-banner" data-store-category-banner hidden></div><div class="section-head"><h2>${esc(c.name)}</h2><button class="more" data-store-category="${esc(c.id)}">Lihat Semua ›</button></div><div class="store-category-rail" data-horizontal-scroll>${items.map(card).join('')}<button class="store-category-more" data-store-category="${esc(c.id)}"><i class="fa-solid fa-arrow-right"></i><span>Lihat Semua</span></button></div></div>`;
   }).join('');
   shelves.querySelectorAll('.section').forEach(section=>{
    const id=section.querySelector('[data-store-category]')?.getAttribute('data-store-category');
    const rail=section.querySelector('.store-category-rail');
    if(id&&rail&&shelfScroll.has(id))rail.scrollLeft=shelfScroll.get(id);
   });
+  document.dispatchEvent(new Event('imamstore:appearance-shelves'));
  }
 }
 
