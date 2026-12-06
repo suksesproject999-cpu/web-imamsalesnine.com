@@ -57,29 +57,25 @@
 #imamstoreMenuDrawer[hidden],#imamstoreTracking[hidden]{display:none}
 #imamstoreMenuDrawer{
  position:fixed;inset:0;z-index:2147483200;display:flex;justify-content:flex-end;
- background:transparent;visibility:hidden;pointer-events:none;isolation:isolate;overscroll-behavior:contain;
+ background:transparent;pointer-events:none;isolation:isolate;overflow:hidden;contain:layout paint;overscroll-behavior:contain;
 }
 body.ism-scroll-locked{overflow:hidden}
-#imamstoreMenuDrawer.ism-active{visibility:visible;pointer-events:auto}
+#imamstoreMenuDrawer.ism-active{pointer-events:auto}
 #imamstoreMenuDrawer .ism-scrim{
  position:absolute;inset:0;background:rgba(1,11,4,.56);opacity:0;pointer-events:none;
- transition:opacity 480ms cubic-bezier(.22,.72,.22,1);
+ transition:opacity 400ms ease;will-change:opacity;touch-action:none;
 }
 #imamstoreMenuDrawer.ism-active .ism-scrim{pointer-events:auto}
 #imamstoreMenuDrawer.ism-open .ism-scrim{opacity:1}
 #imamstoreMenuDrawer .ism-panel{
  position:relative;z-index:1;flex:0 0 auto;width:min(88vw,388px);height:100%;
  background:#fff;color:#263229;display:flex;flex-direction:column;min-width:0;overflow:hidden;
- box-shadow:-10px 0 32px #0003;
- transform:translate3d(calc(100% + 44px),0,0);
- transition:transform 500ms cubic-bezier(.22,.72,.22,1);
+ /* Keep the full panel on one persistent compositor layer. */
+ transform:translate3d(100%,0,0);
+ transition:transform 500ms ease;will-change:transform;
  backface-visibility:hidden;touch-action:pan-y;overscroll-behavior:contain;
 }
-#imamstoreMenuDrawer.ism-active .ism-scrim{will-change:opacity}
-#imamstoreMenuDrawer.ism-active .ism-panel{will-change:transform}
-#imamstoreMenuDrawer.ism-closing .ism-scrim{transition-duration:430ms}
 #imamstoreMenuDrawer.ism-open .ism-panel{transform:translate3d(0,0,0)}
-#imamstoreMenuDrawer.ism-closing .ism-panel{transition-duration:460ms}
 #imamstoreMenuDrawer.ism-dragging .ism-panel,#imamstoreMenuDrawer.ism-dragging .ism-scrim{transition:none}
 #imamstoreMenuDrawer .ism-head{flex:none;display:flex;align-items:center;gap:12px;padding:19px 16px 15px;background:#fff;border-bottom:1px solid #e7ebe2}
 #imamstoreMenuDrawer .ism-logo{width:47px;height:47px;border-radius:13px;background:#121a12;color:#8cc63f;display:grid;place-items:center;font-size:23px}

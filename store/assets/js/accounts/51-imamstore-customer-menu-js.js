@@ -8,7 +8,7 @@
  const closeButton=document.getElementById('imamstoreMenuClose');
  const track=document.getElementById('imamstoreTracking'),account=document.getElementById('imamstoreAccountStatus');
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
- let state='closed',lastFocus=null,trackFocus=null;
+ let state='closed',lastFocus=null,trackFocus=null,motionReady=false;
  let exitTimer=0,focusTimer=0,gesture=null,dragFrame=0,ignoreClickUntil=0;
  let onClosed=[];
  const isOpen=()=>state==='open';
@@ -24,7 +24,7 @@
  }
  function finishClose(){
   if(state!=='closing')return;
-  stopTimers();state='closed';drawer.classList.remove('ism-active','ism-closing');
+  stopTimers();state='closed';motionReady=false;drawer.classList.remove('ism-active');
   if(track.hidden){unlockScroll();if(drawer.contains(document.activeElement)||document.activeElement===document.body)focusSafe(lastFocus||trigger)}
   drawer.inert=true;drawer.setAttribute('aria-hidden','true');
   flushCallbacks();
@@ -37,25 +37,31 @@
   onClosed.length=0;
   // Keep the drawer mounted offscreen at all times. Avoid display:none -> layout -> double rAF.
   drawer.inert=false;drawer.removeAttribute('aria-hidden');
-  drawer.classList.remove('ism-closing');drawer.classList.add('ism-active','ism-open');
+  motionReady=false;drawer.classList.add('ism-active','ism-open');
   state='open';trigger.setAttribute('aria-expanded','true');
-  // Focusing at animation end avoids forcing mobile Chrome to relayout mid-transition.
-  if(reduced.matches)focusSafe(closeButton);
-  else focusTimer=setTimeout(()=>{if(isOpen())focusSafe(closeButton)},510);
+  if(reduced.matches)finishOpen();
+  else focusTimer=setTimeout(finishOpen,560);
+ }
+ function finishOpen(){
+  if(!isOpen()||motionReady)return;
+  clearTimeout(focusTimer);focusTimer=0;motionReady=true;
+  if(!drawer.contains(document.activeElement))focusSafe(closeButton);
  }
  function close(afterClose){
   if(typeof afterClose==='function')onClosed.push(afterClose);
   if(state==='closed'){flushCallbacks();return}
   if(state==='closing')return;
   stopTimers();stopDrag();
-  state='closing';drawer.classList.add('ism-closing');drawer.classList.remove('ism-open');
+  state='closing';motionReady=false;drawer.classList.remove('ism-open');
   trigger.setAttribute('aria-expanded','false');
   if(reduced.matches){finishClose();return}
   // transitionend is the primary signal; timeout handles background tabs / cancelled motion.
-  exitTimer=setTimeout(finishClose,550);
+  exitTimer=setTimeout(finishClose,560);
  }
  pane.addEventListener('transitionend',event=>{
-  if(event.target===pane&&event.propertyName==='transform'&&state==='closing')finishClose();
+  if(event.target!==pane||event.propertyName!=='transform')return;
+  if(state==='closing')finishClose();
+  else if(isOpen())finishOpen();
  });
  function loginUser(){const u=window.firebase?.auth?.()?.currentUser;return u&&!u.isAnonymous?u:null}
  function syncAccount(){
@@ -77,8 +83,9 @@
   scrim.style.opacity=String(Math.max(0,1-dx/gesture.width));
  }
  pane.addEventListener('pointerdown',event=>{
-  if(!isOpen()||!event.isPrimary||(event.pointerType==='mouse'&&event.button!==0))return;
-  gesture={id:event.pointerId,x:event.clientX,y:event.clientY,at:performance.now(),dx:0,width:pane.getBoundingClientRect().width+44,dragging:false};
+  // Never grab an in-flight panel at an incorrect drag origin.
+  if(!isOpen()||!motionReady||!event.isPrimary||(event.pointerType==='mouse'&&event.button!==0))return;
+  gesture={id:event.pointerId,x:event.clientX,y:event.clientY,at:performance.now(),dx:0,width:Math.max(1,pane.getBoundingClientRect().width),dragging:false};
  },{passive:true});
  pane.addEventListener('pointermove',event=>{
   const g=gesture;if(!g||event.pointerId!==g.id||!isOpen())return;
@@ -158,7 +165,8 @@
    const focusable=Array.from(pane.querySelectorAll('button:not([hidden]):not([disabled]),a[href],input:not([disabled]),select:not([disabled])')).filter(el=>el.getClientRects().length);
    if(!focusable.length)return;
    const first=focusable[0],last=focusable[focusable.length-1];
-   if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}
+   if(!drawer.contains(document.activeElement)){event.preventDefault();focusSafe(event.shiftKey?last:first)}
+   else if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}
    else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}
   }
  },true);
