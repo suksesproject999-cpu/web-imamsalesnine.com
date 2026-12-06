@@ -15,13 +15,23 @@
  <p role="status" aria-live="polite" data-status></p></section>
  <section data-isa-theme hidden>
   <p class="ist-active" data-theme-active>Tema resmi ImamStore</p>
-  <h3>Tema dasar</h3><div data-theme-base></div>
+  <div class="ist-editor-layout"><div class="ist-settings"><h3>Advanced Theme Editor</h3><p class="isa-note">Pilih tema dasar atau sesuaikan salah satu preset.</p><div data-theme-base></div>
   <label class="ist-schedule-toggle"><input type="checkbox" data-schedule-enabled> Aktifkan tema secara terjadwal</label>
   <div data-schedule-box hidden><p>Periode otomatis · zona waktu WIB. Setelah berakhir, kembali ke tema dasar.</p><div data-theme-scheduled></div><label class="isa-label">Mulai (WIB)<input type="datetime-local" data-schedule-start></label><label class="isa-label">Berakhir (WIB)<input type="datetime-local" data-schedule-end></label></div>
-  <h3>Pratinjau warna</h3><p class="isa-note">Simulasi komponen, bukan halaman live. Foto banner asli tetap dipertahankan.</p>
-  <div class="isa-actions ist-preview-controls"><button type="button" data-preview-base>Dasar</button><button type="button" data-preview-schedule>Jadwal</button><button type="button" data-preview-device>Pratinjau desktop</button></div>
-  <div class="ist-preview" data-theme-preview><header><i class="ist-preview-ornament" data-preview-ornament></i><strong>ImamStore</strong><small data-preview-name></small><div class="ist-preview-search">Cari produk otomotif</div></header><nav><b>Toko</b><span>Produk</span><span>Kategori</span><span>Favorit</span></nav><div class="ist-preview-body"><div class="ist-preview-banner"><small data-preview-target></small><strong>Pilihan Produk Otomotif</strong></div><div class="ist-preview-voucher">Voucher Toko <b>Simpan</b></div><div class="ist-preview-grid"><article><div>LED</div><strong>Lampu Motor</strong><small>Rp 150.000</small></article><article><div>AKI</div><strong>Aksesori Motor</strong><small>Rp 250.000</small></article></div><div class="ist-preview-cta">Keranjang · Checkout</div></div></div>
-  <div class="isa-actions"><button type="button" data-theme-save disabled>Publikasikan tema</button><button type="button" data-theme-reload>Muat ulang</button></div>
+  <details class="ist-library"><summary>Koleksi tema</summary>
+   <p class="isa-note">Simpan rancangan untuk digunakan kembali. Koleksi hanya terlihat oleh admin.</p>
+   <label class="isa-label">Rancangan yang disimpan<select data-library-target><option value="base">Tema dasar</option><option value="schedule">Tema jadwal</option></select></label>
+   <button type="button" data-library-save>Simpan sebagai koleksi baru</button><div data-library-list></div><p role="status" data-library-status></p>
+   <details><summary>Cadangan konfigurasi &amp; koleksi</summary><p class="isa-note">Unduh tema dasar, jadwal, dan koleksi yang sudah tersimpan. Pemulihan mengganti ketiganya dalam satu revisi.</p>
+   <button type="button" data-theme-export>Unduh cadangan JSON</button><label class="isa-label">Pulihkan cadangan<input type="file" data-theme-import accept="application/json,.json"></label><p role="status" data-backup-status></p></details>
+  </details>
+  </div><div class="ist-preview-pane"><h3>Pratinjau toko</h3><p class="isa-note">Contoh komponen memakai stylesheet toko dan banner aktif. Bandingkan mode pelanggan dan ukuran layar sebelum publikasi.</p>
+  <div class="ist-tools"><label class="isa-label">Halaman<select data-preview-scene><option value="home">Beranda &amp; harga</option><option value="detail">Detail produk</option><option value="promo">Voucher &amp; Flash Sale</option><option value="sheet">Pembelian &amp; varian</option><option value="specs">Spesifikasi produk</option><option value="cart">Keranjang</option><option value="checkout">Checkout</option><option value="breakdown">Rincian pesanan</option><option value="popup">Popup masuk akun</option><option value="notice">Notifikasi</option><option value="account">Menu akun</option></select></label>
+  <label class="isa-label">Mode pelanggan<select data-preview-mode><option value="auto">Otomatis</option><option value="light">Terang</option><option value="dark">Gelap</option></select></label></div>
+  <div class="isa-actions ist-preview-controls"><button type="button" data-preview-base>Tema dasar</button><button type="button" data-preview-schedule>Tema jadwal</button><button type="button" data-preview-device>Lihat desktop</button></div>
+  <button type="button" data-preview-expand aria-expanded="false">Perbesar pratinjau</button><p class="isa-note" data-preview-caption></p><div class="ist-frame-stage" data-frame-stage><iframe data-theme-preview title="Pratinjau halaman ImamStore" sandbox="allow-scripts allow-same-origin" referrerpolicy="strict-origin"></iframe></div>
+  <p class="isa-note" role="status" data-frame-status></p><details class="ist-contrast"><summary>Smart Contrast</summary><p>Warna teks dan latar disesuaikan otomatis agar tetap terbaca pada mode terang dan gelap. Nilai 4,5:1 menjadi batas minimum untuk pasangan di bawah.</p><dl data-contrast></dl></details>
+  </div></div><div class="isa-actions"><button type="button" data-theme-save disabled>Publikasikan tema</button><button type="button" data-theme-reload>Muat ulang</button></div>
   <p role="status" aria-live="polite" data-theme-status></p>
   <details class="ist-history"><summary>Riwayat & pemulihan (8 terakhir)</summary><div data-theme-history></div></details>
  </section>`;
@@ -76,7 +86,7 @@
  async function open(){
   if(dialog.open)return;
   document.getElementById('site-menu-dropdown')?.classList.remove('is-open');
-  dialog.showModal();themeMode='banner';themeDirty=false;$('[data-isa-banners]').hidden=false;themePanel.hidden=true;tabBanner.setAttribute('aria-pressed','true');tabTheme.setAttribute('aria-pressed','false');ready=false;loaded=false;busy=true;draft=null;published=null;enabled=true;file.value='';
+  dialog.showModal();themeMode='banner';themeDirty=false;themeState=null;$('[data-isa-banners]').hidden=false;themePanel.hidden=true;tabBanner.setAttribute('aria-pressed','true');tabTheme.setAttribute('aria-pressed','false');ready=false;loaded=false;busy=true;draft=null;published=null;enabled=true;file.value='';
   select.dataset.previous="header";
   select.replaceChildren(new Option('Header toko','header'),new Option('Banner utama','main'));
   render(null);controls();msg('Memuat daftar kategori…');
@@ -135,55 +145,146 @@
  const themeStatus=$('[data-theme-status]'),themeSave=$('[data-theme-save]'),themeReload=$('[data-theme-reload]'),themeHistory=$('[data-theme-history]');
  const themeFields={};let themeBusy=false,themeState=null,themeMode='banner',themeDirty=false,themeValid=true,previewSchedule=false,previewDesktop=false;
  const thMsg=(message,error=false)=>{themeStatus.textContent=message;themeStatus.dataset.error=String(error)};
- const themeErrors={...errors,VERSION_MISMATCH:'Layanan tema belum versi R66. Deploy project ImamStore dahulu.',THEME_CONFLICT:'Tema berubah dari sesi admin lain. Muat ulang sebelum menyimpan.',THEME_INVALID:'Pilihan tema tidak valid.',THEME_CONTRAST:'Warna aksen harus cukup terang dan warna header cukup gelap agar teks terbaca.',SCHEDULE_INVALID:'Periksa periode jadwal (maksimal 366 hari).',THEME_REVISION_MISSING:'Versi ini tidak lagi tersedia.',THEME_DATA_INVALID:'Konfigurasi tema server tidak dapat dibaca. Hubungi pengelola.'};
+ const themeErrors={...errors,VERSION_MISMATCH:'Layanan tema R67 belum tersedia. Periksa deployment ImamStore.',THEME_CONFLICT:'Tema berubah dari sesi admin lain. Muat ulang sebelum menyimpan.',THEME_INVALID:'Pilihan tema tidak valid.',THEME_LIBRARY_FULL:'Koleksi penuh. Hapus salah satu tema untuk menyimpan rancangan baru.',THEME_LIBRARY_MISSING:'Tema sudah dihapus dari koleksi.',SCHEDULE_INVALID:'Periksa periode jadwal (maksimal 366 hari).',THEME_REVISION_MISSING:'Versi ini tidak lagi tersedia.',THEME_DATA_INVALID:'Konfigurasi tema server tidak dapat dibaca. Hubungi pengelola.'};
  const fmtWib=ms=>new Date(ms+7*3600000).toISOString().slice(0,16);
  const timeWib=value=>value?Date.parse(value+':00+07:00'):NaN;
  const showWib=ms=>new Intl.DateTimeFormat('id-ID',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'}).format(ms)+' WIB';
  function themeControls(){
   tabBanner.disabled=themeBusy||busy;tabTheme.disabled=themeBusy||busy||!M;
-  themePanel.querySelectorAll('input,select,button').forEach(el=>{el.disabled=themeBusy||(!themeState&&el!==themeReload)});
+  themePanel.querySelectorAll('input,select,button').forEach(el=>{
+   if(!el.classList.contains('imam-r3-status-trigger')) el.disabled=themeBusy||(!themeState&&el!==themeReload);
+  });
+  for(const editor of Object.values(themeFields)) editor.syncDisabled(themeBusy||!themeState);
+  $('[data-preview-schedule]').disabled=themeBusy||!themeState||!scheduleEnabled.checked;
+  $('[data-library-save]').disabled=themeBusy||!themeState||(!scheduleEnabled.checked&&$('[data-library-target]').value==='schedule');
+  themePanel.querySelectorAll('[data-use-schedule]').forEach(b=>b.disabled=themeBusy||!themeState||!scheduleEnabled.checked);
   themeSave.disabled=themeBusy||!themeState||!themeDirty||!themeValid;
   $('[data-close]').disabled=busy||themeBusy;
   themePanel.setAttribute('aria-busy',String(themeBusy));
  }
  function setupThemeEditor(target,key){
-  target.innerHTML='<label class="isa-label">Pilih tema<select data-preset></select></label><fieldset data-custom hidden><legend>Pengaturan custom</legend><label class="isa-label">Nama tema<input data-name maxlength="48" value="Tema Custom"></label><div class="ist-colors"><label>Warna aksen<input type="color" data-accent value="#8cc63f"></label><label>Warna header<input type="color" data-header value="#253c1d"></label></div><label class="isa-label">Mode dasar<select data-mode><option value="light">Terang</option><option value="dark">Gelap</option></select></label><label class="isa-label">Ornamen header<select data-ornament><option value="none">Tanpa ornamen</option><option value="spark">Kilau perayaan</option><option value="crescent">Bulan & bintang</option></select></label></fieldset>';
-  const q=s=>target.querySelector(s),preset=q('[data-preset]');
-  const editor={target,preset,custom:q('[data-custom]'),name:q('[data-name]'),accent:q('[data-accent]'),header:q('[data-header]'),mode:q('[data-mode]'),ornament:q('[data-ornament]'),reuse:[]};
-  function syncCustom(){editor.custom.hidden=preset.value!=='custom'}
-  function selectTheme(t){
-   if(t.id==='custom'){preset.value='custom';editor.name.value=t.name;editor.accent.value=t.accent;editor.header.value=t.header;editor.mode.value=t.mode;editor.ornament.value=t.ornament}
-   else preset.value=t.id;
-   syncCustom();
+  target.innerHTML=`<label class="isa-label">Pilih tema<select data-preset></select></label>
+   <button type="button" data-customize>Sesuaikan preset</button><fieldset data-custom hidden><legend>Rancangan tema</legend>
+   <label class="isa-label">Nama tema<input data-name maxlength="48"></label>
+   <div class="ist-tools"><label class="isa-label">Aksen<input type="color" data-accent></label><label class="isa-label">Header<input type="color" data-header></label>
+   <label class="isa-label">Mode dasar<select data-mode><option value="light">Terang</option><option value="dark">Gelap</option></select></label>
+   <label class="isa-label">Ornamen<select data-ornament><option value="none">Tanpa ornamen</option><option value="spark">Kilau perayaan</option><option value="crescent">Bulan &amp; bintang</option></select></label></div>
+   <details><summary>Warna komponen</summary><p class="isa-note">Centang warna yang ingin dipilih sendiri. Lepaskan centang untuk mengikuti palet tema.</p><div class="ist-role-grid" data-colors></div></details>
+   <details><summary>Huruf, sudut, bayangan &amp; gerak</summary><div class="ist-tools">
+   <label class="isa-label">Jenis huruf<select data-font><option value="system">Sistem perangkat</option><option value="humanist">Humanis</option><option value="classic">Serif klasik</option><option value="mono">Monospace</option></select></label>
+   <label class="isa-label">Bayangan<select data-shadow><option value="none">Tanpa bayangan</option><option value="soft">Ringan</option><option value="standard">Standar</option><option value="deep">Tegas</option></select></label>
+   <label class="isa-label">Ukuran huruf <output data-scale-label></output><input type="range" min="85" max="125" step="1" data-scale></label>
+   <label class="isa-label">Kelengkungan sudut <output data-radius-label></output><input type="range" min="0" max="160" step="1" data-radius></label>
+   <label class="isa-label">Transisi warna<select data-motion><option value="none">Langsung</option><option value="soft">Lembut</option><option value="calm">Perlahan</option></select></label></div></details></fieldset>`;
+  const q=s=>target.querySelector(s),preset=q('[data-preset]'),custom=q('[data-custom]');
+  const fields=Object.fromEntries(['name','accent','header','mode','ornament','font','shadow','scale','radius','motion'].map(k=>[k,q('[data-'+k+']')]));
+  const colors={},container=q('[data-colors]');
+  for(const [role,label] of Object.entries(M.colors)){
+   const row=document.createElement('div'),wrap=document.createElement('label');
+   const enabled=document.createElement('input'),picker=document.createElement('input');
+   row.className='ist-role';enabled.type='checkbox';enabled.dataset.roleEnabled=role;picker.type='color';picker.dataset.roleColor=role;picker.setAttribute('aria-label',label);
+   wrap.append(enabled,document.createTextNode(label));row.append(wrap,picker);container.append(row);colors[role]={enabled,picker};
   }
-  editor.set=selectTheme;
-  editor.options=()=>{
-   const list=[...M.presets];editor.reuse=[];
-   for(const c of [themeState.config,...themeState.history.map(h=>h.config)])for(const t of [c.base,c.schedule?.theme]){
-    if(t?.id==='custom'&&!editor.reuse.some(x=>JSON.stringify(x)===JSON.stringify(t)))editor.reuse.push(t);
+  let source, reuse=[];
+  const customName=t=>t.name.length>39?t.name:t.name+' Kustom';
+  function read(){
+   if(preset.value!=='custom')return M.normalize(M.presets.find(t=>t.id===preset.value));
+   const d={colors:{}};
+   for(const k of Object.keys(M.settings))d[k]=['scale','radius'].includes(k)?Number(fields[k].value):fields[k].value;
+   for(const [role,{enabled,picker}] of Object.entries(colors))if(enabled.checked)d.colors[role]=picker.value;
+   return M.normalize({id:'custom',name:fields.name.value,accent:fields.accent.value,header:fields.header.value,mode:fields.mode.value,ornament:fields.ornament.value,...(source?{source}:{}),design:d});
+  }
+  function syncAppearance(){
+   custom.hidden=preset.value!=='custom';q('[data-customize]').hidden=!custom.hidden;
+   q('[data-scale-label]').value=fields.scale.value+'%';q('[data-radius-label]').value=fields.radius.value+'%';
+   if(custom.hidden)return;
+   let palette;try{palette=M.palette(read());}catch{return;}
+   for(const [role,{enabled,picker}] of Object.entries(colors))if(!enabled.checked)picker.value=palette[role+'Fill']||palette[role];
+  }
+  function setSelect(el,value){
+   el.value=value;
+   const trigger=el.nextElementSibling;
+   if(trigger?.classList.contains('imam-r3-status-trigger'))trigger.textContent=el.selectedOptions[0]?.textContent||'Pilih';
+  }
+  function set(t){
+   source=t.source || (t.id==='custom'?undefined:t.id);
+   setSelect(preset,t.id);fields.name.value=t.id==='custom'?t.name:customName(t);
+   for(const k of ['accent','header'])fields[k].value=t[k];
+   for(const k of ['mode','ornament'])setSelect(fields[k],t[k]);
+   const d={...M.settings,...t.design};
+   for(const k of Object.keys(M.settings))setSelect(fields[k],d[k]);
+   for(const [role,{enabled,picker}] of Object.entries(colors)){
+    enabled.checked=Object.hasOwn(d.colors||{},role);if(enabled.checked)picker.value=d.colors[role];
    }
-   preset.replaceChildren(...list.map(t=>new Option(t.name,t.id)),new Option('Buat tema custom','custom'),...editor.reuse.map((t,i)=>new Option('Gunakan kembali · '+t.name,'reuse:'+i)));
-  };
-  editor.get=()=>M.normalize(preset.value==='custom'?{id:'custom',name:editor.name.value,accent:editor.accent.value,header:editor.header.value,mode:editor.mode.value,ornament:editor.ornament.value}:M.presets.find(t=>t.id===preset.value));
-  preset.addEventListener('change',()=>{if(preset.value.startsWith('reuse:'))selectTheme(editor.reuse[Number(preset.value.slice(6))]);syncCustom();themeChanged()});
-  target.addEventListener('input',e=>{if(e.target!==preset)themeChanged()});target.addEventListener('change',e=>{if(e.target!==preset)themeChanged()});
-  themeFields[key]=editor;
+   syncAppearance();
+  }
+  function options(){
+   reuse=[];
+   for(const c of [themeState.config,...themeState.history.map(h=>h.config)])for(const t of [c.base,c.schedule?.theme]){
+    if(t?.id==='custom'&&!reuse.some(x=>JSON.stringify(x)===JSON.stringify(t)))reuse.push(t);
+   }
+   preset.replaceChildren(...M.presets.map(t=>new Option(t.name,t.id)),new Option('Buat tema kustom','custom'),...reuse.map((t,i)=>new Option('Dari riwayat · '+t.name,'reuse:'+i)));
+  }
+  function editPreset(){
+   const t=M.presets.find(p=>p.id===preset.value);
+   if(t)set({...t,id:'custom',source:t.id,name:customName(t)});
+   themeChanged();
+  }
+  q('[data-customize]').addEventListener('click',editPreset);
+  preset.addEventListener('change',()=>{
+   if(preset.value.startsWith('reuse:'))set(reuse[Number(preset.value.slice(6))]);
+   else if(preset.value!=='custom')set(M.presets.find(t=>t.id===preset.value));
+   syncAppearance();themeChanged();
+  });
+  const edited=e=>{if(e.target!==preset){syncAppearance();themeChanged();}};
+  target.addEventListener('input',edited);target.addEventListener('change',edited);
+  themeFields[key]={get:read,set,options,syncDisabled(locked){for(const {enabled,picker} of Object.values(colors))picker.disabled=locked||!enabled.checked;}};
  }
  const scheduleEnabled=$('[data-schedule-enabled]'),scheduleBox=$('[data-schedule-box]'),start=$('[data-schedule-start]'),end=$('[data-schedule-end]'),previewHost=$('[data-theme-preview]');
  function draftConfig(){
   const base=themeFields.base.get();
-  return M.config({base,schedule:scheduleEnabled.checked?{theme:themeFields.schedule.get(),start:timeWib(start.value),end:timeWib(end.value)}:null});
+  const previous=themeState?.config.schedule;
+  const boundary=(field,node)=>previous&&fmtWib(previous[field])===node.value?previous[field]:timeWib(node.value);
+  return M.config({base,schedule:scheduleEnabled.checked?{theme:themeFields.schedule.get(),start:boundary('start',start),end:boundary('end',end)}:null});
  }
+ const frameURL=new URL('/assets/theme-preview.html?v=R67',API);
+ const frameStage=$('[data-frame-stage]'),frameStatus=$('[data-frame-status]');
+ let frameReady=false,message=null,frameTimeout,previewKey='';
+ function fitFrame(){
+  if(!frameStage.clientWidth)return;
+  const width=previewDesktop?1024:390, height=previewDesktop?670:640;
+  const scale=Math.min(1,frameStage.clientWidth/width);
+  previewHost.style.width=width+'px';previewHost.style.height=height+'px';
+  previewHost.style.transform='scale('+scale+')';frameStage.style.height=Math.ceil(scale*height)+'px';
+ }
+ if(window.ResizeObserver)new ResizeObserver(fitFrame).observe(frameStage);
+ window.addEventListener('resize',fitFrame);
+ function postPreview(){if(frameReady&&message)previewHost.contentWindow?.postMessage(message,frameURL.origin);}
+ window.addEventListener('message',e=>{
+  if(e.source!==previewHost.contentWindow||e.origin!==frameURL.origin||e.data?.type!=='imamstore:preview-ready')return;
+  frameReady=true;clearTimeout(frameTimeout);frameStatus.textContent='';postPreview();
+ });
  function previewTheme(){
   try{
-   const t=previewSchedule&&scheduleEnabled.checked?themeFields.schedule.get():themeFields.base.get(),p=M.palette(t);
-   for(const [k,v] of Object.entries(p))if(k!=='mode'&&k!=='ornament')previewHost.style.setProperty('--preview-'+k.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()),v);
-   previewHost.dataset.ornament=p.ornament;previewHost.dataset.desktop=String(previewDesktop);
-   $('[data-preview-name]').textContent=t.name;
-   $('[data-preview-target]').textContent=previewSchedule&&scheduleEnabled.checked?'Tema jadwal':'Tema dasar';
-   $('[data-preview-ornament]').textContent=p.ornament==='spark'?'✦ ✧ ✦':p.ornament==='crescent'?'☾ ✧':'';
+   const scheduled=previewSchedule&&scheduleEnabled.checked, t=themeFields[scheduled?'schedule':'base'].get(),mode=$('[data-preview-mode]').value;
+   const scene=$('[data-preview-scene]').value,p=M.palette(t,mode);
+   message={type:'imamstore:preview-theme',theme:t,mode,scene};
+   if(!previewHost.hasAttribute('src')){
+    previewHost.src=frameURL.href;frameStatus.textContent='Memuat pratinjau toko…';
+    frameTimeout=setTimeout(()=>{if(!frameReady)frameStatus.textContent='Pratinjau belum termuat. Periksa koneksi dan deployment aset Store R67.';},9000);
+   }
+   postPreview();fitFrame();
+   $('[data-preview-caption]').textContent=t.name+' · '+(scheduled?'Jadwal':'Dasar')+' · '+(previewDesktop?'Desktop':'Ponsel');
+   $('[data-preview-base]').setAttribute('aria-pressed',String(!scheduled));$('[data-preview-schedule]').setAttribute('aria-pressed',String(scheduled));
+   const reportKey=JSON.stringify([t,mode]);
+   if(reportKey!==previewKey){
+    previewKey=reportKey;const dl=$('[data-contrast]');dl.replaceChildren();
+    for(const [label,fg,bg] of [['Teks kartu','text','surface'],['Harga','price','surface'],['Harga coret','oldPrice','surface'],['Diskon','discount','discountSoft'],['Voucher','voucher','voucherSoft'],['Flash Sale','flashInk','flashFill'],['Tombol','ink','accent'],['Header','headerInk','header'],['Bottom sheet','text','sheet'],['Popup','text','popup'],['Keranjang','price','cart'],['Checkout','price','checkout']]){
+     const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=M.contrast(p[fg],p[bg]).toFixed(2).replace('.',',')+':1';dl.append(dt,dd);
+    }
+   }
    return true;
-  }catch(e){thMsg(themeErrors[e.message]||'Tema belum valid.',true);return false}
+  }catch(e){thMsg(themeErrors[e.message]||'Periksa rancangan tema.',true);return false;}
  }
  function themeChanged(){
   if(!themeState||themeBusy)return;
@@ -200,10 +301,10 @@
   const token=await user.getIdToken(),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
   try{
    const headers={Authorization:'Bearer '+token};if(payload)headers['Content-Type']='application/json';
-   const r=await fetch(API+'?slot=theme&admin=1',{method:payload?'POST':'GET',cache:'no-store',headers,body:payload?JSON.stringify({...payload,version:66}):undefined,signal:controller.signal});
+   const r=await fetch(API+'?slot=theme&admin=1&v=67',{method:payload?'POST':'GET',cache:'no-store',headers,body:payload?JSON.stringify({...payload,version:67}):undefined,signal:controller.signal});
    const data=await r.json();if(!r.ok||!data.success)throw Error(data.code||'REQUEST_FAILED');
-   if(data.version!==66||!Number.isSafeInteger(data.revision)||!Array.isArray(data.history))throw Error('VERSION_MISMATCH');
-   return {...data,config:M.config(data.config),history:data.history.map(h=>({...h,config:M.config(h.config)}))};
+   if(data.version!==67||!Number.isSafeInteger(data.revision)||!Array.isArray(data.history)||!Array.isArray(data.library))throw Error('VERSION_MISMATCH');
+   return {...data,config:M.config(data.config),history:data.history.map(h=>({...h,config:M.config(h.config)})),library:M.library(data.library)};
   }finally{clearTimeout(timer)}
  }
  function installThemeState(state){
@@ -213,7 +314,7 @@
   scheduleEnabled.checked=!!state.config.schedule;scheduleBox.hidden=!scheduleEnabled.checked;
   start.value=fmtWib(state.config.schedule?.start||Date.now()+3600000);
   end.value=fmtWib(state.config.schedule?.end||Date.now()+25*3600000);
-  previewSchedule=false;previewTheme();
+  previewSchedule=false;renderLibrary();previewTheme();
   const active=M.effective(state.config);
   $('[data-theme-active]').textContent='Aktif sekarang: '+active.name+' · Revisi '+state.revision+(state.config.schedule?' · Jadwal '+showWib(state.config.schedule.start)+' – '+showWib(state.config.schedule.end):'');
   themeHistory.replaceChildren();
@@ -226,9 +327,9 @@
  }
  async function loadTheme(){
   if(themeBusy||!M)return;
-  themeBusy=true;themeDirty=false;themeControls();thMsg('Memuat konfigurasi tema…');
+  themeBusy=true;themeControls();thMsg('Memuat konfigurasi tema…');
   try{installThemeState(await themeApi());thMsg('Tema siap disunting. Perubahan hanya berlaku setelah dipublikasikan.')}
-  catch(e){themeState=null;thMsg(themeErrors[e.message]||'Konfigurasi belum tersedia. Deploy ImamStore R66 terlebih dahulu.',true)}
+  catch(e){thMsg(themeErrors[e.message]||'Konfigurasi belum tersedia. Periksa layanan tampilan ImamStore.',true)}
   finally{themeBusy=false;themeControls();$('[data-preview-schedule]').disabled=!themeState||!scheduleEnabled.checked}
  }
  async function publishTheme(action,rev){
@@ -242,12 +343,69 @@
   catch(e){thMsg(themeErrors[e.message]||'Penyimpanan belum terkonfirmasi. Muat ulang sebelum mencoba lagi.',true)}
   finally{themeBusy=false;themeControls();$('[data-preview-schedule]').disabled=!themeState||!scheduleEnabled.checked}
  }
+  function renderLibrary(){
+  const list=$('[data-library-list]');list.replaceChildren();
+  if(!themeState.library.length){list.textContent='Belum ada tema di koleksi.';return;}
+  for(const item of themeState.library){
+   const row=document.createElement('div'),title=document.createElement('strong');row.className='ist-library-row';title.textContent=item.theme.name;row.append(title);
+   function action(text,fn,scheduled=false){const b=document.createElement('button');b.type='button';b.textContent=text;if(scheduled)b.dataset.useSchedule='';b.addEventListener('click',fn);row.append(b);}
+   const use=target=>{themeFields[target].set(item.theme);previewSchedule=target==='schedule';themeChanged();};
+   action('Pakai di dasar',()=>use('base'));action('Pakai di jadwal',()=>use('schedule'),true);
+   action('Ganti isi',()=>changeLibrary('saveTheme',item.key));action('Hapus',()=>changeLibrary('deleteTheme',item.key));list.append(row);
+  }
+ }
+ async function changeLibrary(action,key){
+  if(!themeState||themeBusy)return;
+  const status=$('[data-library-status]');
+  if(key&&!window.confirm(action==='deleteTheme'?'Hapus tema ini dari koleksi?':'Ganti tema koleksi dengan rancangan yang dipilih?'))return;
+  let payload;
+  try{
+   payload={action,expectedRevision:themeState.revision,key:key||crypto.randomUUID()};
+   if(action==='saveTheme')payload.theme=themeFields[$('[data-library-target]').value].get();
+  }catch(e){status.textContent=themeErrors[e.message]||'Periksa rancangan tema.';return;}
+  themeBusy=true;themeControls();
+  try{
+   themeState=await themeApi(payload);renderLibrary();status.textContent=action==='saveTheme'?'Rancangan tersimpan di koleksi.':'Tema dihapus dari koleksi.';
+   $('[data-theme-active]').textContent='Aktif sekarang: '+M.effective(themeState.config).name+' · Revisi '+themeState.revision;
+  }catch(e){status.textContent=themeErrors[e.message]||'Perubahan koleksi belum terkonfirmasi. Muat ulang untuk memeriksa.';}
+  finally{themeBusy=false;themeControls();}
+ }
+
  if(M){
   setupThemeEditor($('[data-theme-base]'),'base');setupThemeEditor($('[data-theme-scheduled]'),'schedule');
   scheduleEnabled.addEventListener('change',themeChanged);start.addEventListener('input',themeChanged);end.addEventListener('input',themeChanged);
   $('[data-preview-base]').addEventListener('click',()=>{previewSchedule=false;previewTheme()});
   $('[data-preview-schedule]').addEventListener('click',()=>{previewSchedule=true;previewTheme()});
-  $('[data-preview-device]').addEventListener('click',()=>{previewDesktop=!previewDesktop;$('[data-preview-device]').textContent=previewDesktop?'Pratinjau HP':'Pratinjau desktop';previewTheme()});
+  $('[data-preview-device]').addEventListener('click',()=>{previewDesktop=!previewDesktop;$('[data-preview-device]').textContent=previewDesktop?'Lihat ponsel':'Lihat desktop';previewTheme()});
+  $('[data-preview-expand]').addEventListener('click',e=>{
+   const expanded=themePanel.classList.toggle('ist-expanded');
+   e.currentTarget.setAttribute('aria-expanded',String(expanded));e.currentTarget.textContent=expanded?'Kembali ke editor':'Perbesar pratinjau';fitFrame();
+  });
+  $('[data-preview-mode]').addEventListener('change',previewTheme);
+  $('[data-preview-scene]').addEventListener('change',previewTheme);
+  $('[data-library-target]').addEventListener('change',themeControls);
+  $('[data-library-save]').addEventListener('click',()=>changeLibrary('saveTheme'));
+  $('[data-theme-export]').addEventListener('click',()=>{
+   if(!themeState||themeBusy)return;
+   const backup={format:'imamstore-theme-67',config:themeState.config,library:themeState.library};
+   const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
+   const a=document.createElement('a');a.href=url;a.download='ImamStore-Tema-R67-rev-'+themeState.revision+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  });
+  $('[data-theme-import]').addEventListener('change',async e=>{
+   const file=e.target.files[0];e.target.value='';if(!file||!themeState||themeBusy)return;
+   const status=$('[data-backup-status]'),expectedRevision=themeState.revision;
+   themeBusy=true;themeControls();
+   try{
+    if(file.size>65536)throw Error('THEME_INVALID');
+    const raw=JSON.parse(await file.text());
+    if(raw?.format!=='imamstore-theme-67')throw Error('THEME_INVALID');
+    const config=M.config(raw.config),library=M.library(raw.library);
+    if(!window.confirm('Pulihkan tema “'+config.base.name+'”, jadwal, dan '+library.length+' tema koleksi? Rancangan yang sedang disunting juga akan diganti.'))return;
+    installThemeState(await themeApi({action:'restoreBackup',expectedRevision,config,library}));
+    status.textContent='Cadangan berhasil dipulihkan.';thMsg('Konfigurasi cadangan sudah dipublikasikan.');
+   }catch(error){status.textContent=themeErrors[error.message]||'Cadangan belum dapat dipulihkan. Periksa file atau muat ulang.';}
+   finally{themeBusy=false;themeControls();}
+  });
   themeSave.addEventListener('click',()=>publishTheme('publish'));
   themeReload.addEventListener('click',()=>{if(!themeDirty||window.confirm('Buang perubahan tema yang belum dipublikasikan?'))loadTheme()});
  }

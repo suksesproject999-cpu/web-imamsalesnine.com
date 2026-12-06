@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id),button=$('refPlaceOrder'),note=$('refChe
 const KEY='imamstore_cart_stage5',ADMIN='6282210109369';let busy=false,committed=false,pendingOrderId=null,lastAttemptMeta=null,pendingSecureCreate=null;
 const money=n=>'Rp '+Math.round(Number(n)||0).toLocaleString('id-ID');
 const read=(key,def)=>{try{return JSON.parse(localStorage.getItem(key)||'null')??def}catch{return def}};
-const popup=(icon,title,text)=>window.Swal?.fire?window.Swal.fire({icon,title,text,confirmButtonColor:'#8cc63f',width:'min(90vw,410px)'}):Promise.resolve((note.textContent=title+' — '+text));
+const popup=(icon,title,text)=>window.Swal?.fire?window.Swal.fire({icon,title,text,confirmButtonColor:'var(--ist-accent,#8cc63f)',width:'min(90vw,410px)'}):Promise.resolve((note.textContent=title+' — '+text));
 const selected=()=>{
  const draft=$('s5Draft');
  if(draft?.classList.contains('open')){
@@ -955,7 +955,7 @@ async function confirmWhatsAppRequired(id,url,paymentDueAt=null,checkoutAccount=
  // Scoped styles for new secondary action; no old rule overrides or !important.
  if(!document.getElementById('imamR3OrderUxStyle')){
   const style=document.createElement('style');style.id='imamR3OrderUxStyle';
-  style.textContent='.imam-r3-order-link,.imam-r13-wa-popup .swal2-cancel{background:#fff;border:1px solid #aecf88;color:#426f20;border-radius:12px;padding:13px 18px;font:inherit;font-weight:700;min-height:48px;cursor:pointer}.imam-r3-order-link:focus-visible,.imam-r13-wa-popup .swal2-cancel:focus-visible{outline:3px solid #8cc63f;outline-offset:2px}.imam-r3-due{padding:12px 14px;border-radius:12px;background:#f5f9ee;color:#4b5c3c;text-align:left;line-height:1.5}';
+  style.textContent='.imam-r3-order-link,.imam-r13-wa-popup .swal2-cancel{background:var(--ist-surface,#fff);border:1px solid var(--ist-line,#aecf88);color:var(--ist-strong,#426f20);border-radius:calc(12px * var(--ist-radius-scale,1));padding:13px 18px;font:inherit;font-weight:700;min-height:48px;cursor:pointer}.imam-r3-order-link:focus-visible,.imam-r13-wa-popup .swal2-cancel:focus-visible{outline:3px solid var(--ist-line,#8cc63f);outline-offset:2px}.imam-r3-due{padding:12px 14px;border-radius:calc(12px * var(--ist-radius-scale,1));background:var(--ist-surface,#f5f9ee);color:var(--ist-strong,#4b5c3c);text-align:left;line-height:1.5}';
   document.head.append(style);
  }
 
@@ -967,7 +967,7 @@ async function confirmWhatsAppRequired(id,url,paymentDueAt=null,checkoutAccount=
  const dueInfo=hasDue?`<div class="imam-r13-footnote imam-r3-due">Selesaikan pembayaran sebelum <b>${clean(dueText)} WIB</b>.<br>
   Pesanan yang belum dikonfirmasi hingga batas waktu dapat dibatalkan otomatis.</div>`:'';
  const html=`<div class="imam-r13-success-content">
-  <div class="imam-r13-check-mark" aria-hidden="true"><svg viewBox="0 0 72 72" width="72" height="72"><circle cx="36" cy="36" r="32" fill="#eff8e5" stroke="#a4d56b" stroke-width="2"/><path d="m21 37 10 10 21-23" fill="none" stroke="#6cab2e" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <div class="imam-r13-check-mark" aria-hidden="true"><svg viewBox="0 0 72 72" width="72" height="72"><circle cx="36" cy="36" r="32" fill="var(--ist-success-soft,#eff8e5)" stroke="var(--ist-success-line,#a4d56b)" stroke-width="2"/><path d="m21 37 10 10 21-23" fill="none" stroke="var(--ist-success,#6cab2e)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
   <h2 id="imamR13ModalTitle">Pesanan berhasil dibuat</h2>
   <p class="imam-r13-lead">${finalShippingConfirmed?'Pesananmu tercatat dengan total pembayaran termasuk ongkir. Lanjutkan ke WhatsApp untuk konfirmasi.':'Pesananmu tercatat. Ongkir belum ditetapkan. Jangan transfer subtotal produk; tunggu konfirmasi total akhir dari toko agar cukup sekali bayar.'}</p>
   <div class="imam-r13-receipt"><span>Nomor pesanan</span><strong>${clean(orderNumber||id)}</strong><small>Simpan nomor ini untuk memeriksa pesananmu.</small></div>

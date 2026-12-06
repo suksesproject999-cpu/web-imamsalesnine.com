@@ -362,7 +362,7 @@ let html = `
           <div class="price">${detailFirstQuote?formatRupiah(detailFirstQuote.price):'Memuat harga…'}</div>${detailFirstQuote?.saving>0?`<span class="nine-saving">Hemat ${formatRupiah(detailFirstQuote.saving)}</span>`:''}
         </div><div class="nine-meta-actions">
           <button type="button" class="nine-voucher" onclick="nineOpenOriginalVoucher()"><i class="fa-solid fa-ticket" aria-hidden="true"></i> Voucher</button>
-          <div class="nine-meta-stats"><span class="nine-detail-views" data-detail-views="${product.id}">${renderedProductViews(product.id)} dilihat</span><span class="detail-product-sold" data-detail-sold="${product.id}">${formatProductSold(Number(sold)||Number(product.terjual)||Number(product.sold)||Number(product.totalTerjual)||0)} terjual</span></div><button class="wishlist-btn" type="button" aria-label="Favorit">${wishlist.some(w=>String(w)===String(product.id)) ? "❤️" : "🤍"}</button></div>
+          <div class="nine-meta-stats"><span class="nine-detail-views" data-detail-views="${product.id}">${renderedProductViews(product.id)} dilihat</span><span class="detail-product-sold" data-detail-sold="${product.id}">${formatProductSold(Number(sold)||Number(product.terjual)||Number(product.sold)||Number(product.totalTerjual)||0)} terjual</span></div><button class="wishlist-btn" type="button" aria-label="Favorit">${wishlist.some(w=>String(w)===String(product.id)) ? "♥" : "♡"}</button></div>
         <div class="product-title"><h2>${product.brand ? `<span class="nine-inline-brand">${product.brand}</span> ` : ""}${product.nama}</h2></div>
         <div class="product-highlights">
           <span><i class="fa-solid fa-circle-check"></i><small data-detail-stock>${product.stok?.status || "Ready"}</small></span>
@@ -529,7 +529,7 @@ stroke-linejoin="round">
     class="sticky-icon-btn"
     onclick="openStickyWhatsApp()">
 
-       <svg aria-hidden="true" viewBox="0 0 24 24" width="35" height="35" fill="#555"><path d="M9.5 3C4.8 3 1 6.2 1 10.2c0 2.1 1.1 4 2.9 5.4L3 19l4.1-2.2c.8.2 1.6.3 2.4.3 4.7 0 8.5-3.2 8.5-7.1S14.2 3 9.5 3Z"/><path d="M19 9.4c2.4 1.2 4 3.4 4 5.8 0 1.7-.8 3.2-2.1 4.3l.7 2.5-3-1.6c-.6.2-1.3.2-2 .2-2.3 0-4.3-1-5.6-2.5 5-.5 8.8-4.1 8.8-8.7H19Z"/></svg>
+       <svg aria-hidden="true" viewBox="0 0 24 24" width="35" height="35" fill="currentColor"><path d="M9.5 3C4.8 3 1 6.2 1 10.2c0 2.1 1.1 4 2.9 5.4L3 19l4.1-2.2c.8.2 1.6.3 2.4.3 4.7 0 8.5-3.2 8.5-7.1S14.2 3 9.5 3Z"/><path d="M19 9.4c2.4 1.2 4 3.4 4 5.8 0 1.7-.8 3.2-2.1 4.3l.7 2.5-3-1.6c-.6.2-1.3.2-2 .2-2.3 0-4.3-1-5.6-2.5 5-.5 8.8-4.1 8.8-8.7H19Z"/></svg>
        
 
     </button>
@@ -834,7 +834,7 @@ function refreshWishlist(){
  wishlist=window.imamstoreWishlist?.ids()||[];
  const p=activeProduct();if(!p)return;
  const liked=window.imamstoreWishlist?.has(p.id)===true;
- host.querySelectorAll('.wishlist-btn').forEach(b=>{b.textContent=liked?'❤️':'🤍';b.setAttribute('aria-pressed',String(liked));b.setAttribute('aria-label',liked?'Hapus dari favorit':'Tambahkan ke favorit')});
+ host.querySelectorAll('.wishlist-btn').forEach(b=>{b.textContent=liked?'♥':'♡';b.setAttribute('aria-pressed',String(liked));b.setAttribute('aria-label',liked?'Hapus dari favorit':'Tambahkan ke favorit')});
 }
 let wishlistToastTimer;
 function wishlistToast(message){let el=document.getElementById('imamstoreWishlistToast');if(!el){el=document.createElement('div');el.id='imamstoreWishlistToast';el.className='nine-clean-wishlist-toast';el.setAttribute('role','status');document.body.append(el)}el.textContent=message;el.hidden=false;clearTimeout(wishlistToastTimer);wishlistToastTimer=setTimeout(()=>{el.hidden=true},1900)}
@@ -843,7 +843,7 @@ window.toggleWishlist=async id=>{
  const target=String(id??activeProduct()?.id??'');if(!target)return;
  const result=await window.imamstoreWishlist?.toggle(target);
  if(!result?.ok){wishlistToast(result?.reason==='loading'?'Menyiapkan favorit akun. Coba lagi sebentar.':'Favorit belum tersimpan. Periksa koneksi lalu coba lagi.');return}
- if(!result.unchanged)wishlistToast(result.liked?'❤️ Ditambahkan ke Produk Favorit':'♡ Dihapus dari Produk Favorit');
+ if(!result.unchanged)wishlistToast(result.liked?'♥ Ditambahkan ke Produk Favorit':'♡ Dihapus dari Produk Favorit');
 };
 window.nineToggleDescription=()=>{const d=host.querySelector('#nineDescription');if(d)d.classList.toggle('expanded')};
 function updateOriginalSticky(){

@@ -1,0 +1,124 @@
+/* Animate inherited color tokens on the root. Component transforms and gestures retain their own timing. */
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("/assets/fonts/source-sans-3-latin-wght-normal.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+@property --ist-page { syntax: "<color>"; inherits: true; initial-value: #f5f5f5; }
+@property --ist-surface { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --ist-popup { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --ist-sheet { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --ist-cart { syntax: "<color>"; inherits: true; initial-value: #f5f5f5; }
+@property --ist-checkout { syntax: "<color>"; inherits: true; initial-value: #f5f5f5; }
+@property --ist-subtle { syntax: "<color>"; inherits: true; initial-value: #f5f6f5; }
+@property --ist-accent { syntax: "<color>"; inherits: true; initial-value: #8cc63f; }
+@property --ist-ink { syntax: "<color>"; inherits: true; initial-value: #000000; }
+@property --ist-header { syntax: "<color>"; inherits: true; initial-value: #253c1d; }
+@property --ist-header-end { syntax: "<color>"; inherits: true; initial-value: #142010; }
+@property --ist-header-ink { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --ist-header-accent { syntax: "<color>"; inherits: true; initial-value: #8cc63f; }
+@property --ist-strong { syntax: "<color>"; inherits: true; initial-value: #537525; }
+@property --ist-soft { syntax: "<color>"; inherits: true; initial-value: #f2f9ea; }
+@property --ist-line { syntax: "<color>"; inherits: true; initial-value: #cce6ab; }
+@property --ist-text { syntax: "<color>"; inherits: true; initial-value: #202820; }
+@property --ist-muted { syntax: "<color>"; inherits: true; initial-value: #58625a; }
+@property --ist-border { syntax: "<color>"; inherits: true; initial-value: #cfd3ce; }
+@property --ist-old-price { syntax: "<color>"; inherits: true; initial-value: #706b65; }
+@property --ist-scrim { syntax: "<color>"; inherits: true; initial-value: #121714; }
+@property --ist-price { syntax: "<color>"; inherits: true; initial-value: #bb4027; }
+@property --ist-price-soft { syntax: "<color>"; inherits: true; initial-value: #f8eae7; }
+@property --ist-price-fill { syntax: "<color>"; inherits: true; initial-value: #bb4027; }
+@property --ist-price-ink { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --ist-price-line { syntax: "<color>"; inherits: true; initial-value: #d68c7d; }
+@property --ist-discount { syntax: "<color>"; inherits: true; initial-value: #ab4727; }
+@property --ist-discount-soft { syntax: "<color>"; inherits: true; initial-value: #f6ebe7; }
+@property --ist-discount-fill { syntax: "<color>"; inherits: true; initial-value: #ab4727; }
+@property --ist-discount-ink { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --ist-discount-line { syntax: "<color>"; inherits: true; initial-value: #cd917d; }
+@property --ist-voucher { syntax: "<color>"; inherits: true; initial-value: #a75529; }
+@property --ist-voucher-soft { syntax: "<color>"; inherits: true; initial-value: #f5ece7; }
+@property --ist-voucher-fill { syntax: "<color>"; inherits: true; initial-value: #a75529; }
+@property --ist-voucher-ink { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --ist-voucher-line { syntax: "<color>"; inherits: true; initial-value: #ca997f; }
+@property --ist-flash { syntax: "<color>"; inherits: true; initial-value: #bf4020; }
+@property --ist-flash-soft { syntax: "<color>"; inherits: true; initial-value: #fbebe7; }
+@property --ist-flash-fill { syntax: "<color>"; inherits: true; initial-value: #d74824; }
+@property --ist-flash-ink { syntax: "<color>"; inherits: true; initial-value: #000000; }
+@property --ist-flash-line { syntax: "<color>"; inherits: true; initial-value: #e7917c; }
+@property --ist-rating { syntax: "<color>"; inherits: true; initial-value: #8e6319; }
+@property --ist-rating-soft { syntax: "<color>"; inherits: true; initial-value: #f8f2e7; }
+@property --ist-rating-fill { syntax: "<color>"; inherits: true; initial-value: #be8521; }
+@property --ist-rating-ink { syntax: "<color>"; inherits: true; initial-value: #000000; }
+@property --ist-rating-line { syntax: "<color>"; inherits: true; initial-value: #d8b67a; }
+@property --ist-success { syntax: "<color>"; inherits: true; initial-value: #307951; }
+@property --ist-success-soft { syntax: "<color>"; inherits: true; initial-value: #e9f1ed; }
+@property --ist-success-fill { syntax: "<color>"; inherits: true; initial-value: #358459; }
+@property --ist-success-ink { syntax: "<color>"; inherits: true; initial-value: #000000; }
+@property --ist-success-line { syntax: "<color>"; inherits: true; initial-value: #86b59b; }
+@property --ist-warning { syntax: "<color>"; inherits: true; initial-value: #956018; }
+@property --ist-warning-soft { syntax: "<color>"; inherits: true; initial-value: #f5efe6; }
+@property --ist-warning-fill { syntax: "<color>"; inherits: true; initial-value: #a56a1a; }
+@property --ist-warning-ink { syntax: "<color>"; inherits: true; initial-value: #000000; }
+@property --ist-warning-line { syntax: "<color>"; inherits: true; initial-value: #c9a676; }
+@property --ist-danger { syntax: "<color>"; inherits: true; initial-value: #ba3e45; }
+@property --ist-danger-soft { syntax: "<color>"; inherits: true; initial-value: #f7eaeb; }
+@property --ist-danger-fill { syntax: "<color>"; inherits: true; initial-value: #ba3e45; }
+@property --ist-danger-ink { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --ist-danger-line { syntax: "<color>"; inherits: true; initial-value: #d68b8f; }
+@property --ist-flash-end { syntax: "<color>"; inherits: true; initial-value: #df6d50; }
+@property --ist-toast { syntax: "<color>"; inherits: true; initial-value: #26332b; }
+@property --ist-toast-ink { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --ist-success-toast { syntax: "<color>"; inherits: true; initial-value: #358459; }
+@property --ist-danger-toast { syntax: "<color>"; inherits: true; initial-value: #ba3e45; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-ist-ready="true"] {
+    transition-property: --ist-page, --ist-surface, --ist-popup, --ist-sheet, --ist-cart, --ist-checkout, --ist-subtle, --ist-accent, --ist-ink, --ist-header, --ist-header-end, --ist-header-ink, --ist-header-accent, --ist-strong, --ist-soft, --ist-line, --ist-text, --ist-muted, --ist-border, --ist-old-price, --ist-scrim, --ist-price, --ist-price-soft, --ist-price-fill, --ist-price-ink, --ist-price-line, --ist-discount, --ist-discount-soft, --ist-discount-fill, --ist-discount-ink, --ist-discount-line, --ist-voucher, --ist-voucher-soft, --ist-voucher-fill, --ist-voucher-ink, --ist-voucher-line, --ist-flash, --ist-flash-soft, --ist-flash-fill, --ist-flash-ink, --ist-flash-line, --ist-rating, --ist-rating-soft, --ist-rating-fill, --ist-rating-ink, --ist-rating-line, --ist-success, --ist-success-soft, --ist-success-fill, --ist-success-ink, --ist-success-line, --ist-warning, --ist-warning-soft, --ist-warning-fill, --ist-warning-ink, --ist-warning-line, --ist-danger, --ist-danger-soft, --ist-danger-fill, --ist-danger-ink, --ist-danger-line, --ist-flash-end, --ist-toast, --ist-toast-ink, --ist-success-toast, --ist-danger-toast;
+    transition-duration: var(--ist-duration,200ms);
+    transition-timing-function: ease-out;
+  }
+}
+
+#s5Cart { --ist-area-page: var(--ist-cart); }
+#s5Draft { --ist-area-page: var(--ist-checkout); }
+.hero[data-appearance-photo], body:has(.hero[data-appearance-photo]) .top {
+  --ist-header-ink: #fff;
+  --ist-header-accent: #ebffd8;
+}
+
+.swal2-container {
+  --swal2-background: var(--ist-popup);
+  --swal2-color: var(--ist-text);
+  --swal2-backdrop: color-mix(in srgb, var(--ist-scrim) 55%, transparent);
+  --swal2-border-radius: calc(18px * var(--ist-radius-scale,1));
+  --swal2-confirm-button-background-color: var(--ist-accent);
+  --swal2-confirm-button-color: var(--ist-ink);
+  --swal2-cancel-button-background-color: var(--ist-subtle);
+  --swal2-cancel-button-color: var(--ist-text);
+  --swal2-deny-button-background-color: var(--ist-danger-fill);
+  --swal2-deny-button-color: var(--ist-danger-ink);
+  --swal2-confirm-button-border-radius: calc(10px * var(--ist-radius-scale,1));
+  --swal2-cancel-button-border-radius: var(--swal2-confirm-button-border-radius);
+  --swal2-input-background: var(--ist-subtle);
+  --swal2-input-border: 1px solid var(--ist-border);
+  --swal2-input-border-radius: var(--swal2-confirm-button-border-radius);
+  --swal2-validation-message-background: var(--ist-warning-soft);
+  --swal2-validation-message-color: var(--ist-warning);
+  --swal2-timer-progress-bar-background: var(--ist-strong);
+  font-family: var(--ist-font,system-ui,sans-serif);
+}
+div.swal2-container div.swal2-popup {
+  font-size: calc(1rem * var(--ist-type-scale,1));
+  box-shadow: 0 12px 38px color-mix(in srgb,var(--ist-scrim) calc(21% * var(--ist-shadow-scale,1)),transparent);
+}
+
+.swal2-container .swal2-icon.swal2-success { color: var(--ist-success); border-color: var(--ist-success-line); }
+.swal2-container .swal2-icon.swal2-error { color: var(--ist-danger); border-color: var(--ist-danger-line); }
+.swal2-container .swal2-icon.swal2-warning { color: var(--ist-warning); border-color: var(--ist-warning-line); }
+.swal2-container .swal2-icon:is(.swal2-info,.swal2-question) { color: var(--ist-strong); border-color: var(--ist-line); }
+.swal2-container .swal2-icon.swal2-success [class^=swal2-success-line],
+.swal2-container .swal2-icon.swal2-error [class^=swal2-x-mark-line] { background-color: currentColor; }
+.swal2-container .swal2-icon.swal2-success .swal2-success-ring { border-color: var(--ist-success-line); }

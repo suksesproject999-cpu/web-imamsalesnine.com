@@ -127,7 +127,7 @@ function getAddresses(){try{return JSON.parse(localStorage.getItem(ADDR)||'[]')}
 function saveAddresses(a){try{localStorage.setItem(ADDR,JSON.stringify(a))}catch{}}
 function addressForm(editIndex=-1){
  const old=editIndex>=0?getAddresses()[editIndex]||{}:{};
- showModal('<h2>'+(editIndex>=0?'Ubah Alamat':'Alamat Baru')+'</h2><form id="refAddressForm"><label>Nama lengkap<input name="name" required maxlength="160" autocomplete="name"></label><label>Nomor WhatsApp<input name="phone" type="tel" required inputmode="tel" maxlength="30" placeholder="08xxxxxxxxxx" autocomplete="tel"></label><label>Provinsi<input name="province" required maxlength="150"></label><label>Kota / Kabupaten<input name="city" required maxlength="150"></label><label>Kecamatan<input name="district" required maxlength="150"></label><label>Kode Pos<input name="postal" inputmode="numeric" required minlength="5" maxlength="5" pattern="[0-9]{5}"></label><label>Jalan / Nomor Rumah<textarea name="street" required maxlength="1400"></textarea></label><label>Detail / Patokan (opsional)<textarea name="landmark" maxlength="200"></textarea></label><label>Label Alamat<select name="label"><option>Rumah</option><option>Kantor</option><option>Lainnya</option></select></label><label><input type="checkbox" name="primary" style="width:auto"> Jadikan alamat utama</label><div id="refAddressFormError" role="alert" aria-live="polite" style="font-size:13px;color:#ae293d;line-height:1.5" hidden></div><button class="ref-green" type="submit">Simpan Alamat</button></form>',root=>{
+ showModal('<h2>'+(editIndex>=0?'Ubah Alamat':'Alamat Baru')+'</h2><form id="refAddressForm"><label>Nama lengkap<input name="name" required maxlength="160" autocomplete="name"></label><label>Nomor WhatsApp<input name="phone" type="tel" required inputmode="tel" maxlength="30" placeholder="08xxxxxxxxxx" autocomplete="tel"></label><label>Provinsi<input name="province" required maxlength="150"></label><label>Kota / Kabupaten<input name="city" required maxlength="150"></label><label>Kecamatan<input name="district" required maxlength="150"></label><label>Kode Pos<input name="postal" inputmode="numeric" required minlength="5" maxlength="5" pattern="[0-9]{5}"></label><label>Jalan / Nomor Rumah<textarea name="street" required maxlength="1400"></textarea></label><label>Detail / Patokan (opsional)<textarea name="landmark" maxlength="200"></textarea></label><label>Label Alamat<select name="label"><option>Rumah</option><option>Kantor</option><option>Lainnya</option></select></label><label><input type="checkbox" name="primary" style="width:auto"> Jadikan alamat utama</label><div id="refAddressFormError" role="alert" aria-live="polite" style="font-size:calc(13px * var(--ist-type-scale,1));color:var(--ist-danger,#ae293d);line-height:1.5" hidden></div><button class="ref-green" type="submit">Simpan Alamat</button></form>',root=>{
   const form=root.querySelector('#refAddressForm');
   Object.entries(old).forEach(([key,val])=>{if(form.elements.namedItem(key)&&key!=='primary')form.elements.namedItem(key).value=val??''});
   if(editIndex>=0)form.elements.namedItem('primary').checked=!!(selectedAddress&&(selectedAddress.full===old.full));
@@ -157,10 +157,10 @@ function addressList(){const all=getAddresses();showModal('<h2>Alamat Saya</h2><
  const list=root.querySelector('#refAddressList');
  all.forEach((a,index)=>{
   const wrap=document.createElement('div');wrap.style.cssText='display:flex;align-items:stretch;gap:7px;margin-bottom:10px';
-  const b=document.createElement('button');b.type='button';b.style.cssText='flex:1;min-width:0;background:#f6f9f2;border:1px solid #e0e8d7;padding:13px;border-radius:12px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere';
+  const b=document.createElement('button');b.type='button';b.style.cssText='flex:1;min-width:0;background:var(--ist-surface,#f6f9f2);border:1px solid var(--ist-border,#e0e8d7);padding:13px;border-radius:calc(12px * var(--ist-radius-scale,1));text-align:left;white-space:pre-wrap;overflow-wrap:anywhere';
   b.textContent=(a.name||a.nama||'Penerima')+' · '+(a.phone||a.wa||'')+'\n'+(a.full||'');
   b.onclick=()=>{selectedAddress=a;closeModal();refreshCheckout()};
-  const edit=document.createElement('button');edit.type='button';edit.textContent='Ubah';edit.style.cssText='color:#65942d;background:#fff;border:1px solid #d7e8c8;border-radius:10px;padding:0 12px;font-weight:700';edit.setAttribute('aria-label','Ubah alamat penerima');edit.onclick=()=>addressForm(index);
+  const edit=document.createElement('button');edit.type='button';edit.textContent='Ubah';edit.style.cssText='color:var(--ist-strong,#65942d);background:var(--ist-surface,#fff);border:1px solid var(--ist-line,#d7e8c8);border-radius:calc(10px * var(--ist-radius-scale,1));padding:0 12px;font-weight:700';edit.setAttribute('aria-label','Ubah alamat penerima');edit.onclick=()=>addressForm(index);
   wrap.append(b,edit);list.append(wrap);
  });
  root.querySelector('#refAddressAdd').onclick=()=>addressForm(-1);
@@ -190,7 +190,7 @@ function breakdown(){
  showModal('<h2>Rincian Pesanan</h2><div id="refBreakdownLines"></div>',root=>{
   const list=root.querySelector('#refBreakdownLines');
   for(const [label,value] of rows){
-   const line=document.createElement('div');line.style.cssText='display:flex;justify-content:space-between;gap:8px;padding:15px 0;border-bottom:1px solid #eee';
+   const line=document.createElement('div');line.style.cssText='display:flex;justify-content:space-between;gap:8px;padding:15px 0;border-bottom:1px solid var(--ist-border,#eee)';
    const left=document.createElement('span'),right=document.createElement('b');
    left.textContent=label;right.textContent=value;line.append(left,right);list.append(line);
   }

@@ -65,7 +65,7 @@
  const data=read(),target=el('s5CartItems');target.replaceChildren();
  const head=document.createElement('div');head.className='imam-cart-heading';
  const title=document.createElement('strong');title.textContent='Produk dalam keranjang ('+data.length+')';head.append(title);
- if(data.length){const clear=document.createElement('button');clear.type='button';clear.textContent='Hapus semua';clear.addEventListener('click',()=>{if(window.Swal?.fire){window.Swal.fire({title:'Hapus semua produk?',icon:'warning',showCancelButton:true,confirmButtonText:'Hapus',cancelButtonText:'Batal',confirmButtonColor:'#8cc63f',width:'min(90vw,410px)'}).then(r=>{if(r.isConfirmed&&save([])){renderCart();cartDeleteToast(data.length)}})}else{console.warn('Konfirmasi tidak tersedia; keranjang tidak dihapus.')}});head.append(clear)}target.append(head);
+ if(data.length){const clear=document.createElement('button');clear.type='button';clear.textContent='Hapus semua';clear.addEventListener('click',()=>{if(window.Swal?.fire){window.Swal.fire({title:'Hapus semua produk?',icon:'warning',showCancelButton:true,confirmButtonText:'Hapus',cancelButtonText:'Batal',confirmButtonColor:'var(--ist-accent,#8cc63f)',width:'min(90vw,410px)'}).then(r=>{if(r.isConfirmed&&save([])){renderCart();cartDeleteToast(data.length)}})}else{console.warn('Konfirmasi tidak tersedia; keranjang tidak dihapus.')}});head.append(clear)}target.append(head);
  if(!data.length){const empty=document.createElement('div');empty.className='imam-cart-empty';empty.textContent='Keranjang masih kosong. Pilih produk untuk mulai belanja.';target.append(empty)}
  data.forEach(x=>{
   const item=document.createElement('article');item.className='imam-cart-product';item.dataset.cartKey=String(x.key);
@@ -78,7 +78,7 @@
   
   const priceEl=document.createElement('strong');priceEl.className='imam-cart-price';priceEl.textContent=fmt(x.harga);info.append(priceEl);
   const controls=document.createElement('div');controls.className='imam-cart-controls';
-  const remove=document.createElement('button');remove.type='button';remove.className='imam-cart-remove';remove.textContent='Hapus';remove.onclick=async()=>{const confirm=window.Swal?.fire?await window.Swal.fire({title:'Hapus produk ini?',text:x.nama,icon:'warning',showCancelButton:true,confirmButtonText:'Hapus',cancelButtonText:'Batal',confirmButtonColor:'#8cc63f',width:'min(90vw,360px)'}):{isConfirmed:false};if(!confirm.isConfirmed)return;const remaining=read().filter(i=>i.key!==x.key);if(save(remaining)){renderCart();cartDeleteToast(1)}};
+  const remove=document.createElement('button');remove.type='button';remove.className='imam-cart-remove';remove.textContent='Hapus';remove.onclick=async()=>{const confirm=window.Swal?.fire?await window.Swal.fire({title:'Hapus produk ini?',text:x.nama,icon:'warning',showCancelButton:true,confirmButtonText:'Hapus',cancelButtonText:'Batal',confirmButtonColor:'var(--ist-accent,#8cc63f)',width:'min(90vw,360px)'}):{isConfirmed:false};if(!confirm.isConfirmed)return;const remaining=read().filter(i=>i.key!==x.key);if(save(remaining)){renderCart();cartDeleteToast(1)}};
   const qty=document.createElement('div');qty.className='imam-cart-qty';
   const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label','Kurangi jumlah '+x.nama);minus.onclick=()=>update(x.key,-1);
   const amount=document.createElement('span');amount.textContent=String(x.qty);amount.setAttribute('aria-label','Jumlah '+x.qty);
@@ -122,25 +122,25 @@
   if(!document.getElementById('imamstoreStockStyleR5')){
    const style=document.createElement('style');style.id='imamstoreStockStyleR5';
    style.textContent=`
-    #imamstoreStockDialogR5 {position:fixed;inset:0;z-index:2147483640;display:flex;align-items:center;justify-content:center;background:rgba(9,19,15,.67);padding:16px;box-sizing:border-box}
+    #imamstoreStockDialogR5 {position:fixed;inset:0;z-index:2147483640;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--ist-scrim,#09130f) 67%,transparent);padding:16px;box-sizing:border-box}
     #imamstoreStockDialogR5 * {box-sizing:border-box}
-    #imamstoreStockDialogR5 .isc-panel {width:min(100%,510px);max-height:min(86dvh,680px);overflow-y:auto;overscroll-behavior:contain;border-radius:23px;background:#fff;color:#18251d;box-shadow:0 18px 64px #0004;font-family:inherit}
+    #imamstoreStockDialogR5 .isc-panel {width:min(100%,510px);max-height:min(86dvh,680px);overflow-y:auto;overscroll-behavior:contain;border-radius:calc(23px * var(--ist-radius-scale,1));background:var(--ist-surface,#fff);color:var(--ist-text,#18251d);box-shadow:0 18px 64px color-mix(in srgb,var(--ist-scrim,#000000) calc(26.67% * var(--ist-shadow-scale,1)),transparent);font-family:inherit}
     #imamstoreStockDialogR5 .isc-head {display:flex;align-items:flex-start;gap:12px;padding:22px 20px 12px}
-    #imamstoreStockDialogR5 .isc-symbol {width:42px;height:42px;flex:none;display:grid;place-items:center;border-radius:13px;background:#fff3d8;color:#9c5b00;font-size:22px}
-    #imamstoreStockDialogR5 .isc-title {font-size:20px;font-weight:750;line-height:1.3;margin:0}
-    #imamstoreStockDialogR5 .isc-subtitle {font-size:13px;color:#5d685f;line-height:1.55;margin:7px 0 0}
-    #imamstoreStockDialogR5 .isc-close {margin-left:auto;border:0;background:#f1f4ef;color:#304036;border-radius:50%;width:35px;height:35px;flex:none;font-size:23px;cursor:pointer}
+    #imamstoreStockDialogR5 .isc-symbol {width:42px;height:42px;flex:none;display:grid;place-items:center;border-radius:calc(13px * var(--ist-radius-scale,1));background:var(--ist-soft,#fff3d8);color:var(--ist-danger,#9c5b00);font-size:calc(22px * var(--ist-type-scale,1))}
+    #imamstoreStockDialogR5 .isc-title {font-size:calc(20px * var(--ist-type-scale,1));font-weight:750;line-height:1.3;margin:0}
+    #imamstoreStockDialogR5 .isc-subtitle {font-size:calc(13px * var(--ist-type-scale,1));color:var(--ist-muted,#5d685f);line-height:1.55;margin:7px 0 0}
+    #imamstoreStockDialogR5 .isc-close {margin-left:auto;border:0;background:var(--ist-surface,#f1f4ef);color:var(--ist-text,#304036);border-radius:50%;width:35px;height:35px;flex:none;font-size:calc(23px * var(--ist-type-scale,1));cursor:pointer}
     #imamstoreStockDialogR5 .isc-list {display:grid;gap:10px;list-style:none;margin:0;padding:8px 20px 16px}
-    #imamstoreStockDialogR5 .isc-item {border:1px solid #e4eae1;border-radius:15px;padding:13px 14px;background:#fbfcfa}
-    #imamstoreStockDialogR5 .isc-item-title {font-weight:700;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
-    #imamstoreStockDialogR5 .isc-item-detail {color:#516050;font-size:13px;line-height:1.55;margin-top:6px}
-    #imamstoreStockDialogR5 .isc-status {display:inline-flex;align-items:center;font-size:11px;font-weight:700;border-radius:50px;background:#fff0df;color:#8d4c06;padding:4px 9px;margin-top:9px}
-    #imamstoreStockDialogR5 .isc-foot {display:flex;flex-wrap:wrap;gap:9px;padding:14px 20px 20px;border-top:1px solid #ecf0ea}
-    #imamstoreStockDialogR5 .isc-btn {flex:1 1 180px;min-height:47px;border:1px solid #d7e4d1;border-radius:12px;background:#fff;color:#30452a;font-weight:700;font-size:14px;cursor:pointer;transition:transform .15s,background .15s}
-    #imamstoreStockDialogR5 .isc-btn.primary {background:#8cc63f;border-color:#8cc63f;color:#15230c}
+    #imamstoreStockDialogR5 .isc-item {border:1px solid var(--ist-border,#e4eae1);border-radius:calc(15px * var(--ist-radius-scale,1));padding:13px 14px;background:var(--ist-surface,#fbfcfa)}
+    #imamstoreStockDialogR5 .isc-item-title {font-weight:700;font-size:calc(14px * var(--ist-type-scale,1));line-height:1.5;overflow-wrap:anywhere}
+    #imamstoreStockDialogR5 .isc-item-detail {color:var(--ist-text,#516050);font-size:calc(13px * var(--ist-type-scale,1));line-height:1.55;margin-top:6px}
+    #imamstoreStockDialogR5 .isc-status {display:inline-flex;align-items:center;font-size:calc(11px * var(--ist-type-scale,1));font-weight:700;border-radius:calc(50px * var(--ist-radius-scale,1));background:var(--ist-soft,#fff0df);color:var(--ist-danger,#8d4c06);padding:4px 9px;margin-top:9px}
+    #imamstoreStockDialogR5 .isc-foot {display:flex;flex-wrap:wrap;gap:9px;padding:14px 20px 20px;border-top:1px solid var(--ist-border,#ecf0ea)}
+    #imamstoreStockDialogR5 .isc-btn {flex:1 1 180px;min-height:47px;border:1px solid var(--ist-border,#d7e4d1);border-radius:calc(12px * var(--ist-radius-scale,1));background:var(--ist-surface,#fff);color:var(--ist-text,#30452a);font-weight:700;font-size:calc(14px * var(--ist-type-scale,1));cursor:pointer;transition:transform .15s,background .15s}
+    #imamstoreStockDialogR5 .isc-btn.primary {background:var(--ist-accent,#8cc63f);border-color:var(--ist-line,#8cc63f);color:var(--ist-ink,#15230c)}
     #imamstoreStockDialogR5 button:active {transform:scale(.975);filter:brightness(.94)}
-    #imamstoreStockDialogR5 button:focus-visible {outline:3px solid #426c18;outline-offset:3px}
-    @media(max-width:550px){#imamstoreStockDialogR5 {align-items:flex-end;padding:0}#imamstoreStockDialogR5 .isc-panel {width:100%;max-height:86dvh;border-radius:24px 24px 0 0;padding-bottom:env(safe-area-inset-bottom)}}
+    #imamstoreStockDialogR5 button:focus-visible {outline:3px solid var(--ist-line,#426c18);outline-offset:3px}
+    @media(max-width:550px){#imamstoreStockDialogR5 {align-items:flex-end;padding:0}#imamstoreStockDialogR5 .isc-panel {width:100%;max-height:86dvh;border-radius:calc(24px * var(--ist-radius-scale,1)) calc(24px * var(--ist-radius-scale,1)) 0 0;padding-bottom:env(safe-area-inset-bottom)}}
     @media(prefers-reduced-motion:reduce){#imamstoreStockDialogR5 .isc-btn {transition:none}}
    `;document.head.append(style);
   }

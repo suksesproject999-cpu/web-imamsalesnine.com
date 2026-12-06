@@ -20,12 +20,12 @@
       minWidth: '160px',
       boxSizing: 'border-box',
       padding: '12px 18px',
-      borderRadius: '14px',
-      background: '#222',
-      color: '#fff',
-      font: '600 14px/1.4 Poppins,sans-serif',
+      borderRadius: 'calc(14px * var(--ist-radius-scale,1))',
+      background: 'var(--ist-toast,#222)',
+      color: 'var(--ist-toast-ink,#fff)',
+      font: '600 calc(14px * var(--ist-type-scale,1))/1.4 var(--ist-font,Poppins,sans-serif)',
       textAlign: 'center',
-      boxShadow: '0 10px 30px rgba(0,0,0,.25)',
+      boxShadow: '0 10px 30px color-mix(in srgb,var(--ist-scrim,#000000) calc(25% * var(--ist-shadow-scale,1)),transparent)',
       zIndex: '2147483646',
       pointerEvents: 'none',
       opacity: '0',
@@ -39,7 +39,7 @@
     const el = ensure();
     clearTimeout(timer);
     el.textContent = String(message ?? '');
-    el.style.background = type === 'error' ? '#b42318' : type === 'success' ? '#287d38' : '#222';
+    el.style.background = type === 'error' ? 'var(--ist-danger-toast,#b42318)' : type === 'success' ? 'var(--ist-success-toast,#287d38)' : 'var(--ist-toast,#222)';
     el.style.opacity = '1';
     timer = setTimeout(() => { el.style.opacity = '0'; }, 2200);
   };

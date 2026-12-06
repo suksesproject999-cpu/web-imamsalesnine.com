@@ -57,8 +57,8 @@ async function promptAddress(issues){
  const text=list.join('\n');
  const alert=window.Swal?.fire;
  if(alert){
-  const html='<div style="text-align:left;line-height:1.7;font-size:14px">'+list.map(m=>'<div style="margin-bottom:7px">• '+m.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'</div>').join('')+'</div>';
-  const res=await window.Swal.fire({icon:'warning',title:'Periksa alamat pengiriman',html,showCancelButton:true,confirmButtonText:'Perbaiki Alamat',cancelButtonText:'Nanti',confirmButtonColor:'#8cc63f',width:'min(92vw,430px)'});
+  const html='<div style="text-align:left;line-height:1.7;font-size:calc(14px * var(--ist-type-scale,1))">'+list.map(m=>'<div style="margin-bottom:7px">• '+m.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'</div>').join('')+'</div>';
+  const res=await window.Swal.fire({icon:'warning',title:'Periksa alamat pengiriman',html,showCancelButton:true,confirmButtonText:'Perbaiki Alamat',cancelButtonText:'Nanti',confirmButtonColor:'var(--ist-accent,#8cc63f)',width:'min(92vw,430px)'});
   if(res.isConfirmed){if(typeof window.imamstoreOpenAddressEditorR7==='function')window.imamstoreOpenAddressEditorR7();else document.getElementById('refAddressOpen')?.click()}
  }else{
   window.alert('Periksa alamat pengiriman:\n'+text);

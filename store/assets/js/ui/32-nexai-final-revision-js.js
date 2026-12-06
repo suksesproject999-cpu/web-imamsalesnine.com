@@ -65,7 +65,7 @@ function paintReviews(){
   const stars=reviewScore(x);
   const verified=x.verifiedPurchase===true?'<span class="nine-review-verified"><i class="fa-solid fa-badge-check"></i> Pembelian terverifikasi</span>':'';
   el.innerHTML='<strong>'+esc(x.displayName||x.nama||x.name||x.userName||x.username||'Pengguna')+'</strong>'+verified+'<div class="nex-stars" aria-label="'+stars+' bintang">'+('★'.repeat(stars)+'☆'.repeat(5-stars))+'</div>'+(dateText?'<small>'+esc(dateText)+'</small>':'')+'<p>'+esc(reviewBody(x))+'</p>';
-  const media=reviewMedia(x);if(media.length){const gallery=document.createElement('div');gallery.className='nex-review-media';for(const m of media){const url=typeof m==='string'?m:m.thumbUrl||m.posterUrl||m.url||'';if(!/^https:\/\//i.test(url))continue;const img=document.createElement('img');img.src=url;img.alt='Foto ulasan';img.loading='lazy';img.style.cssText='width:76px;height:76px;object-fit:cover;border-radius:9px;margin:5px';gallery.append(img)}el.append(gallery)}
+  const media=reviewMedia(x);if(media.length){const gallery=document.createElement('div');gallery.className='nex-review-media';for(const m of media){const url=typeof m==='string'?m:m.thumbUrl||m.posterUrl||m.url||'';if(!/^https:\/\//i.test(url))continue;const img=document.createElement('img');img.src=url;img.alt='Foto ulasan';img.loading='lazy';img.style.cssText='width:76px;height:76px;object-fit:cover;border-radius:calc(9px * var(--ist-radius-scale,1));margin:5px';gallery.append(img)}el.append(gallery)}
   return el;
  };
  preview.replaceChildren(...loadedReviews.slice(0,3).map(render));
@@ -259,7 +259,7 @@ host.addEventListener('click',async event=>{
  finally{reviewAuthOpening=false}
 },true);
 let rating=0;
-window.nineSetReviewStars=n=>{rating=Math.min(5,Math.max(1,Number(n)||1));host.querySelectorAll('#nineReviewStars button').forEach((b,i)=>{b.setAttribute('aria-pressed',String(i<rating));b.style.color=i<rating?'#e9aa2d':'#bbb'})};
+window.nineSetReviewStars=n=>{rating=Math.min(5,Math.max(1,Number(n)||1));host.querySelectorAll('#nineReviewStars button').forEach((b,i)=>{b.setAttribute('aria-pressed',String(i<rating));b.style.color=i<rating?'var(--ist-rating,#e9aa2d)':'var(--ist-muted,#bbb)'})};
 window.nineSubmitDetailReview=async button=>{
  if(reviewSaving)return;
  const product=getProduct(),field=host.querySelector('.nine-review-form textarea');
@@ -280,7 +280,7 @@ window.nineSubmitDetailReview=async button=>{
   await gate.invoke('submitReview',{orderId,productId:pid,rating:score,text:content});
   locallyConfirmedReviews.add(user.uid+'::'+pid);syncReviewComposer();if(activeId===pid)reviews(pid);
   if(field)field.value='';rating=0;selectedReviewOrder='';reviewVerifiedOptions=[];
-  host.querySelectorAll('#nineReviewStars button').forEach(b=>{b.setAttribute('aria-pressed','false');b.style.color='#bbb'});
+  host.querySelectorAll('#nineReviewStars button').forEach(b=>{b.setAttribute('aria-pressed','false');b.style.color='var(--ist-muted,#bbb)'});
   host.querySelector('.nine-review-composer')?.removeAttribute('open');
   gate.onReviewSaved?.(orderId,pid);
   const reviewUrl=new URL(location.href);reviewUrl.searchParams.delete('reviewOrder');

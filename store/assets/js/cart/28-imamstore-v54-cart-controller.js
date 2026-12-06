@@ -37,7 +37,7 @@ actions.querySelector('.v100-favorite').onclick=async()=>{
 };
 actions.querySelector('.v100-delete').onclick=async()=>{
  const lines=selected();if(!lines.length)return;
- const confirm=window.Swal?.fire?await window.Swal.fire({target:cart,title:'Hapus produk terpilih?',text:lines.length+' produk akan dihapus dari keranjang.',icon:'warning',showCancelButton:true,confirmButtonText:'Hapus',cancelButtonText:'Batal',confirmButtonColor:'#8cc63f'}):{isConfirmed:window.confirm('Hapus '+lines.length+' produk terpilih?')};
+ const confirm=window.Swal?.fire?await window.Swal.fire({target:cart,title:'Hapus produk terpilih?',text:lines.length+' produk akan dihapus dari keranjang.',icon:'warning',showCancelButton:true,confirmButtonText:'Hapus',cancelButtonText:'Batal',confirmButtonColor:'var(--ist-accent,#8cc63f)'}):{isConfirmed:window.confirm('Hapus '+lines.length+' produk terpilih?')};
  if(!confirm?.isConfirmed)return;
  const keys=new Set(lines.map(x=>String(x.key)));persist(read().filter(x=>!keys.has(String(x.key))));
  editing=false;paint();window.imamstoreCartToast?.(lines.length+' produk dihapus dari keranjang');

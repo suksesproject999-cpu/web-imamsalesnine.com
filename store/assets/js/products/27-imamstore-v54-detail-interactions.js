@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id),KEY='imamstore_cart_stage5';
 const read=()=>{try{const x=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(x)?x:[]}catch{return []}};
 const write=x=>{localStorage.setItem(KEY,JSON.stringify(x));window.dispatchEvent(new Event('storage'))};
-const notify=msg=>window.Swal?.fire?window.Swal.fire({icon:'info',text:msg,confirmButtonColor:'#8cc63f',width:'min(90vw,410px)'}):console.warn(msg);
+const notify=msg=>window.Swal?.fire?window.Swal.fire({icon:'info',text:msg,confirmButtonColor:'var(--ist-accent,#8cc63f)',width:'min(90vw,410px)'}):console.warn(msg);
 // Delegate voucher taps on original detail, including dynamically recreated price markup.
 document.addEventListener('click',e=>{const button=e.target.closest('#imamstoreLiveOriginalDetail .nine-voucher');if(!button)return;e.preventDefault();e.stopImmediatePropagation();(window.imamstoreV43?.openVoucher||window.imamstoreOpenVoucherSheet)?.()},true);
 // Replace browser-native purchase variant selector with accessible in-sheet buttons.

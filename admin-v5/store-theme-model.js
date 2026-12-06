@@ -1,52 +1,196 @@
-/* ImamStore R66 — canonical pure theme model; same bytes in Admin's static distribution. */
-(function(root,factory){
- const model=factory();
- if(typeof module==='object'&&module.exports)module.exports=model;
- else root.ImamStoreThemeModel=model;
-})(typeof globalThis!=='undefined'?globalThis:this,function(){
- 'use strict';
- const presets=Object.freeze([
-  {id:'signature',name:'Signature Green',accent:'#8cc63f',header:'#253c1d',mode:'light',ornament:'none'},
-  {id:'midnight',name:'Midnight Luxury',accent:'#d5b47d',header:'#27252b',mode:'dark',ornament:'none'},
-  {id:'mega',name:'Mega Sale',accent:'#ff7979',header:'#8c252c',mode:'light',ornament:'spark'},
-  {id:'ramadan',name:'Ramadan & Lebaran',accent:'#d9bd78',header:'#154b40',mode:'light',ornament:'crescent'},
-  {id:'electric',name:'Electric Blue',accent:'#75b0ff',header:'#192f51',mode:'light',ornament:'none'}
- ].map(Object.freeze));
- const hex=/^#[0-9a-f]{6}$/i, modes=['light','dark'], ornaments=['none','spark','crescent'];
- const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
- const luminance=h=>rgb(h).map(n=>n/255).map(n=>n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4)).reduce((a,n,i)=>a+n*[.2126,.7152,.0722][i],0);
- function mix(a,b,t){const x=rgb(a),y=rgb(b);return '#'+x.map((n,i)=>Math.round(n*t+y[i]*(1-t)).toString(16).padStart(2,'0')).join('')}
- function contrast(a,b){let x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
- function normalize(t){
-  if(!t||typeof t!=='object'||Array.isArray(t))throw Error('THEME_INVALID');
-  if(Object.keys(t).sort().join(',')!=='accent,header,id,mode,name,ornament')throw Error('THEME_INVALID');
-  if(t.id!=='custom'){
-   const fixed=presets.find(x=>x.id===t.id);if(!fixed||Object.keys(fixed).some(k=>t[k]!==fixed[k]))throw Error('THEME_INVALID');
-   return {...fixed};
+/* Shared by the storefront, the seller editor and the appearance function. */
+(function (root, factory) {
+  const model = factory();
+  if (typeof module === 'object' && module.exports) module.exports = model;
+  else root.ImamStoreThemeModel = model;
+})(typeof globalThis === 'undefined' ? this : globalThis, function () {
+  'use strict';
+  const presets = Object.freeze([
+    { id: 'signature', name: 'Signature Green', accent: '#8cc63f', header: '#253c1d', mode: 'light', ornament: 'none' },
+    { id: 'midnight', name: 'Midnight Luxury', accent: '#d5b47d', header: '#27252b', mode: 'dark', ornament: 'none' },
+    { id: 'mega', name: 'Mega Sale', accent: '#ff7979', header: '#8c252c', mode: 'light', ornament: 'spark' },
+    { id: 'ramadan', name: 'Ramadan & Lebaran', accent: '#d9bd78', header: '#154b40', mode: 'light', ornament: 'crescent' },
+    { id: 'electric', name: 'Electric Blue', accent: '#75b0ff', header: '#192f51', mode: 'light', ornament: 'none' }
+  ].map(Object.freeze));
+  const fonts = Object.freeze({
+    system: 'system-ui, -apple-system, Arial, sans-serif',
+    humanist: '"Source Sans 3", "Trebuchet MS", sans-serif',
+    classic: 'Georgia, "Times New Roman", serif',
+    mono: 'ui-monospace, "Courier New", monospace'
+  });
+  const colors = Object.freeze({
+    price: 'Harga aktif & total', oldPrice: 'Harga coret', discount: 'Diskon & hemat',
+    voucher: 'Voucher', flash: 'Flash Sale', rating: 'Bintang ulasan',
+    page: 'Latar halaman', surface: 'Kartu', popup: 'Popup', sheet: 'Bottom sheet',
+    cart: 'Keranjang', checkout: 'Checkout', text: 'Teks utama', muted: 'Teks pendukung',
+    success: 'Berhasil', warning: 'Peringatan', danger: 'Kesalahan', scrim: 'Lapisan belakang'
+  });
+  const settings = Object.freeze({ font: 'system', scale: 100, radius: 100, shadow: 'standard', motion: 'soft' });
+  const shadows = { none: 0, soft: 0.65, standard: 1, deep: 1.65 };
+  const speeds = { none: 0, soft: 200, calm: 320 };
+  const fail = (code = 'THEME_INVALID') => { throw Error(code); };
+  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  const hex = value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+  const allowedKeys = (obj, list) => record(obj) && Object.keys(obj).every(k => list.includes(k));
+  const bounded = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+  function validName(value) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 48 || /[\x00-\x1f\x7f]/.test(value)) fail();
+    return value.trim();
   }
-  if(typeof t.name!=='string'||!t.name.trim()||t.name.length>48||/[\x00-\x1f\x7f]/.test(t.name)||typeof t.accent!=='string'||typeof t.header!=='string'||!hex.test(t.accent)||!hex.test(t.header)||!modes.includes(t.mode)||!ornaments.includes(t.ornament))throw Error('THEME_INVALID');
-  const accent=t.accent.toLowerCase(),header=t.header.toLowerCase();
-  if(contrast(accent,'#101810')<4.5||contrast(header,'#ffffff')<4.5)throw Error('THEME_CONTRAST');
-  return {id:'custom',name:t.name.trim(),accent,header,mode:t.mode,ornament:t.ornament};
- }
- function config(value){
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='base,schedule')throw Error('THEME_INVALID');
-  const base=normalize(value.base);let schedule=null;
-  if(value.schedule!==null){
-   const s=value.schedule;
-   if(!s||typeof s!=='object'||Object.keys(s).sort().join(',')!=='end,start,theme'||!Number.isSafeInteger(s.start)||!Number.isSafeInteger(s.end)||s.start<0||s.end<=s.start||s.end-s.start>366*86400000||s.end>8640000000000000)throw Error('SCHEDULE_INVALID');
-   schedule={theme:normalize(s.theme),start:s.start,end:s.end};
+  function design(value) {
+    if (!allowedKeys(value, [...Object.keys(settings), 'colors'])) fail();
+    const d = { ...settings, ...value };
+    if (![d.font,d.shadow,d.motion].every(v => typeof v === 'string') || !Object.hasOwn(fonts, d.font) || !Object.hasOwn(shadows, d.shadow) || !Object.hasOwn(speeds, d.motion) ||
+        !bounded(d.scale, 85, 125) || !bounded(d.radius, 0, 160)) fail();
+    const custom = value.colors === undefined ? {} : value.colors;
+    if (!allowedKeys(custom, Object.keys(colors))) fail();
+    const clean = {};
+    for (const k of Object.keys(settings)) if (d[k] !== settings[k]) clean[k] = d[k];
+    const chosen = {};
+    for (const k of Object.keys(colors)) if (Object.hasOwn(custom, k)) {
+      if (!hex(custom[k])) fail();
+      chosen[k] = custom[k].toLowerCase();
+    }
+    if (Object.keys(chosen).length) clean.colors = chosen;
+    return clean;
   }
-  return {base,schedule};
- }
- const defaults=()=>({base:{...presets[0]},schedule:null});
- function effective(c,now=Date.now()){return c.schedule&&now>=c.schedule.start&&now<c.schedule.end?c.schedule.theme:c.base}
- function palette(theme,preference='auto'){
-  const t=normalize(theme),mode=preference==='light'||preference==='dark'?preference:t.mode,dark=mode==='dark',accent=t.accent;
-  const surface=dark?'#202529':'#ffffff',page=dark?'#13171a':'#f5f5f5',muted=dark?'#bac3c8':'#58625a';
-  let strong=dark?accent:mix(accent,'#101810',.48);
-  while(contrast(strong,surface)<4.5)strong=mix(strong,dark?'#ffffff':'#000000',.8);
-  return {mode,accent,ink:'#101810',strong,soft:mix(accent,surface,dark?.14:.10),line:mix(accent,surface,dark?.32:.30),header:t.header,headerEnd:mix(t.header,'#080d09',.35),page,surface,subtle:dark?'#2a3034':'#f3f5f2',text:dark?'#eef1f2':'#202820',muted,border:dark?'#404a50':'#e2e6df',ornament:t.ornament};
- }
- return Object.freeze({presets,defaults,normalize,config,effective,palette,contrast});
+  function normalize(t) {
+    if (!allowedKeys(t, ['id','name','accent','header','mode','ornament','design','source'])) fail();
+    if (t.id !== 'custom') {
+      const fixed = presets.find(p => p.id === t.id);
+      if (!fixed || Object.keys(t).length !== 6 || Object.keys(fixed).some(k => t[k] !== fixed[k])) fail();
+      return { ...fixed };
+    }
+    if (!hex(t.accent) || !hex(t.header) || !['light','dark'].includes(t.mode) || !['none','spark','crescent'].includes(t.ornament)) fail();
+    const out = { id: 'custom', name: validName(t.name), accent: t.accent.toLowerCase(), header: t.header.toLowerCase(), mode: t.mode, ornament: t.ornament };
+    if (t.source !== undefined) {
+      if (!presets.some(p => p.id === t.source)) fail();
+      out.source = t.source;
+    }
+    if (t.design !== undefined) {
+      const d = design(t.design);
+      if (Object.keys(d).length) out.design = d;
+    }
+    return out;
+  }
+  function config(c) {
+    if (!allowedKeys(c, ['base','schedule'])) fail();
+    const base = normalize(c.base);
+    if (c.schedule === null) return { base, schedule: null };
+    const s = c.schedule;
+    if (!allowedKeys(s, ['theme','start','end']) || !Number.isSafeInteger(s.start) || !Number.isSafeInteger(s.end) ||
+        s.start < 0 || s.end <= s.start || s.end - s.start > 366 * 86400000 || s.end > 8640000000000000) fail('SCHEDULE_INVALID');
+    return { base, schedule: { theme: normalize(s.theme), start: s.start, end: s.end } };
+  }
+  const defaults = () => ({ base: { ...presets[0] }, schedule: null });
+  const effective = (c, now = Date.now()) => c.schedule && now >= c.schedule.start && now < c.schedule.end ? c.schedule.theme : c.base;
+  const rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, weight) => {
+    const target = rgb(b);
+    return '#' + rgb(a).map((n,i) => Math.round(n*(1-weight) + target[i]*weight).toString(16).padStart(2,'0')).join('');
+  };
+  function luminance(h) {
+    return rgb(h).reduce((sum, v, i) => {
+      const n = v / 255;
+      return sum + (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4) * [0.2126,0.7152,0.0722][i];
+    }, 0);
+  }
+  function contrast(a,b) {
+    const x = luminance(a), y = luminance(b);
+    return (Math.max(x,y) + 0.05) / (Math.min(x,y) + 0.05);
+  }
+  const inkOn = bg => contrast('#000000', bg) >= contrast('#ffffff', bg) ? '#000000' : '#ffffff';
+  function readable(seed, backgrounds, target) {
+    const passes = c => backgrounds.every(bg => contrast(c,bg) >= 4.5);
+    if (passes(seed)) return seed;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 10; i++) {
+      const mid = (lo + hi) / 2;
+      if (passes(mix(seed, target, mid))) hi = mid; else lo = mid;
+    }
+    return mix(seed, target, hi);
+  }
+  // Surface hues retain a shared luminance range so nested cards can use the same ink.
+  function surfaceColor(seed, dark) {
+    const end = dark ? '#000000' : '#ffffff';
+    for (let n = 0; n <= 100; n += 2) {
+      const c = mix(seed, end, n/100);
+      if (dark ? luminance(c) <= 0.095 : luminance(c) >= 0.72) return c;
+    }
+    return end;
+  }
+  const seeds = {
+    signature: ['#bb4027','#ab4727','#a75529','#d74824'],
+    midnight: ['#ecc58a','#d7819c','#91c9ae','#eea061'],
+    mega: ['#c62e48','#b83f70','#924b89','#dc3f34'],
+    ramadan: ['#237657','#926320','#287c77','#b07222'],
+    electric: ['#2464b8','#6646a4','#13778b','#a24587']
+  };
+  function palette(input, pref = 'auto') {
+    const t = normalize(input), d = { ...settings, ...t.design }, c = d.colors || {};
+    const mode = ['light','dark'].includes(pref) ? pref : t.mode, dark = mode === 'dark';
+    const bg = (name, fallback) => surfaceColor(c[name] || fallback, dark);
+    const page = bg('page', dark ? '#13171a' : '#f5f5f5'), surface = bg('surface', dark ? '#202529' : '#ffffff');
+    const popup = bg('popup', surface), sheet = bg('sheet', surface), cart = bg('cart', page), checkout = bg('checkout', page);
+    const accent = t.accent, header = t.header, headerInk = inkOn(header);
+    const headerEnd = mix(header, headerInk === '#ffffff' ? '#000000' : '#ffffff', 0.46);
+    const subtle = surfaceColor(mix(surface, dark ? '#ffffff' : '#283426', dark ? .05 : .045), dark);
+    const base = [page,surface,popup,sheet,cart,checkout,subtle];
+    const seed = seeds[t.source || t.id] || [accent, mix(accent,'#bf6337',.35),mix(accent,'#147966',.35),mix(accent,'#d64428',.50)];
+    const intent = { price: seed[0], discount: seed[1], voucher: seed[2], flash: seed[3], rating: '#be8521', success: '#358459', warning: '#a56a1a', danger: '#ba3e45' };
+    const tint = color => surfaceColor(mix(surface, color, dark ? .18 : .11), dark);
+    const soft = tint(accent);
+    const backgrounds = [...base,soft,...Object.keys(intent).map(k => tint(c[k] || intent[k]))];
+    const fg = color => readable(color, backgrounds, dark ? '#ffffff' : '#000000');
+    const p = { mode, ornament: t.ornament, page, surface, popup, sheet, cart, checkout, subtle, accent, ink: inkOn(accent),
+      header, headerEnd, headerInk, headerAccent: readable(accent,[header,headerEnd],headerInk),
+      strong: fg(accent), soft, line: mix(surface,accent,.44), text: fg(c.text || (dark ? '#eef1f2' : '#202820')),
+      muted: fg(c.muted || (dark ? '#bac3c8' : '#58625a')), border: mix(surface,dark ? '#c6d1c9' : '#394934',.24),
+      oldPrice: fg(c.oldPrice || (dark ? '#b7b3ac' : '#736e68')), scrim: c.scrim || '#121714',
+      font: fonts[d.font], typeScale: String(d.scale/100), radiusScale: String(d.radius/100),
+      shadowScale: String(shadows[d.shadow]), duration: speeds[d.motion] + 'ms' };
+    for (const [key, fallback] of Object.entries(intent)) {
+      const color = c[key] || fallback;
+      p[key] = fg(color);
+      p[key+'Soft'] = tint(color);
+      p[key+'Fill'] = color;
+      p[key+'Ink'] = inkOn(color);
+      p[key+'Line'] = mix(surface, color, .60);
+    }
+    p.flashEnd = mix(p.flashFill,p.flashInk === '#ffffff' ? '#000000' : '#ffffff',0.2);
+    p.toast = dark ? '#e2e9e3' : '#26332b'; p.toastInk = inkOn(p.toast);
+    p.mediaBase = '#080a09'; p.mediaInk = '#ffffff';
+    p.successToast = readable(p.successFill,[p.toastInk],p.toastInk === '#ffffff' ? '#000000' : '#ffffff');
+    p.dangerToast = readable(p.dangerFill,[p.toastInk],p.toastInk === '#ffffff' ? '#000000' : '#ffffff');
+    return p;
+  }
+  const libraryLimit = 24;
+  const validKey = k => typeof k === 'string' && /^[a-z0-9-]{1,48}$/.test(k);
+  function library(value) {
+    if (!Array.isArray(value) || value.length > libraryLimit) fail('THEME_LIBRARY_INVALID');
+    const seen = new Set();
+    return value.map(row => {
+      if (!allowedKeys(row, ['key','theme']) || !validKey(row.key) || seen.has(row.key)) fail('THEME_LIBRARY_INVALID');
+      seen.add(row.key);
+      return {key:row.key,theme:normalize(row.theme)};
+    });
+  }
+  const cssName = role => '--ist-' + role.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+  function apply(root, theme, preference) {
+    const p = palette(theme, preference);
+    Object.entries(p).forEach(([k,v]) => {
+      if (k !== 'mode' && k !== 'ornament' && root.style.getPropertyValue(cssName(k)) !== v) root.style.setProperty(cssName(k), v);
+    });
+    root.dataset.istTheme = theme.id; root.dataset.istMode = p.mode; root.dataset.istOrnament = p.ornament;
+    root.style.colorScheme = p.mode;
+    return p;
+  }
+  // A legacy projection lets cached R66 clients and a code rollback read the same document.
+  function legacyTheme(t) {
+    if (t.id !== 'custom') return { ...t };
+    return { id:t.id, name:t.name, mode:t.mode, ornament:t.ornament,
+      accent:readable(t.accent,['#101810'],'#ffffff'), header:readable(t.header,['#ffffff'],'#000000') };
+  }
+  const legacy = c => ({ base:legacyTheme(c.base), schedule:c.schedule ? { ...c.schedule, theme:legacyTheme(c.schedule.theme) } : null });
+  return Object.freeze({ presets, fonts, colors, settings, defaults, normalize, config, effective, palette, apply, contrast, legacy, validName, library, libraryLimit, validKey });
 });

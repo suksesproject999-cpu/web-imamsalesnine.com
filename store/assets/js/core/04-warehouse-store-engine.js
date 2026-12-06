@@ -17,7 +17,7 @@
   else{selectedId=null;label.textContent=initialized?'Lokasi belum tersedia':'DKI Jakarta'}
   const q=search.value.trim().toLocaleLowerCase('id');
   const shown=active.filter(w=>[w.city,w.province,w.name].some(v=>String(v||'').toLocaleLowerCase('id').includes(q)));
-  list.innerHTML=shown.length?shown.map(w=>`<button type="button" class="wh-origin-option ${w.id===selectedId?'selected':''}" role="option" aria-selected="${w.id===selectedId}" data-wh-id="${esc(w.id)}"><i class="fa-solid fa-warehouse" style="color:#84b54f"></i><span><strong>${esc(w.city||w.province||w.name)}</strong><small>${esc(w.province||'')}${w.name?' · '+esc(w.name):''}</small></span>${w.id===selectedId?'<i class="fa-solid fa-check-circle"></i>':''}</button>`).join(''):'<div class="wh-origin-empty">Tidak ada gudang yang cocok.</div>';
+  list.innerHTML=shown.length?shown.map(w=>`<button type="button" class="wh-origin-option ${w.id===selectedId?'selected':''}" role="option" aria-selected="${w.id===selectedId}" data-wh-id="${esc(w.id)}"><i class="fa-solid fa-warehouse" style="color:var(--ist-strong,#84b54f)"></i><span><strong>${esc(w.city||w.province||w.name)}</strong><small>${esc(w.province||'')}${w.name?' · '+esc(w.name):''}</small></span>${w.id===selectedId?'<i class="fa-solid fa-check-circle"></i>':''}</button>`).join(''):'<div class="wh-origin-empty">Tidak ada gudang yang cocok.</div>';
  }
  toggle.addEventListener('click',()=>{const open=!root.classList.contains('open');root.classList.toggle('open',open);toggle.setAttribute('aria-expanded',String(open));if(open){render();search.focus({preventScroll:true})}});
  search.addEventListener('input',render);

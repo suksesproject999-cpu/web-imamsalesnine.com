@@ -6,24 +6,24 @@
   if(params.get('uji-ongkir')!=='1'||document.getElementById('im-r17-test'))return;
   const css=document.createElement('style');
   css.textContent=`
-  #im-r17-test{position:fixed;inset:0;z-index:2147482000;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.66);font:15px/1.5 system-ui,-apple-system,Arial,sans-serif;color:#24311f}
+  #im-r17-test{position:fixed;inset:0;z-index:2147482000;display:flex;align-items:flex-end;justify-content:center;background:color-mix(in srgb,var(--ist-scrim,#000000) 66%,transparent);font:calc(15px * var(--ist-type-scale,1))/1.5 var(--ist-font,system-ui,-apple-system,Arial,sans-serif);color:var(--ist-text,#24311f)}
   #im-r17-test *{box-sizing:border-box}
-  #im-r17-test .im-panel{background:#fff;border-radius:22px 22px 0 0;padding:20px;width:min(100%,600px);max-height:92dvh;overflow:auto;box-shadow:0 0 35px #0003}
+  #im-r17-test .im-panel{background:var(--ist-popup,#fff);border-radius:calc(22px * var(--ist-radius-scale,1)) calc(22px * var(--ist-radius-scale,1)) 0 0;padding:20px;width:min(100%,600px);max-height:92dvh;overflow:auto;box-shadow:0 0 35px color-mix(in srgb,var(--ist-scrim,#000000) calc(20% * var(--ist-shadow-scale,1)),transparent)}
   #im-r17-test .im-head{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-bottom:12px}
-  #im-r17-test h2{font-size:21px;margin:0;font-weight:750}
+  #im-r17-test h2{font-size:calc(21px * var(--ist-type-scale,1));margin:0;font-weight:750}
   #im-r17-test label{display:block;font-weight:650;margin:12px 0 5px}
-  #im-r17-test input{display:block;width:100%;font-size:16px;padding:12px;border:1px solid #ccd8c7;border-radius:11px;background:#fff;color:#202a1e}
+  #im-r17-test input{display:block;width:100%;font-size:calc(16px * var(--ist-type-scale,1));padding:12px;border:1px solid var(--ist-border,#ccd8c7);border-radius:calc(11px * var(--ist-radius-scale,1));background:var(--ist-surface,#fff);color:var(--ist-text,#202a1e)}
   #im-r17-test .im-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
-  #im-r17-test button{cursor:pointer;border:1px solid #8cc63f;border-radius:12px;padding:12px 15px;font:700 15px system-ui;transition:transform .12s ease,opacity .12s ease}
+  #im-r17-test button{cursor:pointer;border:1px solid var(--ist-line,#8cc63f);border-radius:calc(12px * var(--ist-radius-scale,1));padding:12px 15px;font:700 calc(15px * var(--ist-type-scale,1)) var(--ist-font,system-ui);transition:transform .12s ease,opacity .12s ease}
   #im-r17-test button:active{transform:scale(.98)}
   #im-r17-test button:disabled{opacity:.55;cursor:wait}
-  #im-r17-test .im-main{background:#8cc63f;color:#21300b;width:100%;margin-top:15px}
-  #im-r17-test .im-close{background:#f3f6ee;color:#26391e;border:0;font-size:22px;width:44px;height:44px;border-radius:22px;padding:0}
-  #im-r17-test .im-sub{color:#576653;font-size:13px}
-  #im-r17-test .im-output{white-space:pre-wrap;border-radius:12px;background:#f3f7ef;padding:12px;margin-top:12px;overflow-wrap:anywhere;font-size:14px}
-  #im-r17-test .im-option{padding:12px 0;border-top:1px solid #e3e9e0}
-  #im-r17-test .im-note{background:#fff8e7;padding:10px;border-radius:10px;color:#6b4a10;font-size:13px}
-  @media(min-width:650px){#im-r17-test{align-items:center}#im-r17-test .im-panel{border-radius:22px}}
+  #im-r17-test .im-main{background:var(--ist-accent,#8cc63f);color:var(--ist-ink,#21300b);width:100%;margin-top:15px}
+  #im-r17-test .im-close{background:var(--ist-surface,#f3f6ee);color:var(--ist-text,#26391e);border:0;font-size:calc(22px * var(--ist-type-scale,1));width:44px;height:44px;border-radius:calc(22px * var(--ist-radius-scale,1));padding:0}
+  #im-r17-test .im-sub{color:var(--ist-text,#576653);font-size:calc(13px * var(--ist-type-scale,1))}
+  #im-r17-test .im-output{white-space:pre-wrap;border-radius:calc(12px * var(--ist-radius-scale,1));background:var(--ist-surface,#f3f7ef);padding:12px;margin-top:12px;overflow-wrap:anywhere;font-size:calc(14px * var(--ist-type-scale,1))}
+  #im-r17-test .im-option{padding:12px 0;border-top:1px solid var(--ist-border,#e3e9e0)}
+  #im-r17-test .im-note{background:var(--ist-surface,#fff8e7);padding:10px;border-radius:calc(10px * var(--ist-radius-scale,1));color:var(--ist-danger,#6b4a10);font-size:calc(13px * var(--ist-type-scale,1))}
+  @media(min-width:650px){#im-r17-test{align-items:center}#im-r17-test .im-panel{border-radius:calc(22px * var(--ist-radius-scale,1))}}
   `;
   document.head.appendChild(css);
   const overlay=document.createElement('section');overlay.id='im-r17-test';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Uji ongkir ImamStore');

@@ -27,7 +27,7 @@
  function paint(){if(painting)return;painting=true;try{repaintButton()}finally{painting=false}}
  function announce(message,kind='success'){
   if(window.Swal?.fire)window.Swal.fire({toast:true,position:'top-end',icon:kind==='success'?'success':'error',title:message,showConfirmButton:false,timer:2600,timerProgressBar:true});
-  else{let n=document.getElementById('imamFollowNotice');if(!n){n=document.createElement('div');n.id='imamFollowNotice';n.setAttribute('role','status');n.style.cssText='position:fixed;z-index:2147483500;top:14px;left:16px;right:16px;background:#243a23;color:#fff;border-radius:12px;padding:12px;box-shadow:0 3px 15px #0004';document.body.append(n)}n.textContent=message;}
+  else{let n=document.getElementById('imamFollowNotice');if(!n){n=document.createElement('div');n.id='imamFollowNotice';n.setAttribute('role','status');n.style.cssText='position:fixed;z-index:2147483500;top:14px;left:16px;right:16px;background:var(--ist-toast,#243a23);color:var(--ist-toast-ink,#fff);border-radius:calc(12px * var(--ist-radius-scale,1));padding:12px;box-shadow:0 3px 15px color-mix(in srgb,var(--ist-scrim,#000000) calc(26.67% * var(--ist-shadow-scale,1)),transparent)';document.body.append(n)}n.textContent=message;}
  }
  async function api(action,following){
   const account=user();if(!account)throw Error('Silakan masuk ke akun ImamStore.');

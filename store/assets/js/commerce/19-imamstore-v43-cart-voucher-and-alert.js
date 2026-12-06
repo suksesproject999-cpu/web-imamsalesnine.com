@@ -11,24 +11,24 @@ function voucherUiStyle(){
  if(document.getElementById('imamVoucherUxStyle'))return;
  const style=document.createElement('style');style.id='imamVoucherUxStyle';
  style.textContent=`
- .v43-voucher-sheet #v43VoucherFeedback{margin:0 0 12px;padding:12px 14px;border-radius:12px;background:#fff6ec;border:1px solid #f3d6b9;color:#76441d;font-size:13px;line-height:1.5;outline-offset:2px}
- .v43-voucher-sheet #v43VoucherFeedback[data-kind="success"]{background:#f2f9e9;border-color:#bcdba3;color:#395e20}
+ .v43-voucher-sheet #v43VoucherFeedback{margin:0 0 12px;padding:12px 14px;border-radius:calc(12px * var(--ist-radius-scale,1));background:var(--ist-surface,#fff6ec);border:1px solid var(--ist-voucher-line,#f3d6b9);color:var(--ist-voucher,#76441d);font-size:calc(13px * var(--ist-type-scale,1));line-height:1.5;outline-offset:2px}
+ .v43-voucher-sheet #v43VoucherFeedback[data-kind="success"]{background:var(--ist-surface,#f2f9e9);border-color:var(--ist-voucher-line,#bcdba3);color:var(--ist-voucher,#395e20)}
  .v43-voucher-sheet #v43VoucherFeedback[hidden]{display:none}
- #imamVoucherToast{position:fixed;left:50%;bottom:calc(98px + env(safe-area-inset-bottom,0px));transform:translate(-50%,12px);width:max-content;max-width:min(92vw,460px);padding:11px 15px;border-radius:13px;background:#29352a;color:#fff;box-shadow:0 10px 28px rgba(0,0,0,.22);z-index:2147483200;font-size:13px;font-weight:600;line-height:1.45;opacity:0;pointer-events:none;transition:transform .2s ease,opacity .2s ease;text-align:center}
+ #imamVoucherToast{position:fixed;left:50%;bottom:calc(98px + env(safe-area-inset-bottom,0px));transform:translate(-50%,12px);width:max-content;max-width:min(92vw,460px);padding:11px 15px;border-radius:calc(13px * var(--ist-radius-scale,1));background:var(--ist-toast,#29352a);color:var(--ist-toast-ink,#fff);box-shadow:0 10px 28px color-mix(in srgb,var(--ist-scrim,#000000) calc(22% * var(--ist-shadow-scale,1)),transparent);z-index:2147483200;font-size:calc(13px * var(--ist-type-scale,1));font-weight:600;line-height:1.45;opacity:0;pointer-events:none;transition:transform .2s ease,opacity .2s ease;text-align:center}
  #imamVoucherToast.is-visible{opacity:1;transform:translate(-50%,0)}
- #imamVoucherToast[data-kind="error"]{background:#493523}
+ #imamVoucherToast[data-kind="error"]{background:var(--ist-voucher-fill,#493523)}
  #imamVoucherToast::before{content:"✓";display:inline-block;margin-right:7px}
  #imamVoucherToast[data-kind="error"]::before{content:"!"}
  .v43-voucher-sheet .ref-v43-choose,.v43-voucher-sheet #v43VoucherApply,.v43-voucher-sheet #v43VoucherDone,.v43-voucher-sheet .ref-v43-terms{min-height:42px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:background-color .16s ease,transform .12s ease,box-shadow .16s ease,opacity .16s ease}
- @media(hover:hover){.v43-voucher-sheet .ref-v43-choose:not(:disabled):hover,.v43-voucher-sheet #v43VoucherApply:not(:disabled):hover,.v43-voucher-sheet #v43VoucherDone:not(:disabled):hover{filter:brightness(.96);box-shadow:0 2px 10px rgba(40,70,19,.14)}}
+ @media(hover:hover){.v43-voucher-sheet .ref-v43-choose:not(:disabled):hover,.v43-voucher-sheet #v43VoucherApply:not(:disabled):hover,.v43-voucher-sheet #v43VoucherDone:not(:disabled):hover{filter:brightness(.96);box-shadow:0 2px 10px color-mix(in srgb,var(--ist-scrim,#284613) calc(14% * var(--ist-shadow-scale,1)),transparent)}}
  .v43-voucher-sheet .ref-v43-choose:not(:disabled):active,.v43-voucher-sheet #v43VoucherApply:not(:disabled):active,.v43-voucher-sheet #v43VoucherDone:not(:disabled):active{transform:scale(.96);filter:brightness(.91)}
- .v43-voucher-sheet button:focus-visible{outline:3px solid #8cc63f;outline-offset:3px}
+ .v43-voucher-sheet button:focus-visible{outline:3px solid var(--ist-voucher-line,#8cc63f);outline-offset:3px}
  .v43-voucher-sheet button:disabled{cursor:not-allowed;opacity:.65}
  .v43-voucher-sheet .v43-voucher-state{display:block;line-height:1.45;max-width:100%;overflow-wrap:anywhere}
- .v43-voucher-sheet .v43-follower-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px;margin-bottom:14px;background:#f4faed;border:1px solid #d8e8c1;border-radius:14px}
- .v43-follower-card strong{font-size:14px}.v43-follower-card p{font-size:12px;color:#52713a;margin:5px 0 0;line-height:1.4}
- .v43-follower-card button{flex:0 0 auto;padding:10px 12px;border-radius:12px;background:#8cc63f;color:#fff;border:0;font-weight:700;font-size:12px}
- .v43-follower-card button[aria-pressed="true"]{background:#fff;color:#447120;border:1px solid #8cc63f}
+ .v43-voucher-sheet .v43-follower-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px;margin-bottom:14px;background:var(--ist-surface,#f4faed);border:1px solid var(--ist-voucher-line,#d8e8c1);border-radius:calc(14px * var(--ist-radius-scale,1))}
+ .v43-follower-card strong{font-size:calc(14px * var(--ist-type-scale,1))}.v43-follower-card p{font-size:calc(12px * var(--ist-type-scale,1));color:var(--ist-strong,#52713a);margin:5px 0 0;line-height:1.4}
+ .v43-follower-card button{flex:0 0 auto;padding:10px 12px;border-radius:calc(12px * var(--ist-radius-scale,1));background:var(--ist-accent,#8cc63f);color:var(--ist-ink,#fff);border:0;font-weight:700;font-size:calc(12px * var(--ist-type-scale,1))}
+ .v43-follower-card button[aria-pressed="true"]{background:var(--ist-surface,#fff);color:var(--ist-strong,#447120);border:1px solid var(--ist-line,#8cc63f)}
  @media(max-width:400px){.v43-voucher-sheet .v43-follower-card{align-items:stretch;flex-direction:column}}
  .v43-voucher-sheet .ref-v43-choose.is-verifying,.v43-voucher-sheet #v43VoucherApply.is-verifying{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
  .v43-voucher-sheet .is-verifying::before{content:"";display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:imamVoucherSpin .8s linear infinite}

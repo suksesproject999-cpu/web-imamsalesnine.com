@@ -475,7 +475,7 @@ function card(p){
  ${isFlash?`<div class="flash-card-timer" data-flash-end="${esc(p.flashSale.endAt)}"></div>`:''}<h3 class="marketplace-product-name">${esc(p.nama)}</h3>
  <div class="marketplace-price">${money(h)}${disc?`<span class="marketplace-price-old">${money(n)}</span>`:''}</div>
  <div class="product-labels">${hasVoucher?'<span class="product-voucher-label"><i class="fa-solid fa-ticket"></i> Voucher</span>':''}${benefit?`<span class="product-feature">${esc(benefit)}</span>`:''}</div>
- <div class="product-meta"><span class="product-rating">⭐ ${rating}</span><span class="meta-sep">|</span><span class="meta-number">${formatProductSales(sales)} terjual</span><span class="meta-sep">|</span><span class="meta-number"><i class="fa-regular fa-eye"></i> ${views==null?'—':fmt(views)}</span></div>
+ <div class="product-meta"><span class="product-rating"><span class="rating-star" aria-hidden="true">★</span> ${rating}</span><span class="meta-sep">|</span><span class="meta-number">${formatProductSales(sales)} terjual</span><span class="meta-sep">|</span><span class="meta-number"><i class="fa-regular fa-eye"></i> ${views==null?'—':fmt(views)}</span></div>
  </div></article>`;
 }
 function rank(list,mode){
@@ -662,7 +662,7 @@ function render(){
  const enabled=storeCategories.filter(c=>c.active!==false);
  $('categoryList').innerHTML=enabled.map(c=>{
   const count=products.filter(p=>Array.isArray(p.storeCategories)&&p.storeCategories.includes(c.id)).length;
-  return `<button class="category" data-store-category="${esc(c.id)}"><span class="cat-icon"><i class="fa-solid fa-tags"></i></span><span class="cat-name">${esc(c.name)}</span><span class="count">${count}</span><i class="fa-solid fa-chevron-right" style="color:#aaa"></i></button>`;
+  return `<button class="category" data-store-category="${esc(c.id)}"><span class="cat-icon"><i class="fa-solid fa-tags"></i></span><span class="cat-name">${esc(c.name)}</span><span class="count">${count}</span><i class="fa-solid fa-chevron-right" style="color:var(--ist-muted,#aaa)"></i></button>`;
  }).join('')||'<p class="empty">Kategori Store belum tersedia.</p>';
  const brands=new Map();
  products.forEach(p=>{const v=String(p.brand||'').trim();if(v)brands.set(v,(brands.get(v)||0)+1)});
