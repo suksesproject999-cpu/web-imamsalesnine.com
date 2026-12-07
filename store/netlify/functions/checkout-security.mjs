@@ -145,7 +145,7 @@ export default async function handler(request,context){
     return respond(400,{success:false,code:'REQUEST_SHAPE_INVALID'},origin);
    if(!quoteAllowed(decoded.uid))return respond(429,{success:false,code:'QUOTE_RATE_LIMITED'},origin);
    const data=await voucherStatusForUser(args);
-   const wallet=await readVoucherWallet({db,uid:decoded.uid});
+   const wallet=await readVoucherWallet({db,uid:decoded.uid,codes:Object.keys(data.vouchers)});
    return respond(200,{success:true,...data,vouchers:attachSavedToUsage(data.vouchers,wallet)},origin);
   }
   if(body?.action==='voucher_save'||body?.action==='voucher_unsave'){

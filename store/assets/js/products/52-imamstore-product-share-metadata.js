@@ -214,13 +214,19 @@
   function update() {
     pending = false;
     const id = idFromUrl();
+    const homeHeading=document.querySelector('[data-store-heading]');
+    const tag=id?'h2':'h1';
+    if(homeHeading && homeHeading.localName!==tag){
+      const heading=document.createElement(tag);heading.dataset.storeHeading='';
+      heading.append(...homeHeading.childNodes);homeHeading.replaceWith(heading);
+    }
     const product = currentProduct(id);
     reconcileServerSchema(id,product);
     // Do not overwrite server-side OG metadata with store defaults while CMS loads.
     if (id && !product) return;
-    const title = product ? plain(product.nama || product.name || 'Produk ImamStore', 90) + ' | ImamStore' : DEFAULT_TITLE;
-    const intro = product ? plain(product.deskripsi || product.description || '', 145) : '';
-    const description = product ? [intro, 'Lihat foto dan ulasan di ImamStore.'].filter(Boolean).join(' ').slice(0,240) : fallbackDescription;
+    const copy = product && globalThis.ImamStoreProductCopy(product);
+    const title = copy ? copy.title : DEFAULT_TITLE;
+    const description = copy ? copy.description : fallbackDescription;
     // /p/<id>/ is a share redirect, not a canonical product page.
     const canonical = id ? BASE_URL + '?product=' + encodeURIComponent(id) : BASE_URL;
     const image = product ? imageFromProduct(product) : '';

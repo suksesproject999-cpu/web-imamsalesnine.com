@@ -38,12 +38,12 @@ function readSaved(snapshot,uid){
   throw new VoucherWalletError('WALLET_UNAVAILABLE',503);
  return flags;
 }
-export async function readVoucherWallet({db,uid}){
+export async function readVoucherWallet({db,uid,codes}){
  requireUid(uid);
  if(!db?.collection)throw new VoucherWalletError('WALLET_UNAVAILABLE',503);
- const [policies,snap]=await Promise.all([listVoucherCatalog(db),walletRef(db,uid).get()]);
-  const saved=readSaved(snap,uid);
-  return Object.fromEntries(policies.map(v=>[v.code,saved[v.code]===true]));
+ const [keys,snap]=await Promise.all([codes??listVoucherCatalog(db).then(rows=>rows.map(v=>v.code)),walletRef(db,uid).get()]);
+ const saved=readSaved(snap,uid);
+ return Object.fromEntries(keys.map(code=>[code,saved[code]===true]));
 }
 export async function setVoucherSavedForUser({db,uid,code,saved,now=Date.now()}){
  requireUid(uid);

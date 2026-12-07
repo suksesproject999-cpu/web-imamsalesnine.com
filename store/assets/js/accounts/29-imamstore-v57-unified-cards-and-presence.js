@@ -23,7 +23,7 @@ function refresh(){
 }
 // The original homepage's card renderer and delegated product navigation remain authoritative.
 // No alternate catalog, ratings, sold counts, view counts, or promo badges are fabricated.
-const storeTitle=document.querySelector('.hero .identity h1');
+const storeTitle=document.querySelector('.hero .identity [data-store-name]');
 function syncStoreIdentity(){const value=storeTitle?.textContent?.trim();if(!value)return;document.querySelectorAll('#imamstoreLiveOriginalDetail .nine-store-name-link').forEach(el=>{if(el.textContent!==value)el.textContent=value});}
 if(storeTitle)new MutationObserver(syncStoreIdentity).observe(storeTitle,{childList:true,characterData:true,subtree:true});
 // Keep API compatibility, but all status updates belong to the single controller.

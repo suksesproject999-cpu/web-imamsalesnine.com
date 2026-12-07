@@ -42,7 +42,8 @@ export async function loadCatalog(db,seedRows,id,now=Date.now(),{variants=false,
  let projection=null;
  let variantSeo={status:"held",issues:[{code:"CATALOG_UNVERIFIED"}],dimensions:[],merchantIdCompatible:false};
  if(direct){try{
-  const q=describeCatalogOffers(current,now);
+  // The static catalogue may supply descriptive fields, never evidence of remaining stock.
+  const q=describeCatalogOffers({...current,stok:cms.stok??cms.stock??null,stock:cms.stock??null},now);
   // No SKU identities or exact stock counts are needed in this public response.
   projection={hasVariants:q.hasVariants,offers:q.hasVariants?[]:q.offers.map(o=>({price:o.price,quantity:o.quantity===null?null:o.quantity>0?1:0}))};
   // An inherited seed variant is not an explicit CMS SKU contract.

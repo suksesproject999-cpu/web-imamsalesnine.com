@@ -59,27 +59,35 @@ const voucherLabel=v=>String(v?.name||'Voucher').trim().slice(0,100)||'Voucher';
 let voucherUsageSequence=0;
 /* R36.1: one non-authoritative 25-second balance read per account; server validates use. */
 const voucherQuotaCache=new Map();
-async function loadVoucherBalance(user){
+async function loadVoucherBalance(user,force=false){
  const key=String(user.uid),old=voucherQuotaCache.get(key);
- if(old?.until>Date.now()&&old.vouchers)return old.vouchers;
  if(old?.promise)return old.promise;
- const promise=(async()=>{
-  const token=await voucherDeadline(user.getIdToken());
+ if(!force&&old?.until>Date.now())return old.vouchers;
+ const request=async renew=>{
+  const token=await voucherDeadline(user.getIdToken(renew));
   if(!token)throw new Error('NO_TOKEN');
-  const response=await voucherDeadline(fetch(voucherApi,{method:'POST',
-   headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-   body:JSON.stringify({action:'voucher_status'}),cache:'no-store',credentials:'same-origin'}));
-  const body=await voucherDeadline(response.json());
-  if(!response.ok||body?.success!==true||!body?.vouchers)throw new Error('STATUS_UNAVAILABLE');
-  return body.vouchers;
- })();
- voucherQuotaCache.set(key,{promise});
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  try{
+   const response=await fetch(voucherApi,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+    body:JSON.stringify({action:'voucher_status'}),cache:'no-store',credentials:'same-origin',signal:controller.signal});
+   const body=await response.json();
+   if(response.status===401&&!renew&&body.code==='SESSION_INVALID')return request(true);
+   if(!response.ok||body?.success!==true||!body.vouchers||typeof body.vouchers!=='object'||Array.isArray(body.vouchers)){
+    throw Object.assign(new Error('STATUS_UNAVAILABLE'),{code:body?.code});
+   }
+   return body.vouchers;
+  }finally{clearTimeout(timer)}
+ };
+ const entry={promise:request(false)};
+ voucherQuotaCache.set(key,entry);
  try{
-  const vouchers=await promise;
-  voucherQuotaCache.set(key,{until:Date.now()+25000,vouchers});
+  const vouchers=await entry.promise;
+  if(voucherQuotaCache.get(key)===entry)voucherQuotaCache.set(key,{until:Date.now()+25000,vouchers});
   return vouchers;
- }catch(err){voucherQuotaCache.delete(key);throw err}
+ }catch(error){if(voucherQuotaCache.get(key)===entry)voucherQuotaCache.delete(key);throw error}
 }
+window.imamstoreReadVoucherBalance=loadVoucherBalance;
+window.addEventListener('imamstore:voucher-wallet-update',()=>{const uid=window.firebase?.auth?.()?.currentUser?.uid;if(uid)voucherQuotaCache.delete(String(uid));});
 async function refreshVoucherUsage(root,subtotal,selectedVouchers){
  const id=++voucherUsageSequence;
  const rows=[...root.querySelectorAll('[data-voucher-code]')];
@@ -104,7 +112,9 @@ async function refreshVoucherUsage(root,subtotal,selectedVouchers){
    const quota=quotas[v.id],selected=row.dataset.isActive==='true';
    const minOk=subtotal>=v.min;
    const timeOk=!v.expired||Date.now()<=Date.parse(v.expired+'T23:59:59.999+07:00');
-   if(!quota||!Number.isSafeInteger(quota.remaining))throw new Error('BAD_BALANCE');
+   if(!quota||!Number.isSafeInteger(quota.remaining)){
+    update(row,(selected?'✓ Dipilih · ':'')+'Ketersediaan diperiksa saat digunakan',selected||row.dataset.eligible==='true');continue;
+   }
    const available=Math.max(0,quota.remaining),limit=Math.max(0,quota.limit);
    const used=Math.max(0,quota.used),held=Math.max(0,quota.reserved);
    let actionAllowed=selected||(available>0&&minOk&&timeOk);

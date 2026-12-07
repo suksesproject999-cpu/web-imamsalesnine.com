@@ -110,7 +110,7 @@ const statusOf=order=>String(order?.status||'').trim().toLowerCase();
 const statusUsage=order=>CANCELLED.has(statusOf(order))?'cancelled':FINISHED.has(statusOf(order))?'used':'reserved';
 /** Verify historical usage from authoritative Firestore orders, including legacy voucher-name snapshots.
  * Fail closed if history cannot be read completely. This is a bounded bridge until migration. */
-async function readVoucherHistory(db,uid,codes,policies){
+async function readVoucherHistory(db,uid,codes,policies,knownOrders){
  if(!codes.length)return new Map();
  const collection=db.collection('orders');
  if(typeof collection.where!=='function')return null; // older in-memory mocks only
@@ -122,6 +122,7 @@ async function readVoucherHistory(db,uid,codes,policies){
  for(const doc of snapshots.docs){
   const order=doc.data();
   if(order?.uid!==uid)continue;
+  if(knownOrders)knownOrders.set(doc.id,doc);
   for(const code of codes){
    const v=policies.find(x=>x.code===code);
    if(!v)continue;
@@ -320,18 +321,29 @@ export async function voucherStatusForUser({db,uid,now=Date.now(),voucherLedgerR
  if(!db||typeof db.collection!=='function')fail('SERVER_CONFIG_INVALID',503);
  const policies=(await listVoucherCatalog(db,{now})).filter(v=>v.maxUsesPerAccount!=null);
  const claims=claimsFor(db,uid,policies.map(v=>v.code));
- const ledger=await Promise.all(claims.map(x=>x.ref.get()));
- const history=await readVoucherHistory(db,uid,claims.map(x=>x.code),policies);
- const usages=await usageForClaims({db,uid,claims,ledger,history,policies,voucherLedgerReady,
-  readOrder:ref=>ref.get()});
- const vouchers={};
- for(const policy of policies){
-  const usage=usages.get(policy.code);
-  const expired=Number.isFinite(Date.parse(policy.expiresOn+'T23:59:59.999+07:00'))&&
-   now>Date.parse(policy.expiresOn+'T23:59:59.999+07:00');
-  vouchers[policy.code]={limit:usage.limit,used:usage.used,reserved:usage.reserved,
-   remaining:usage.remaining,status:expired?'expired':usage.status};
- }
+ const knownOrders=new Map();
+ const history=await readVoucherHistory(db,uid,claims.map(x=>x.code),policies,knownOrders);
+ // This read-only view can reuse order snapshots already verified for this customer.
+ // The redemption transaction continues to read and verify its own order snapshots.
+ const readOrder=ref=>{
+  if(!knownOrders.has(ref.id))knownOrders.set(ref.id,ref.get());
+  return knownOrders.get(ref.id);
+ };
+ const entries=await Promise.all(policies.map(async(policy,index)=>{
+  const code=policy.code;
+  try{
+   const ledger=await claims[index].ref.get();
+   const usage=await usageForVoucher({db,uid,code,maxUses:policy.maxUsesPerAccount,
+    ledger,history,ledgerReady:voucherLedgerReady,readOrder});
+   const expired=now>Date.parse(policy.expiresOn+'T23:59:59.999+07:00');
+   return [code,{limit:usage.limit,used:usage.used,reserved:usage.reserved,
+    remaining:usage.remaining,status:expired?'expired':usage.status}];
+  }catch(error){
+   if(!['VOUCHER_USAGE_UNVERIFIED','VOUCHER_HISTORY_TOO_LARGE'].includes(error?.code))throw error;
+   return [code,{status:'unverified'}];
+  }
+ }));
+ const vouchers=Object.fromEntries(entries);
  return {vouchers};
 }
 /** Server-only write, OFF in HTTP handler unless explicit gate enabled.

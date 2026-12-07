@@ -1,7 +1,7 @@
 
 (()=>{'use strict';
 const host=document.getElementById('imamstoreLiveOriginalDetail');
-let allProducts=[],currentProduct=null,currentPage='store',selectedVariant='Default',selectedQty=1,stickyClosed=false,lastCategory='',wishlist=[];
+let allProducts=[],currentProduct=null,currentPage='store',selectedVariant='Default',selectedQty=1,stickyClosed=false,lastCategory='';
 const noOp=()=>{};
 const formatRupiah=n=>'Rp '+Math.round(Number(n)||0).toLocaleString('id-ID');
 const formatProductSold=n=>window.imamstoreFormatSold(n);
@@ -129,6 +129,14 @@ function nineRenderAllProducts(page=1){
 }
 
 const renderPage=html=>{host.innerHTML=html;
+const product=activeProduct(),heading=host.querySelector('.product-title h1');
+if(heading&&product){
+ const copy=globalThis.ImamStoreProductCopy(product);
+ if(copy.prefix)heading.append(copy.prefix+' ');
+ if(copy.brand){const brand=document.createElement('span');brand.className='nine-inline-brand';brand.textContent=copy.brand;heading.append(brand,' ');}
+ heading.append(copy.name);
+}
+refreshWishlist();
 host.querySelector('#varian').value=selectedVariant;syncDetailVariantLabel(activeProduct());host.classList.add('open');syncSelectedVariantGallery(galleryVariantFocus,Boolean(galleryVariantFocus));document.body.classList.add('imamstore-original-open');host.scrollTop=0;window.imamstoreUnifiedCards?.syncStoreIdentity?.();window.imamstorePresenceSync?.();};
 window.nineEffectivePromo=window.nineEffectivePromo||((p)=>Number(p.harga?.promo)||0);
 window.nineFlashActive=window.nineFlashActive||(()=>false);
@@ -362,8 +370,8 @@ let html = `
           <div class="price">${detailFirstQuote?formatRupiah(detailFirstQuote.price):'Memuat harga…'}</div>${detailFirstQuote?.saving>0?`<span class="nine-saving">Hemat ${formatRupiah(detailFirstQuote.saving)}</span>`:''}
         </div><div class="nine-meta-actions">
           <button type="button" class="nine-voucher" onclick="nineOpenOriginalVoucher()"><i class="fa-solid fa-ticket" aria-hidden="true"></i> Voucher</button>
-          <div class="nine-meta-stats"><span class="nine-detail-views" data-detail-views="${product.id}">${renderedProductViews(product.id)} dilihat</span><span class="detail-product-sold" data-detail-sold="${product.id}">${formatProductSold(Number(sold)||Number(product.terjual)||Number(product.sold)||Number(product.totalTerjual)||0)} terjual</span></div><button class="wishlist-btn" type="button" aria-label="Favorit">${wishlist.some(w=>String(w)===String(product.id)) ? "♥" : "♡"}</button></div>
-        <div class="product-title"><h2>${product.brand ? `<span class="nine-inline-brand">${product.brand}</span> ` : ""}${product.nama}</h2></div>
+          <div class="nine-meta-stats"><span class="nine-detail-views" data-detail-views="${product.id}">${renderedProductViews(product.id)} dilihat</span><span class="detail-product-sold" data-detail-sold="${product.id}">${formatProductSold(Number(sold)||Number(product.terjual)||Number(product.sold)||Number(product.totalTerjual)||0)} terjual</span></div><button class="wishlist-btn" type="button" aria-label="Tambahkan ke favorit" aria-pressed="false"><svg class="wishlist-icon" aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20.5 4.8a5.1 5.1 0 0 0-7.2 0L12 6.1l-1.3-1.3a5.1 5.1 0 0 0-7.2 7.2L12 20.5l8.5-8.5a5.1 5.1 0 0 0 0-7.2Z"/></svg></button></div>
+        <div class="product-title"><h1></h1></div>
         <div class="product-highlights">
           <span><i class="fa-solid fa-circle-check"></i><small data-detail-stock>${product.stok?.status || "Ready"}</small></span>
           <span data-detail-rating-badge="${product.id}"><i class="fa-solid fa-star"></i><small>Rating —</small></span>
@@ -646,7 +654,7 @@ if(!window.__productTransitionActive && !options.fromDeepLink){
 
 }
 // END UNMODIFIED ORIGINAL showProduct SOURCE
-function close(){host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');const url=new URL(location.href);url.searchParams.delete('product');url.searchParams.delete('variant');history.replaceState(history.state,'',url.pathname+url.search+url.hash)}
+function close(){host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');const url=new URL(location.href);url.searchParams.delete('product');url.searchParams.delete('variant');history.replaceState(history.state,'',url.pathname+url.search+url.hash);window.imamstoreProductSharePreview?.refresh();}
 window.backToProducts=()=>{closePurchase();close()};
 window.goCart=()=>{close();document.dispatchEvent(new Event('imamstore:open-cart'))};
 // Original detail purchase actions now use a real local cart bridge (no Firebase writes).
@@ -831,10 +839,9 @@ window.nineOpenSpecs=()=>{const p=host.querySelector('#nineSpecOverlay');if(!p)r
 window.nineCloseSpecs=()=>{const p=host.querySelector('#nineSpecOverlay');if(!p)return;p.style.display='none';if(specsReturnFocus?.isConnected)specsReturnFocus.focus();specsReturnFocus=null};
 window.nineVisitStore=close;
 function refreshWishlist(){
- wishlist=window.imamstoreWishlist?.ids()||[];
  const p=activeProduct();if(!p)return;
  const liked=window.imamstoreWishlist?.has(p.id)===true;
- host.querySelectorAll('.wishlist-btn').forEach(b=>{b.textContent=liked?'♥':'♡';b.setAttribute('aria-pressed',String(liked));b.setAttribute('aria-label',liked?'Hapus dari favorit':'Tambahkan ke favorit')});
+ host.querySelectorAll('.wishlist-btn').forEach(b=>{b.setAttribute('aria-pressed',String(liked));b.setAttribute('aria-label',liked?'Hapus dari favorit':'Tambahkan ke favorit')});
 }
 let wishlistToastTimer;
 function wishlistToast(message){let el=document.getElementById('imamstoreWishlistToast');if(!el){el=document.createElement('div');el.id='imamstoreWishlistToast';el.className='nine-clean-wishlist-toast';el.setAttribute('role','status');document.body.append(el)}el.textContent=message;el.hidden=false;clearTimeout(wishlistToastTimer);wishlistToastTimer=setTimeout(()=>{el.hidden=true},1900)}
@@ -843,7 +850,7 @@ window.toggleWishlist=async id=>{
  const target=String(id??activeProduct()?.id??'');if(!target)return;
  const result=await window.imamstoreWishlist?.toggle(target);
  if(!result?.ok){wishlistToast(result?.reason==='loading'?'Menyiapkan favorit akun. Coba lagi sebentar.':'Favorit belum tersimpan. Periksa koneksi lalu coba lagi.');return}
- if(!result.unchanged)wishlistToast(result.liked?'♥ Ditambahkan ke Produk Favorit':'♡ Dihapus dari Produk Favorit');
+ if(!result.unchanged)wishlistToast(result.liked?'Ditambahkan ke Produk Favorit':'Dihapus dari Produk Favorit');
 };
 window.nineToggleDescription=()=>{const d=host.querySelector('#nineDescription');if(d)d.classList.toggle('expanded')};
 function updateOriginalSticky(){

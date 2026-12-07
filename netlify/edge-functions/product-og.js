@@ -1,3 +1,4 @@
+import '../../store/assets/js/products/product-copy.js';
 /**
  * ImamStore product Open Graph response - Netlify Edge Function.
  * Receives /?product=<ID> and /_share-image/<ID>.
@@ -135,8 +136,7 @@ function productJsonLd(product,id,photo,projection,requestedVariant) {
   return JSON.stringify(data).replace(/</g,'\\u003c').replace(/&/g,'\\u0026').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 }
 function pageTags(product,id, photo, projection, requestedVariant) {
-  const title = plain(product.nama || product.name || 'Produk ImamStore', 90) + ' | ImamStore';
-  const descr = [plain(product.deskripsi || product.description || '',150),'Lihat foto, varian dan ulasan di ImamStore.'].filter(Boolean).join(' ').slice(0,250);
+  const {heading,title,description:descr}=globalThis.ImamStoreProductCopy(product);
   // The real product content is currently at the query URL. /p/<id>/ redirects there.
   const canonical = ORIGIN + '/?product=' + encodeURIComponent(id);
   // Only the shared preview image is transformed. Detail/gallery images stay intact.
@@ -164,25 +164,29 @@ function pageTags(product,id, photo, projection, requestedVariant) {
     }
   }
   const tags = pairs.map(([attr,key,value])=>`<meta ${attr}="${escapeHtml(key)}" content="${escapeHtml(value)}">`).join('\n');
-  return {tags,title,descr,canonical,image,imageKind:preview.kind,
+  return {tags,heading,excerpt:plain(product.deskripsi||product.description,200),title,descr,canonical,image,imageKind:preview.kind,
     productSchema:productJsonLd(product,id,photo,projection,requestedVariant),variantsDeferred:projection?.hasVariants===true};
 }
 function inject(html,meta) {
-  // Only transform HEAD; never modify a product's body, CSS, or JS.
+  // Hydrate the existing deep-link entry before the browser opens the same product.
   const end = html.search(/<\/head\s*>/i);
   if (end < 0) return html;
   const head = html.slice(0,end);
-  const body = html.slice(end);
+  const body = html.slice(end)
+    .replace('id="imamstoreDeepLinkGate"','id="imamstoreDeepLinkGate" data-product-entry')
+    .replace('<h1 data-store-heading><span data-store-name>store.imamsales.com</span></h1>',
+      '<h2 data-store-heading><span data-store-name>store.imamsales.com</span></h2>')
+    .replace('<span class="dl-brand">ImamStore</span>',()=>'<h1 class="dl-brand">'+escapeHtml(meta.heading)+'</h1>'+(meta.excerpt?'<p class="dl-description">'+escapeHtml(meta.excerpt)+'</p>':''));
   // Remove OLD static social tags instead of stacking conflicting OG values.
   let updated = head.replace(/<script\b(?=[^>]*\bid\s*=\s*["']imamstore-product-jsonld["'])[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<meta\b[^>]*>/gi, tag => /\b(?:property|name)\s*=\s*["'](?:og:|twitter:)/i.test(tag) ? '' : tag);
-  updated = updated.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i,'<title>'+escapeHtml(meta.title)+'</title>');
+  updated = updated.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i,()=>'<title>'+escapeHtml(meta.title)+'</title>');
   updated = updated.replace(/<meta\b[^>]*name\s*=\s*["']description["'][^>]*>/i,
-    `<meta name="description" content="${escapeHtml(meta.descr)}">`);
+    ()=>`<meta name="description" content="${escapeHtml(meta.descr)}">`);
   updated = updated.replace(/<link\b[^>]*rel\s*=\s*["']canonical["'][^>]*>/i,
     `<link rel="canonical" href="${escapeHtml(meta.canonical)}">`);
   const schemaTag=meta.productSchema
     ? '<script id="imamstore-product-jsonld" type="application/ld+json">'+meta.productSchema+'</script>\n' : '';
-  updated = updated.replace(/<head\b([^>]*)>/i,(match)=>match+'\n<!-- ImamStore: OG metadata generated server-side -->\n'+meta.tags+'\n'+schemaTag);
+  updated = updated.replace(/<head\b([^>]*)>/i,(match)=>match+'\n<!-- ImamStore: OG metadata generated server-side -->\n'+meta.tags+'\n'+schemaTag+'<noscript><style>#imamstoreDeepLinkGate[data-product-entry]{display:flex;position:static;padding:1rem}#imamstoreDeepLinkGate .dl-spinner{display:none}</style></noscript>');
   return updated+body;
 }
 
@@ -255,8 +259,11 @@ export default async function productOpenGraph(request,context) {
     const headers=new Headers(original.headers);
     headers.set('Cache-Control','no-store');headers.set('Netlify-CDN-Cache-Control','no-store');
     headers.set('X-ImamStore-SEO','R62B-'+loaded.state);
-    if(loaded.state==='hidden') headers.set('X-Robots-Tag','noindex');
-    return new Response(original.body,{status:original.status,headers});
+    if(!original.ok)return original;
+    const absent=loaded.state==='hidden'||loaded.state==='missing';
+    if(absent)headers.set('X-Robots-Tag','noindex');
+    else headers.set('Retry-After','60');
+    return new Response(original.body,{status:absent?404:503,headers});
   }
   const photo=photoSource(product);
   const selectors=url.searchParams.getAll('variant');
