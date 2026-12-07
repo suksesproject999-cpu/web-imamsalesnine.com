@@ -843,11 +843,19 @@ document.addEventListener('click',e=>{
   if(performance.now()<ignoreClickUntil){e.preventDefault();e.stopImmediatePropagation()}
  },true);
 })();
-// Cegah menu tekan-lama Chrome pada foto produk Store.
-document.addEventListener('contextmenu',e=>{
- if(e.target.closest('.marketplace-image-wrap img,.product-card img')){
-  e.preventDefault();
- }
+// Delegate so photos added or replaced after a product or SKU change are covered.
+const storeProductPhotoSelector=[
+ '.marketplace-image-wrap img',
+ '.product-card img',
+ '#imamstoreLiveOriginalDetail .gallery-column img',
+ '#imamstoreLiveOriginalDetail #stickyImage',
+ '#imamstoreOriginalPurchase img',
+ '#nexaiV57Photo',
+ '#nfGalleryImage',
+ '#s9LightboxImage'
+].join(',');
+document.addEventListener('contextmenu',event=>{
+ if(event.target.matches?.(storeProductPhotoSelector))event.preventDefault();
 },true);
 document.addEventListener('dragstart',e=>{if(e.target.closest('img'))e.preventDefault()});
 document.addEventListener('keydown',e=>{const c=e.target.closest('[data-product-id]');if(c&&(e.key==='Enter'||e.key===' ')){e.preventDefault();c.click()}});
