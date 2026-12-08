@@ -237,7 +237,10 @@
     const canonical = id ? BASE_URL + '?product=' + encodeURIComponent(id) : BASE_URL;
     const socialUrl=selected?canonical+'&variant='+encodeURIComponent(selected.variantId):canonical;
     const skuImage=selected&&window.imamstorePurchaseVariantPhotos?.(product,selected.name)?.[0];
-    const image = selected ? photoURL(skuImage) : (product ? imageFromProduct(product) : '');
+    const source = selected ? photoURL(skuImage) : (product ? imageFromProduct(product) : '');
+    const frame=globalThis.ImamStoreShareFrame;
+    const framed=frame.url(source);
+    const image=framed||source;
     const signature = [id, title, description, socialUrl, image].join('\n');
     if (signature === lastSignature) return;
     lastSignature = signature;
@@ -254,6 +257,10 @@
     const previousImage = document.head.querySelector('meta[property="og:image"]')?.getAttribute('content');
     if(previousImage!==image){
       for(const k of ['og:image:width','og:image:height','og:image:type']) document.head.querySelector('meta[property="'+k+'"]')?.remove();
+    }
+    if(framed){
+      property('og:image:width',String(frame.width));property('og:image:height',String(frame.height));
+      property('og:image:type','image/jpeg');
     }
     property('og:image', image, !!image);
     property('og:image:secure_url', image, !!image);

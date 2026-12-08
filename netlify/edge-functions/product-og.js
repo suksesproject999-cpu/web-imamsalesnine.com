@@ -1,3 +1,4 @@
+import '../../store/assets/js/products/share-frame.js';
 import '../../store/assets/js/products/product-copy.js';
 /**
  * ImamStore product Open Graph response - Netlify Edge Function.
@@ -10,11 +11,6 @@ import {photoSource,stableVariantId} from '../../store/netlify/lib/seo-public.mj
 const ORIGIN = 'https://store.imamsales.com';
 const PRODUCT_ID = /^[A-Za-z0-9_-]{1,120}$/;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-// Standard landscape share preview. Only the preview is resized; product gallery stays original.
-const SHARE_WIDTH = 960;
-const SHARE_HEIGHT = 504;
-const SHARE_JPEG_QUALITY = 58;
-
 function validId(id) { return typeof id === 'string' && PRODUCT_ID.test(id); }
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -69,38 +65,12 @@ async function loadProduct(request,id,variant='') {
     return {product:await preparedProduct(id),state:'unverified',projection:null};
   }
 }
-function shareImage(photo,id,product) {
-  if (!photo) return {url:'',kind:'missing'};
-  if (photo.kind==='inline') {
-    // Image CDN is intended for deployed images. Base64 cannot be used as og:image;
-    // preserve the existing public image endpoint without pretending it's compressed.
-    return {url:ORIGIN+'/_share-image/'+encodeURIComponent(id),kind:'inline'};
-  }
-  let src;
-  try { src=new URL(photo.source); } catch { return {url:'',kind:'missing'}; }
-  // Netlify Image CDN reliably transforms local deployed images, with a fixed JPG
-  // output independent of Accept / User-Agent. Remote images are left untouched
-  // unless their domain is explicitly allowlisted by the site's own config.
-  // Generated JPEG is already lightweight. Preserve its actual source ratio.
-  // The static /share-data/<id>.json stores dimensions from the Python generator.
-  if (src.origin===ORIGIN && src.pathname.startsWith('/images/share/')) {
-    const w=Number(product?.gambarWidth)||0;
-    const h=Number(product?.gambarHeight)||0;
-    return {url:src.href,kind:'prebuilt',
-      width:w>0&&w<=10000?w:null,height:h>0&&h<=10000?h:null,mime:'image/jpeg'};
-  }
-  if (src.origin===ORIGIN && !src.pathname.startsWith('/.netlify/') &&
-      !src.pathname.startsWith('/_share-image/')) {
-    const transformed=new URL('/.netlify/images',ORIGIN);
-    transformed.searchParams.set('url',src.pathname+src.search);
-    transformed.searchParams.set('w',String(SHARE_WIDTH));
-    transformed.searchParams.set('h',String(SHARE_HEIGHT));
-    transformed.searchParams.set('fit','cover');
-    transformed.searchParams.set('fm','jpg');
-    transformed.searchParams.set('q',String(SHARE_JPEG_QUALITY));
-    return {url:transformed.href,kind:'image-cdn',width:SHARE_WIDTH,height:SHARE_HEIGHT,mime:'image/jpeg'};
-  }
-  return {url:src.href,kind:'original'};
+function shareImage(photo,id) {
+  if(!photo)return {url:'',kind:'missing'};
+  const source=photo.kind==='inline'?ORIGIN+'/_share-image/'+encodeURIComponent(id):photo.source;
+  const frame=globalThis.ImamStoreShareFrame;
+  const url=frame.url(source);
+  return url?{url,kind:'framed',width:frame.width,height:frame.height}:{url:source,kind:'original'};
 }
 // Only a complete, verified direct CMS projection may produce an Offer.
 // Variant URLs do not yet preselect a SKU. Do not misuse AggregateOffer to
@@ -149,7 +119,7 @@ function pageTags(product,id, photo, projection, requestedVariant, shareVariant)
   // Only the shared preview image is transformed. Detail/gallery images stay intact.
   const socialUrl=selected?canonical+'&variant='+encodeURIComponent(selected.variantId):canonical;
   const selectedPhoto=selected?photoSource({gambar:selected.image}):photo;
-  const preview = shareImage(selectedPhoto,id,selected?null:product);
+  const preview = shareImage(selectedPhoto,id);
   const image = preview.url;
   const pairs = [
     ['property','og:type','website'], ['property','og:site_name','ImamStore'],
@@ -161,7 +131,7 @@ function pageTags(product,id, photo, projection, requestedVariant, shareVariant)
   if (image) {
     pairs.push(['property','og:image',image],['property','og:image:secure_url',image],
       ['property','og:image:alt',plain(heading,150)],['name','twitter:image',image]);
-    if (preview.kind==='image-cdn' || preview.kind==='prebuilt') {
+    if (preview.kind==='framed') {
       pairs.push(['property','og:image:type','image/jpeg']);
       if (preview.width && preview.height) {
         pairs.push(['property','og:image:width',String(preview.width)],

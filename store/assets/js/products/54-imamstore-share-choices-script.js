@@ -43,24 +43,31 @@
    }catch{return null}
  }
  async function fetchPhotoAsFile(src,p,isPoster){
-   let source=src;
-   if(!src.startsWith('data:')){
-     const url=new URL(src,ORIGIN);
-     if(url.origin===location.origin&& !url.pathname.startsWith('/.netlify/')&&
-        !url.pathname.startsWith('/_share-image/')&&!url.pathname.startsWith('/images/share-posters/')){
+   const sources=[src];
+   if(!isPoster&&!src.startsWith('data:')){
+     const original=new URL(src,ORIGIN);
+     if(original.origin===location.origin&&original.pathname.startsWith('/images/')){
        const cdn=new URL('/.netlify/images',location.origin);
-       cdn.searchParams.set('url',url.pathname+url.search);cdn.searchParams.set('w','960');cdn.searchParams.set('h','504');
-       cdn.searchParams.set('fit','contain');cdn.searchParams.set('fm','jpg');cdn.searchParams.set('q','63');source=cdn.href;
+       cdn.search=new URLSearchParams({url:original.pathname+original.search,w:'1100',h:'1100',fit:'contain',fm:'jpg',q:'82'}).toString();
+       sources.unshift(cdn.href);
      }
    }
-   const res=await fetch(source,{mode:'cors',credentials:'omit',signal:AbortSignal.timeout(16000)});
-   if(!res.ok)throw Error('photo-request-failed');
-   const blob=await res.blob();
-   if(!blob.type.startsWith('image/')||blob.size<50||blob.size>6*1024*1024)throw Error('invalid-photo');
+   for(const source of sources){
+     try{
+       const res=await fetch(source,{mode:'cors',credentials:'omit',signal:AbortSignal.timeout(6500)});
+       if(!res.ok)continue;
+       const blob=await res.blob();
+       if(blob.size<50||blob.size>6*1024*1024||!blob.type.startsWith('image/'))continue;
+       return await asPhotoFile(blob,p,isPoster);
+     }catch{/* Fall back to the product image displayed by the store. */}
+   }
+   return null;
+ }
+ async function asPhotoFile(blob,p,isPoster){
    if(blob.type==='image/jpeg')return {file:new File([blob],'ImamStore-Produk-'+p.id+(isPoster?'-QR':'')+'.jpg',{type:'image/jpeg'}),isPoster};
    const bitmap=await createImageBitmap(blob);
    try{
-     const ratio=Math.min(960/bitmap.width,504/bitmap.height,1);
+     const ratio=Math.min(1100/bitmap.width,1100/bitmap.height,1);
      const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bitmap.width*ratio));c.height=Math.max(1,Math.round(bitmap.height*ratio));
      c.getContext('2d',{alpha:false}).drawImage(bitmap,0,0,c.width,c.height);
      const jpeg=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',.7));
@@ -79,7 +86,10 @@
    }
    const base=getImage(p);
    if(base)choices.push({source:base,isPoster:false});
-   for(const choice of choices){try{return await fetchPhotoAsFile(choice.source,p,choice.isPoster)}catch{}}
+   for(const choice of choices){
+     const result=await fetchPhotoAsFile(choice.source,p,choice.isPoster);
+     if(result)return result;
+   }
    return null;
  }
  function close(){if(el.hidden)return;el.hidden=true;seq++;payload=null;photo=null;try{lastFocus?.focus({preventScroll:true})}catch{}lastFocus=null}
@@ -94,7 +104,7 @@
    photo=null;const token=++seq;lastFocus=invoker||document.activeElement;
    q('.isc-product').textContent=payload.name;
    q('.isc-photo').disabled=true;
-   q('.isc-photo-label').textContent='Bagikan Foto + QR';
+   q('.isc-photo-label').textContent='Bagikan Foto';
    q('.isc-photo-info').textContent='Menyiapkan gambar Share...';
    status('');el.hidden=false;q('.isc-close').focus({preventScroll:true});
    if(!navigator.share||!navigator.canShare){
@@ -110,7 +120,9 @@
        q('.isc-photo-info').textContent=result.isPoster
          ? 'Kartu produk dengan QR siap dibagikan'
          : 'Foto siap dibagikan bersama link';
-     }else q('.isc-photo-info').textContent='Foto tidak tersedia. Gunakan Bagikan Link.';
+     }else q('.isc-photo-info').textContent=result?.file
+       ?'Browser ini tidak dapat membagikan file foto. Gunakan Bagikan Link.'
+       :'Foto belum berhasil dimuat. Gunakan Bagikan Link.';
    }).catch(()=>{if(token===seq&&!el.hidden)q('.isc-photo-info').textContent='Foto belum tersedia. Gunakan Bagikan Link.'});
  }
  async function linkShare(){if(!payload)return;const {name,link}=payload;
