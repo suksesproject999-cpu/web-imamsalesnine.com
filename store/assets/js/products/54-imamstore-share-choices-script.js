@@ -70,7 +70,11 @@
  }
  async function makeFile(p,meta){
    const choices=[];
-   if(typeof meta?.poster==='string'&&meta.poster.startsWith('/images/share-posters/')){
+   const pricing=window.imamstoreUnifiedPrice;
+   const variants=window.imamstoreVariantIdentity?.entries(p)||[];
+   const quotes=variants.length?variants.map(v=>pricing?.variantQuote(p,window.imamstoreVariantIdentity.label(v))):[pricing?.quote(p)];
+   const live=window.imamstoreDeepLinkCatalogState;
+   if(live?.phase==='cms'&&live.fromCache===false&&quotes.every(q=>q?.verified&&q.price===meta?.harga)&&text(p.nama||p.name)===text(meta?.nama)&&typeof meta?.poster==='string'&&meta.poster.startsWith('/images/share-posters/')){
      choices.push({source:new URL(meta.poster,ORIGIN).href,isPoster:true});
    }
    const base=getImage(p);
@@ -82,10 +86,9 @@
  function status(message){q('.isc-status').textContent=message}
  function open(p,invoker){
    if(!p||!idOk(p.id))return;
-   const link=new URL('/',location.origin);link.searchParams.set('product',String(p.id));
-   const selected=new URLSearchParams(location.search).get('variant');
-   const m=window.imamstoreVariantIdentity?.resolve(p,{variantId:selected||''});
-   const sku=selected&&m?.record?.variantId===selected&&/^[A-Za-z0-9_-]{1,120}$/.test(selected)?m:null;
+   const link=new URL(ORIGIN);link.searchParams.set('product',String(p.id));
+   const params=new URLSearchParams(location.search),selected=params.getAll('variant');
+   const sku=params.get('product')===String(p.id)&&selected.length===1&&window.imamstoreResolveUrlVariant?.(p,selected[0]);
    if(sku)link.searchParams.set('variant',sku.variantId);
    payload={id:String(p.id),name:text(p.nama||p.name||'Produk ImamStore')+(sku?' - '+sku.name:''),link:link.href};
    photo=null;const token=++seq;lastFocus=invoker||document.activeElement;
@@ -94,14 +97,10 @@
    q('.isc-photo-label').textContent='Bagikan Foto + QR';
    q('.isc-photo-info').textContent='Menyiapkan gambar Share...';
    status('');el.hidden=false;q('.isc-close').focus({preventScroll:true});
-   const manifest=sku?Promise.resolve(null):preparedShare(String(p.id));
-   manifest.then(meta=>{
-     if(token!==seq||el.hidden)return;
-     if(meta?.sharePath)payload.link=new URL(meta.sharePath,ORIGIN).href;
-   });
    if(!navigator.share||!navigator.canShare){
      q('.isc-photo-info').textContent='Perangkat ini belum mendukung berbagi foto langsung';return;
    }
+   const manifest=sku?Promise.resolve(null):preparedShare(String(p.id));
    manifest.then(meta=>sku?(async()=>{const src=window.imamstorePurchaseVariantPhotos?.(p,sku.name)?.[0];return src?fetchPhotoAsFile(src,p,false):null})():makeFile(p,meta)).then(result=>{
      if(token!==seq||el.hidden)return;
      if(result?.file&&navigator.canShare({files:[result.file]})){

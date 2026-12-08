@@ -223,14 +223,22 @@
     const product = currentProduct(id);
     reconcileServerSchema(id,product);
     // Do not overwrite server-side OG metadata with store defaults while CMS loads.
-    if (id && !product) return;
+    const gate=document.getElementById('imamstoreDeepLinkGate');
+    const live=window.imamstoreDeepLinkCatalogState;
+    if (id && (!product || gate?.hasAttribute('data-entry-absent') ||
+        (gate?.hasAttribute('data-product-entry')||gate?.hasAttribute('data-entry-unverified'))&&(live?.phase!=='cms'||live.fromCache!==false))) return;
     const copy = product && globalThis.ImamStoreProductCopy(product);
-    const title = copy ? copy.title : DEFAULT_TITLE;
+    const variants=new URLSearchParams(location.search).getAll('variant');
+    const selected=product&&variants.length===1&&window.imamstoreResolveUrlVariant?.(product,variants[0]);
+    if(id&&variants.length&&!selected&&gate)return;
+    const title = selected ? copy.heading+' — '+selected.name+' | ImamStore' : copy ? copy.title : DEFAULT_TITLE;
     const description = copy ? copy.description : fallbackDescription;
     // /p/<id>/ is a share redirect, not a canonical product page.
     const canonical = id ? BASE_URL + '?product=' + encodeURIComponent(id) : BASE_URL;
-    const image = product ? imageFromProduct(product) : '';
-    const signature = [id, title, description, canonical, image].join('\n');
+    const socialUrl=selected?canonical+'&variant='+encodeURIComponent(selected.variantId):canonical;
+    const skuImage=selected&&window.imamstorePurchaseVariantPhotos?.(product,selected.name)?.[0];
+    const image = selected ? photoURL(skuImage) : (product ? imageFromProduct(product) : '');
+    const signature = [id, title, description, socialUrl, image].join('\n');
     if (signature === lastSignature) return;
     lastSignature = signature;
     document.title = title;
@@ -242,14 +250,14 @@
     property('og:locale', 'id_ID');
     property('og:title', title);
     property('og:description', description);
-    property('og:url', canonical);
+    property('og:url', socialUrl);
     const previousImage = document.head.querySelector('meta[property="og:image"]')?.getAttribute('content');
     if(previousImage!==image){
       for(const k of ['og:image:width','og:image:height','og:image:type']) document.head.querySelector('meta[property="'+k+'"]')?.remove();
     }
     property('og:image', image, !!image);
     property('og:image:secure_url', image, !!image);
-    property('og:image:alt', product ? plain(product.nama, 90) : '', !!image);
+    property('og:image:alt', product ? plain(selected?copy.heading+' — '+selected.name:copy.heading,150) : '', !!image);
     named('twitter:card', image ? 'summary_large_image' : 'summary');
     named('twitter:title', title);
     named('twitter:description', description);
@@ -273,6 +281,6 @@
   window.addEventListener('popstate', schedule);
   window.addEventListener('pageshow', schedule);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(); });
-  window.imamstoreProductSharePreview = Object.freeze({ refresh: schedule, forProduct: currentProduct, serverStockLabel });
+  window.imamstoreProductSharePreview = Object.freeze({ refresh: schedule, forProduct: currentProduct, isVisible:visible, serverStockLabel });
   schedule();
 })();

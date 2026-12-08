@@ -252,8 +252,9 @@ function resolveUrlVariant(p,id){
  if(state?.phase!=='cms'||state.fromCache!==false||!state.explicitVariantIds?.includes(String(p?.id)))return null;
  if(!skuUrlId(id)||!Array.isArray(p?.varian)||!p.varian.length)return null;
  const v=window.imamstoreVariantIdentity?.resolve(p,{variantId:id});
- return v?.record?.variantId===id&&window.imamstoreVariantIdentity?.resolve(p,v.name)?.variantId===id?v:null;
+ return v?.record?.variantId===id&&window.imamstoreProductSharePreview?.isVisible(v.record)&&window.imamstoreVariantIdentity?.resolve(p,v.name)?.variantId===id?v:null;
 }
+window.imamstoreResolveUrlVariant=resolveUrlVariant;
 function syncVariantUrl(p){
  const url=new URL(location.href);if(url.searchParams.get('product')!==String(p?.id))return;
  const v=window.imamstoreVariantIdentity?.resolve(p,selectedVariant);
@@ -884,7 +885,7 @@ window.addEventListener('popstate',()=>{
 window.imamstoreOriginalDetailActive=true;
 document.addEventListener('imamstore:open-product',async e=>{
  const id=e.detail?.id;let data=[];try{data=typeof products!=='undefined'&&Array.isArray(products)?products:[]}catch{}
- const p=data.find(x=>String(x.id)===String(id));if(!p){closePurchase();host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');return;}
+ const p=data.find(x=>String(x.id)===String(id));if(!p||window.imamstoreProductSharePreview&&!window.imamstoreProductSharePreview.isVisible(p)){closePurchase();host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');return;}
  const requested=(e.detail?.fromDeepLink||e.detail?.fromHistory)?routeVariant():'';
  const catalogState=window.imamstoreDeepLinkCatalogState;
  const match=requested&&catalogState?.phase==='cms'&&catalogState.fromCache===false?resolveUrlVariant(p,requested):null;
@@ -927,7 +928,7 @@ function syncOpenDetailGalleryFromCms(){
  if(!id||new URLSearchParams(location.search).get('product')!==id)return;
  let all=[];try{all=window.imamstoreV29?.products?.()||products||[]}catch{}
  const raw=Array.isArray(all)?all.find(p=>String(p.id)===id):null;
- if(!raw){closePurchase();close();return;}
+ if(!raw||window.imamstoreProductSharePreview&&!window.imamstoreProductSharePreview.isVisible(raw)){closePurchase();close();return;}
  const data=adapt(raw);
  currentProduct.gambar=data.gambar;
  currentProduct.gallery=data.gallery;

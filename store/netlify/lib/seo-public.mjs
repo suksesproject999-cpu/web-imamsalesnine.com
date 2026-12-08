@@ -35,6 +35,16 @@ export function visible(p) {
 export const stableVariantId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(v)&&!/^__.*__$/.test(v)&&v!=='default'&&!v.startsWith('legacy-');
 const text=(v,max)=>typeof v==='string'&&v.trim()&&v.trim().length<=max?v.trim():'';
 const norm=v=>v.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');
+// A shared SKU can have a name and photo before it qualifies for a structured Offer.
+export function sharedVariant(entries,requested){
+ if(!stableVariantId(requested)||!Array.isArray(entries))return null;
+ const matches=entries.filter(v=>v?.variantId===requested);
+ if(matches.length!==1||!visible(matches[0]))return null;
+ const label=v=>typeof v==='string'?v:v?.nama??v?.name??v?.label??v?.warna;
+ const name=text(label(matches[0]),150);
+ if(!name||entries.filter(v=>typeof label(v)==='string'&&norm(label(v))===norm(name)).length!==1)return null;
+ return {variantId:requested,name,image:variantPhoto(matches[0])};
+}
 export function variantPhoto(v){
  // Same candidate order as purchaseVariantPhotos; never substitute another SKU.
  const first=[v.gambar,v.image,v.foto,v.thumbnail,...['gallery','galeri','images','fotoTambahan'].flatMap(k=>Array.isArray(v[k])?v[k]:[])].map(x=>typeof x==='string'?x:x?.url||x?.src||x?.gambar||x?.image||x?.foto).find(x=>typeof x==='string'&&x.trim());

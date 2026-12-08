@@ -14,7 +14,19 @@
   window.removeEventListener('popstate',onPopState);
   root.classList.remove('imamstore-deeplink-boot');gate.remove();
  };
- const showError=()=>{if(finished)return;gate.classList.add('dl-failed')};
+ function showError(reason='connection'){
+  if(finished)return;
+  const preview=gate.hasAttribute('data-product-entry')&&reason==='connection';
+  gate.classList.toggle('dl-preview',preview);
+  gate.classList.add('dl-failed');
+  gate.setAttribute('aria-label','Detail produk ImamStore');
+  const missing=reason==='missing',variant=reason==='variant';
+  gate.querySelector('.dl-error h2').textContent=missing?'Produk tidak tersedia':variant?'Varian tidak tersedia':preview?'Detail belanja belum siap':'Produk belum bisa ditampilkan';
+  gate.querySelector('.dl-error p').textContent=missing?'Lihat pilihan produk lainnya di ImamStore.':variant?'Lihat produk untuk memilih varian yang tersedia.':'Coba muat ulang untuk melihat harga, stok, dan pilihan pembelian terbaru.';
+  const base=gate.querySelector('.dl-base');
+  base.hidden=!variant;base.href='/?product='+encodeURIComponent(target);
+  document.getElementById('imamstoreDeepLinkRetry').hidden=missing||variant;
+ }
  const reveal=()=>{
   if(finished)return;
   finished=true;
@@ -35,8 +47,11 @@
   requestAnimationFrame(()=>{
    if(finished)return;
    const detail=document.getElementById('imamstoreLiveOriginalDetail');
-   if(!detail?.classList.contains('open')||!detail.querySelector('.product-detail')){
-    opened=false;showError();return;
+   if(String(window.imamstoreActiveProduct?.id)!==target||!detail?.classList.contains('open')||!detail.querySelector('.product-detail')){
+    const params=new URL(location.href).searchParams.getAll('variant');
+    const product=window.imamstoreProductSharePreview?.forProduct(target);
+    const invalid=skuRequested&&(params.length!==1||!window.imamstoreResolveUrlVariant?.(product,params[0]));
+    opened=false;showError(invalid?'variant':'connection');return;
    }
    detail.scrollTop=0;
    const shell=detail.querySelector('.nine-detail-shell');if(shell)shell.scrollTop=0;
@@ -49,13 +64,21 @@
  }
  function onCatalog(){
   if(finished||opened)return;
+  clearTimeout(seedTimer);
+  if(gate.hasAttribute('data-entry-absent')){showError('missing');return;}
   const state=window.imamstoreDeepLinkCatalogState;
   if(!state)return;
   const found=state.ids?.includes(target);
+  const waitForLive=gate.hasAttribute('data-product-entry')||gate.hasAttribute('data-entry-unverified');
+  // A complete server preview stays read-only until the live catalogue is ready.
+  if(waitForLive&&(state.phase!=='cms'||state.fromCache!==false)){
+   if(state.phase==='cms-error')showError();
+   return;
+  }
   if(state.phase==='cms'){
    if(skuRequested&&state.fromCache!==false)return;
-   if(found)open();
-   else if(!state.fromCache)showError();
+   if(found&&window.imamstoreProductSharePreview?.forProduct(target))open();
+   else if(!state.fromCache)showError('missing');
   }else if(state.phase==='seed'){
    // Prefer the full Firestore catalog on direct entry; offline/slow CMS still falls back to seed.
    if(found&&!skuRequested){clearTimeout(seedTimer);seedTimer=setTimeout(open,2200)}
@@ -72,11 +95,11 @@
  window.addEventListener('popstate',onPopState);
  onCatalog();
  // If network/catalog initialization stalls, reveal useful retry controls.
- limit=setTimeout(()=>{if(!finished)showError()},10000);
+ limit=setTimeout(()=>{if(!finished&&!gate.classList.contains('dl-failed'))showError()},10000);
  document.getElementById('imamstoreDeepLinkRetry')?.addEventListener('click',()=>location.reload());
  document.getElementById('imamstoreDeepLinkHome')?.addEventListener('click',()=>{
   const url=new URL(location.href);url.searchParams.delete('product');url.searchParams.delete('variant');
   history.replaceState(history.state,'',url.pathname+url.search+url.hash);
-  finished=true;clear();
+  finished=true;clear();window.imamstoreProductSharePreview?.refresh();
  });
 })();

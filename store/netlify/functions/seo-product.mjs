@@ -2,7 +2,7 @@
 import catalogSeed from '../../produk.json' with {type:'json'};
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
 import {describeCatalogOffers} from '../lib/checkout-quote.mjs';
-import {visible,photoSource,inspectVariants,readPublicReviews} from '../lib/seo-public.mjs';
+import {visible,photoSource,sharedVariant,stableVariantId,inspectVariants,readPublicReviews} from '../lib/seo-public.mjs';
 const ORIGIN='https://store.imamsales.com';
 const ID=/^[A-Za-z0-9_-]{1,120}$/;
 const validId=id=>typeof id==='string'&&ID.test(id)&&!/^__.*__$/.test(id);
@@ -19,7 +19,7 @@ function publicMetadata(p,id){
  for(const key of ['gambarWidth','gambarHeight'])if(Number.isSafeInteger(p[key])&&p[key]>0&&p[key]<=10000)product[key]=p[key];
  return product;
 }
-export async function loadCatalog(db,seedRows,id,now=Date.now(),{variants=false,reviews=false,diagnostics=false}={}){
+export async function loadCatalog(db,seedRows,id,now=Date.now(),{variants=false,reviews=false,diagnostics=false,variant=null}={}){
  if(!validId(id))throw Error('ID_INVALID');
  const col=db.collection('cms_products');
  const doc=await col.doc(id).get();
@@ -64,7 +64,8 @@ export async function loadCatalog(db,seedRows,id,now=Date.now(),{variants=false,
    }catch{/* Review read failure never removes a valid price Offer. */}
   }
  }catch{/* Invalid catalog: metadata only. */}}
- return {product:publicMetadata(current,id),state:direct?'cms':'legacy-or-seed',projection,...(diagnostics?{variantSeo}:{})};
+ const selected=direct&&variant?sharedVariant(cms.varian,variant):null;
+ return {...(selected?{shareVariant:selected}:{}),product:publicMetadata(current,id),state:direct?'cms':'legacy-or-seed',projection,...(diagnostics?{variantSeo}:{})};
 }
 // GET diagnostics is public catalogue data only; allow exact Admin V5 web origins, never credentials.
 const ADMIN_ORIGINS=new Set(['https://imamsales.com','https://www.imamsales.com','https://imamsalesnine.com','https://www.imamsalesnine.com','https://store.imamsales.com']);
@@ -73,8 +74,8 @@ export default async function handler(request,context){
  if(request.method!=='GET')return reply(405,{code:'METHOD_NOT_ALLOWED'});
  const url=new URL(request.url);
  if(url.origin!==ORIGIN||context?.deploy?.context!=='production'||String(process.env.FIREBASE_PROJECT_ID||'').trim()!=='apin-web')return reply(503,{code:'SERVICE_DISABLED'});
- const ids=url.searchParams.getAll('id'),diag=url.searchParams.getAll('diagnostics'),origin=request.headers.get('origin');
- if(ids.length!==1||!validId(ids[0])||diag.length>1||diag.length===1&&diag[0]!=='1'||[...url.searchParams.keys()].some(k=>k!=='id'&&k!=='diagnostics'))return reply(400,{code:'ID_INVALID'},origin);
- try{const {db}=getPresenceFirebase();return reply(200,await loadCatalog(db,catalogSeed,ids[0],Date.now(),{variants:process.env.IMAMSTORE_SEO_VARIANTS==='1',reviews:process.env.IMAMSTORE_SEO_REVIEWS==='1',diagnostics:diag.length===1}),origin);}
+ const ids=url.searchParams.getAll('id'),diag=url.searchParams.getAll('diagnostics'),sku=url.searchParams.getAll('variant'),origin=request.headers.get('origin');
+ if(sku.length>1||sku.length===1&&!stableVariantId(sku[0])||ids.length!==1||!validId(ids[0])||diag.length>1||diag.length===1&&diag[0]!=='1'||[...url.searchParams.keys()].some(k=>!['id','diagnostics','variant'].includes(k)))return reply(400,{code:'ID_INVALID'},origin);
+ try{const {db}=getPresenceFirebase();return reply(200,await loadCatalog(db,catalogSeed,ids[0],Date.now(),{variants:process.env.IMAMSTORE_SEO_VARIANTS==='1',reviews:process.env.IMAMSTORE_SEO_REVIEWS==='1',diagnostics:diag.length===1,variant:sku[0]}),origin);}
  catch(e){console.warn('SEO catalog unavailable',typeof e?.code==='number'?e.code:'READ_FAILED');return reply(503,{code:'CATALOG_UNAVAILABLE'},origin);}
 }
