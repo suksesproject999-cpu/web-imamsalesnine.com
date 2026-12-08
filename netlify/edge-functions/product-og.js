@@ -1,4 +1,4 @@
-import '../../store/assets/js/products/share-frame.js';
+import '../../store/assets/js/products/share-image.js';
 import '../../store/assets/js/products/product-copy.js';
 /**
  * ImamStore product Open Graph response - Netlify Edge Function.
@@ -65,12 +65,61 @@ async function loadProduct(request,id,variant='') {
     return {product:await preparedProduct(id),state:'unverified',projection:null};
   }
 }
-function shareImage(photo,id) {
+// Read only the JPEG header, so the OG dimensions describe the actual image.
+// Never advertise a landscape ratio for a square photo, and never delay detail
+// loading indefinitely when the image CDN is unavailable.
+function jpegDimensions(bytes){
+  if(bytes[0]!==255||bytes[1]!==216)return null;
+  let i=2;
+  while(i+8<bytes.length){
+    if(bytes[i++]!==255)return null;
+    while(bytes[i]===255)i++;
+    const marker=bytes[i++];
+    if(marker===218||marker===217)return null;
+    if(i+2>bytes.length)return null;
+    const length=bytes[i]*256+bytes[i+1];
+    if(length<2)return null;
+    if([192,193,194,195,197,198,199,201,202,203,205,206,207].includes(marker)&&length>=8&&i+7<bytes.length){
+      const height=bytes[i+3]*256+bytes[i+4],width=bytes[i+5]*256+bytes[i+6];
+      return width&&height?{width,height}:null;
+    }
+    i+=length;
+  }
+  return null;
+}
+async function imageDimensions(url){
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),1500);
+  let reader;
+  try{
+    const response=await fetch(url,{headers:{Range:'bytes=0-65535',Accept:'image/jpeg'},redirect:'error',signal:controller.signal});
+    if(!response.ok||!/^image\/jpeg\b/i.test(response.headers.get('Content-Type')||'')){
+      await response.body?.cancel();return null;
+    }
+    reader=response.body.getReader();
+    const bytes=new Uint8Array(65536);
+    let offset=0;
+    while(offset<bytes.length){
+      const {done,value}=await reader.read();
+      if(done)break;
+      const size=Math.min(value.length,bytes.length-offset);
+      bytes.set(value.subarray(0,size),offset);offset+=size;
+      const dimensions=jpegDimensions(bytes.subarray(0,offset));
+      if(dimensions)return dimensions;
+    }
+    return null;
+  }catch{return null;}
+  finally{clearTimeout(timeout);if(reader)reader.cancel().catch(()=>{});}
+}
+async function shareImage(photo,id,product) {
   if(!photo)return {url:'',kind:'missing'};
-  const source=photo.kind==='inline'?ORIGIN+'/_share-image/'+encodeURIComponent(id):photo.source;
-  const frame=globalThis.ImamStoreShareFrame;
-  const url=frame.url(source);
-  return url?{url,kind:'framed',width:frame.width,height:frame.height}:{url:source,kind:'original'};
+  if(photo.kind==='inline')return {url:ORIGIN+'/_share-image/'+encodeURIComponent(id),kind:'inline'};
+  const image=globalThis.ImamStoreShareImage.preview(photo.source);
+  if(!image.jpeg)return {url:image.url,kind:'original'};
+  const width=product?.gambarWidth,height=product?.gambarHeight;
+  const known=image.url===photo.source&&Number.isSafeInteger(width)&&width>0&&Number.isSafeInteger(height)&&height>0;
+  const size=known?{width,height}:await imageDimensions(image.url);
+  return {url:image.url,kind:'native-jpeg',...size};
 }
 // Only a complete, verified direct CMS projection may produce an Offer.
 // Variant URLs do not yet preselect a SKU. Do not misuse AggregateOffer to
@@ -108,7 +157,7 @@ function productJsonLd(product,id,photo,projection,requestedVariant) {
   if(Number.isSafeInteger(r?.ratingCount)&&r.ratingCount>0&&r.ratingCount<=500&&typeof r.ratingValue==='number'&&r.ratingValue>=1&&r.ratingValue<=5)data.aggregateRating={'@type':'AggregateRating',ratingValue:r.ratingValue,ratingCount:r.ratingCount,bestRating:5,worstRating:1};
   return JSON.stringify(data).replace(/</g,'\\u003c').replace(/&/g,'\\u0026').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 }
-function pageTags(product,id, photo, projection, requestedVariant, shareVariant) {
+async function pageTags(product,id, photo, projection, requestedVariant, shareVariant) {
   const selected=shareVariant||(projection?.hasVariants&&projection.offers.find(o=>o.variantId===requestedVariant));
   const copy=globalThis.ImamStoreProductCopy(product);
   const heading=selected?copy.heading+' — '+plain(selected.name,150):copy.heading;
@@ -119,7 +168,7 @@ function pageTags(product,id, photo, projection, requestedVariant, shareVariant)
   // Only the shared preview image is transformed. Detail/gallery images stay intact.
   const socialUrl=selected?canonical+'&variant='+encodeURIComponent(selected.variantId):canonical;
   const selectedPhoto=selected?photoSource({gambar:selected.image}):photo;
-  const preview = shareImage(selectedPhoto,id);
+  const preview = await shareImage(selectedPhoto,id,selected?null:product);
   const image = preview.url;
   const pairs = [
     ['property','og:type','website'], ['property','og:site_name','ImamStore'],
@@ -131,7 +180,7 @@ function pageTags(product,id, photo, projection, requestedVariant, shareVariant)
   if (image) {
     pairs.push(['property','og:image',image],['property','og:image:secure_url',image],
       ['property','og:image:alt',plain(heading,150)],['name','twitter:image',image]);
-    if (preview.kind==='framed') {
+    if (preview.kind==='native-jpeg') {
       pairs.push(['property','og:image:type','image/jpeg']);
       if (preview.width && preview.height) {
         pairs.push(['property','og:image:width',String(preview.width)],
@@ -235,8 +284,7 @@ export default async function productOpenGraph(request,context) {
     return new Response(null,{status:absent?404:503,headers});
   }
   const photo=photoSource(product);
-  const meta=pageTags(product,id,photo,loaded.projection,requestedVariant,loaded.shareVariant);
-  const originResponse=await context.next();
+  const [meta,originResponse]=await Promise.all([pageTags(product,id,photo,loaded.projection,requestedVariant,loaded.shareVariant),context.next()]);
   if (!originResponse.ok || !(originResponse.headers.get('content-type')||'').includes('text/html')) return originResponse;
   const html=await originResponse.text();
   const headers=new Headers(originResponse.headers);
