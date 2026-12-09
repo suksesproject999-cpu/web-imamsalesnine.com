@@ -905,25 +905,6 @@ border-left:4px solid #8CC63F;
 background:#eef8df;
 border-radius:10px;
 }
-.social-online{
-display:flex;
-flex-direction:column;
-align-items:center;
-gap:6px;
-}
-.online-dot{
-width:10px;
-height:10px;
-border-radius:50%;
-background:#35d04b;
-box-shadow:0 0 10px #35d04b;
-}
-.online-count{
-font-size:14px;
-font-weight:700;
-color:#fff;
-text-shadow:0 2px 5px rgba(0,0,0,.5);
-}
 @keyframes cartFocus{
 0%{
 transform:scale(1);
@@ -11935,83 +11916,7 @@ else installFinalAISheet();
 ========================================================= -->
 <!-- NINE TAGLINE JS 44 | Firebase / data | https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<!-- NINE WEB PRESENCE V2 — MAIN WEBSITE ONLY; requires Firebase Auth and dedicated security rules -->
-<script id="nine-main-presence-v2">
-(function(){
-  'use strict';
-  // Penghitung perkiraan pengunjung aktif, bukan total pengunjung historis.
-  // Satu UID Firebase = satu pengguna; beberapa tab dalam akun yang sama dihitung satu.
-  const HEARTBEAT_MS = 60000;
-  if (!window.firebase?.auth) return;
-
-  const auth = firebase.auth();
-  const store = firebase.firestore();
-  const online = store.collection('main_site_presence');
-  const F = firebase.firestore.FieldValue;
-  let currentUid = null;
-  let writePending = false;
-  let lastWrite = 0;
-  let closing = false;
-  let retryAuth = false;
-
-  function reportError(where,error){
-    console.warn('[Nine Web Presence] '+where+':',error?.code || error?.message || String(error));
-  }
-  function shouldWork(){return !closing && !document.hidden && navigator.onLine !== false;}
-
-  async function heartbeat(force){
-    if (!shouldWork() || !currentUid || writePending) return;
-    if (Date.now()-lastWrite < (force ? 20000 : HEARTBEAT_MS-1500)) return;
-    writePending = true;
-    try {
-      // Dokumen sengaja hanya berisi 2 field, tanpa IP / user-agent / email.
-      // set tanpa merge memastikan data legacy pada UID ini tidak menghalangi rules baru.
-      await online.doc(currentUid).set({
-        last_seen:F.serverTimestamp(),
-        halaman:'/'
-      });
-      lastWrite = Date.now();
-    } catch (error) {
-      reportError('Gagal mencatat sesi',error);
-    } finally {writePending=false;}
-  }
-
-
-  async function ensureAnonymous(){
-    if (closing || retryAuth || auth.currentUser) return;
-    retryAuth=true;
-    try{await auth.signInAnonymously();}
-    catch(error){reportError('Autentikasi pengunjung tidak tersedia',error);}
-    finally{retryAuth=false;}
-  }
-  // SDK Firebase Authentication sudah dimuat sebelum skrip ini.
-  // Listener pengunjung anonim untuk statistik aktif; tidak digunakan sebagai login pelanggan.
-  auth.onAuthStateChanged(user=>{
-    if (closing) return;
-    if (!user){currentUid=null;lastWrite=0;void ensureAnonymous();return;}
-    if (currentUid!==user.uid){currentUid=user.uid;lastWrite=0;}
-    void heartbeat(true);
-  },error=>reportError('Status akun',error));
-
-  let heartbeatTimer=setInterval(()=>void heartbeat(false),HEARTBEAT_MS);
-  function onReturn(){if (!shouldWork())return;void heartbeat(true);}
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)onReturn();});
-  window.addEventListener('focus',onReturn);
-  window.addEventListener('online',onReturn);
-  window.addEventListener('pagehide',()=>{
-    // Tidak menghapus dokumen: satu UID dapat dipakai di beberapa tab.
-    // Sesi kedaluwarsa berdasarkan timestamp di sisi pembaca.
-    closing=true;clearInterval(heartbeatTimer);
-  });
-  window.addEventListener('pageshow',event=>{
-    // Browser Back/Forward Cache dapat mengaktifkan halaman lama kembali.
-    if(!event.persisted)return;
-    closing=false;
-    heartbeatTimer=setInterval(()=>void heartbeat(false),HEARTBEAT_MS);
-    onReturn();
-  });
-})();
-</script>
+<!-- R68: visitor presence now lives exclusively in ImamStore. -->
 <!-- SOURCE SECTION | STYLE | Existing versioned module | v17-marketplace-experience-css | original line 34300 -->
 <!-- NINE TAGLINE CSS BLOCK 22 | Menu / navigasi | v17-marketplace-experience-css -->
 <!-- SOURCE SECTION | SCRIPT | Existing versioned module | v17-marketplace-experience-js | original line 34326 -->
