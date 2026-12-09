@@ -2,7 +2,7 @@
 import catalogSeed from '../../produk.json' with {type:'json'};
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
 import {describeCatalogOffers} from '../lib/checkout-quote.mjs';
-import {visible,photoSource,sharedVariant,stableVariantId,inspectVariants,readPublicReviews} from '../lib/seo-public.mjs';
+import {visible,photoSource,sharePhotos,sharedVariant,stableVariantId,inspectVariants,readPublicReviews} from '../lib/seo-public.mjs';
 const ORIGIN='https://store.imamsales.com';
 const ID=/^[A-Za-z0-9_-]{1,120}$/;
 const validId=id=>typeof id==='string'&&ID.test(id)&&!/^__.*__$/.test(id);
@@ -16,6 +16,14 @@ function publicMetadata(p,id){
  const photo=photoSource(p);
  // Bound the public projection; inline images exceeding this transport cap use the existing static share fallback.
  if(photo&&photo.source.length<= (photo.kind==='inline'?4_000_000:4096)) product.gambar=photo.source;
+ const share=sharePhotos(p);
+ product.photoCandidates=share.filter(x=>x.kind==='url'&&x.source!==product.gambar).map(x=>x.source);
+ // For products with only SKU photos, the unselected product may use the
+ // first visible SKU, just like the product gallery. Never use it for a selected SKU.
+ if(!product.gambar&&Array.isArray(p.varian)){
+  const first=p.varian.filter(visible).flatMap(v=>sharePhotos(v,true)).find(x=>x.kind==='url');
+  if(first)product.galleryFallback=first.source;
+ }
  for(const key of ['gambarWidth','gambarHeight'])if(Number.isSafeInteger(p[key])&&p[key]>0&&p[key]<=10000)product[key]=p[key];
  return product;
 }

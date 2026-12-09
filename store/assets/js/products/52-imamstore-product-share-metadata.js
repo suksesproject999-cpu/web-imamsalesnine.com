@@ -9,6 +9,10 @@
   const fallbackDescription = DEFAULT_DESCRIPTION;
   let lastSignature = '';
   let pending = false;
+  const initialSocialUrl=document.head.querySelector('meta[property="og:url"]')?.content;
+  const initialImage=document.head.querySelector('meta[property="og:image"]')?.content;
+  const initialImageType=document.head.querySelector('meta[property="og:image:type"]')?.content;
+  let initialPreviewValid=!!initialImage&&!!initialSocialUrl&&document.getElementById('imamstoreDeepLinkGate')?.hasAttribute('data-product-entry');
 
   function idFromUrl() {
     const value = new URLSearchParams(location.search).get('product');
@@ -40,20 +44,21 @@
     try {
       const url = new URL(value.trim(), BASE_URL);
       // Data/blobs/private browser URLs cannot be fetched by a preview robot.
-      if (url.protocol !== 'https:') return '';
+      if (url.protocol !== 'https:' || url.username || url.password) return '';
       if (/(?:\/no-image\.|\/placeholder\.)/i.test(url.pathname)) return '';
       return url.href;
     } catch { return ''; }
   }
   function imageFromProduct(product) {
     const candidates = [product?.gambar, product?.image, product?.thumbnail,
-      product?.foto, product?.fotoUtama, product?.mainImage,
+      product?.foto, product?.fotoUtama, product?.mainImage,product?.photo,product?.imageUrl,
       ...(Array.isArray(product?.gallery) ? product.gallery : []),
       ...(Array.isArray(product?.galeri) ? product.galeri : []),
       ...(Array.isArray(product?.images) ? product.images : []),
-      ...(Array.isArray(product?.fotoProduk) ? product.fotoProduk : [])];
+      ...(Array.isArray(product?.fotoProduk) ? product.fotoProduk : []),
+      ...(Array.isArray(product?.fotoTambahan) ? product.fotoTambahan : [])];
     for (const v of candidates) {
-      const source = typeof v === 'string' ? v : v?.url || v?.src;
+      const source = typeof v === 'string' ? v : v?.url || v?.src || v?.gambar || v?.image || v?.foto || v?.thumbnail;
       // The public Edge image route makes catalog Base64 photos usable in previews.
       if (typeof source === 'string' && /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(source)
           && /^[A-Za-z0-9_-]{1,120}$/.test(String(product.id ?? ''))) {
@@ -236,9 +241,11 @@
     // /p/<id>/ is a share redirect, not a canonical product page.
     const canonical = id ? BASE_URL + '?product=' + encodeURIComponent(id) : BASE_URL;
     const socialUrl=selected?canonical+'&variant='+encodeURIComponent(selected.variantId):canonical;
-    const skuImage=selected&&window.imamstorePurchaseVariantPhotos?.(product,selected.name)?.[0];
-    const source = selected ? photoURL(skuImage) : (product ? imageFromProduct(product) : '');
-    const preview=globalThis.ImamStoreShareImage.preview(source);
+    const skuPhotos=selected?(window.imamstorePurchaseVariantPhotos?.(product,selected.name)||[]):[];
+    const skuImage=skuPhotos.map(v=>typeof v==='string'&&/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(v)?BASE_URL+'_share-image/'+encodeURIComponent(id)+'?variant='+encodeURIComponent(selected.variantId):photoURL(v)).find(Boolean);
+    const source=skuImage||(product?imageFromProduct(product):'')||(!variants.length&&product? (Array.isArray(product.varian)?product.varian:[]).filter(visible).flatMap(v=>window.imamstorePurchaseVariantPhotos?.(product,v.nama||v.name||v.label)||[]).map(photoURL).find(Boolean):'')||'';
+    if(socialUrl!==initialSocialUrl)initialPreviewValid=false;
+    const preview=initialPreviewValid?{url:initialImage,jpeg:initialImageType==='image/jpeg'}:globalThis.ImamStoreShareImage.preview(source);
     const image=preview.url;
     const signature = [id, title, description, socialUrl, image].join('\n');
     if (signature === lastSignature) return;

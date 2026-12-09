@@ -59,7 +59,7 @@ async function loadProduct(request,id,variant='') {
     }
     const sku=loaded.shareVariant;
     const shareVariant=loaded.state==='cms'&&sku&&stableVariantId(variant)&&sku.variantId===variant&&typeof sku.name==='string'&&sku.name.trim()&&sku.name.length<=150
-      ?{variantId:variant,name:sku.name,image:photoSource({gambar:sku.image})?.kind==='url'?sku.image:null}:null;
+      ?{variantId:variant,name:sku.name,image:sku.image,photoCandidates:sku.photoCandidates}:null;
     return {product:loaded.product,state:loaded.state,projection,shareVariant};
   } catch {
     return {product:await preparedProduct(id),state:'unverified',projection:null};
@@ -87,15 +87,17 @@ function jpegDimensions(bytes){
   }
   return null;
 }
-async function imageDimensions(url){
+async function probeImage(url,deadline){
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),1500);
+  const timeout=setTimeout(()=>controller.abort(),Math.max(1,Math.min(1000,deadline-Date.now())));
   let reader;
   try{
-    const response=await fetch(url,{headers:{Range:'bytes=0-65535',Accept:'image/jpeg'},redirect:'error',signal:controller.signal});
-    if(!response.ok||!/^image\/jpeg\b/i.test(response.headers.get('Content-Type')||'')){
-      await response.body?.cancel();return null;
+    const response=await fetch(url,{headers:{Range:'bytes=0-65535',Accept:'image/*'},redirect:'error',signal:controller.signal});
+    const mime=(response.headers.get('Content-Type')||'').split(';')[0].toLowerCase();
+    if(!response.ok||!/^image\/(?:jpeg|png|webp|gif|avif)$/.test(mime)){
+      response.body?.cancel().catch(()=>{});return response.status>=500||response.status===429?{state:'unknown'}:{state:'bad'};
     }
+    if(mime!=='image/jpeg'){response.body?.cancel().catch(()=>{});return {state:'ok',mime};}
     reader=response.body.getReader();
     const bytes=new Uint8Array(65536);
     let offset=0;
@@ -105,21 +107,48 @@ async function imageDimensions(url){
       const size=Math.min(value.length,bytes.length-offset);
       bytes.set(value.subarray(0,size),offset);offset+=size;
       const dimensions=jpegDimensions(bytes.subarray(0,offset));
-      if(dimensions)return dimensions;
+      if(dimensions)return {state:'ok',mime,...dimensions};
     }
-    return null;
-  }catch{return null;}
+    return {state:'ok',mime};
+  }catch{return {state:'unknown'};}
   finally{clearTimeout(timeout);if(reader)reader.cancel().catch(()=>{});}
 }
-async function shareImage(photo,id,product) {
-  if(!photo)return {url:'',kind:'missing'};
-  if(photo.kind==='inline')return {url:ORIGIN+'/_share-image/'+encodeURIComponent(id),kind:'inline'};
-  const image=globalThis.ImamStoreShareImage.preview(photo.source);
-  if(!image.jpeg)return {url:image.url,kind:'original'};
-  const width=product?.gambarWidth,height=product?.gambarHeight;
-  const known=image.url===photo.source&&Number.isSafeInteger(width)&&width>0&&Number.isSafeInteger(height)&&height>0;
-  const size=known?{width,height}:await imageDimensions(image.url);
-  return {url:image.url,kind:'native-jpeg',...size};
+// Resolve dynamically from CMS, not a generated share-data file. A failed CDN
+// transform must never hide a readable original. Probe only owned static images.
+function shareCandidates(primary,aliases){
+  const result=[];
+  for(const value of [primary,...(Array.isArray(aliases)?aliases.slice(0,4):[])]){
+    const p=photoSource({gambar:value});
+    if(p&&p.source.length<=(p.kind==='inline'?4_000_000:4096)&&!result.some(x=>x.source===p.source))result.push(p);
+  }
+  return result;
+}
+async function shareImage(candidates,id){
+  const deadline=Date.now()+2400;
+  let uncertain=null;
+  const seen=new Set();
+  for(const {photo,variant} of candidates){
+    if(seen.has(photo.source))continue;seen.add(photo.source);
+    if(photo.kind==='inline'){
+      const content=inlineImage(photo.source);
+      if(content)return {url:ORIGIN+'/_share-image/'+encodeURIComponent(id)+(variant?'?variant='+encodeURIComponent(variant):''),kind:'inline',mime:content.mime,source:null};
+      continue;
+    }
+    const original=photo.source;
+    const url=new URL(original);
+    const transformed=globalThis.ImamStoreShareImage.preview(original);
+    // No network access to arbitrary CMS-supplied remote hosts.
+    if(url.origin!==ORIGIN||!url.pathname.startsWith('/images/'))return {url:original,kind:'original',source:original};
+    let originalUncertain=false;
+    for(const candidate of [...new Set([transformed.url,original])]){
+      const info=Date.now()<deadline?await probeImage(candidate,deadline):{state:'unknown'};
+      const output={url:candidate,kind:info.mime==='image/jpeg'?'native-jpeg':'original',source:original,mime:info.mime,width:info.width,height:info.height};
+      if(info.state==='ok')return output;
+      if(candidate===original&&info.state==='unknown')originalUncertain=true;
+    }
+    if(originalUncertain&&!uncertain)uncertain={url:original,kind:'original',source:original};
+  }
+  return uncertain||{url:'',kind:'missing'};
 }
 // Only a complete, verified direct CMS projection may produce an Offer.
 // Variant URLs do not yet preselect a SKU. Do not misuse AggregateOffer to
@@ -167,8 +196,10 @@ async function pageTags(product,id, photo, projection, requestedVariant, shareVa
   const canonical = ORIGIN + '/?product=' + encodeURIComponent(id);
   // Only the shared preview image is transformed. Detail/gallery images stay intact.
   const socialUrl=selected?canonical+'&variant='+encodeURIComponent(selected.variantId):canonical;
-  const selectedPhoto=selected?photoSource({gambar:selected.image}):photo;
-  const preview = await shareImage(selectedPhoto,id,selected?null:product);
+  const candidates=[...(selected?shareCandidates(selected.image,selected.photoCandidates).map(photo=>({photo,variant:selected.variantId})):[]),
+    ...shareCandidates(product.gambar,product.photoCandidates).map(photo=>({photo})),
+    ...(!requestedVariant?shareCandidates(product.galleryFallback).map(photo=>({photo})):[])];
+  const preview=await shareImage(candidates,id);
   const image = preview.url;
   const pairs = [
     ['property','og:type','website'], ['property','og:site_name','ImamStore'],
@@ -186,13 +217,10 @@ async function pageTags(product,id, photo, projection, requestedVariant, shareVa
         pairs.push(['property','og:image:width',String(preview.width)],
           ['property','og:image:height',String(preview.height)]);
       }
-    } else if (selectedPhoto?.kind==='inline') {
-      const mime = /^data:(image\/(?:png|jpe?g|webp|gif));base64,/i.exec(selectedPhoto.source)?.[1];
-      if (mime) pairs.push(['property','og:image:type',mime==='image/jpg'?'image/jpeg':mime]);
-    }
+    } else if(preview.mime) pairs.push(['property','og:image:type',preview.mime]);
   }
   const tags = pairs.map(([attr,key,value])=>`<meta ${attr}="${escapeHtml(key)}" content="${escapeHtml(value)}">`).join('\n');
-  return {tags,heading,excerpt:plain(product.deskripsi||product.description,200),previewPhoto:selectedPhoto?.kind==='url'?selectedPhoto.source:image,title,descr,canonical,image,imageKind:preview.kind,
+  return {tags,heading,excerpt:plain(product.deskripsi||product.description,200),previewPhoto:preview.source||image,title,descr,canonical,image,imageKind:preview.kind,
     productSchema:productJsonLd(product,id,photo,projection,requestedVariant),variantsDeferred:projection?.hasVariants===true};
 }
 function inject(html,meta) {
@@ -241,11 +269,13 @@ export default async function productOpenGraph(request,context) {
     const id=decodeURIComponent(url.pathname.slice(imagePrefix.length));
     if (!validId(id)) return new Response('Not found',{status:404});
     if (request.method!=='GET'&&request.method!=='HEAD') return new Response('Method Not Allowed',{status:405});
-    const {product}=await loadProduct(request,id);
-    const photo=photoSource(product);
+    const variants=url.searchParams.getAll('variant');
+    if(variants.length>1||variants.length===1&&!stableVariantId(variants[0]))return new Response('Not found',{status:404});
+    const {product,shareVariant}=await loadProduct(request,id,variants[0]);
+    const photo=variants.length?photoSource({gambar:shareVariant?.image}):photoSource(product);
     const image=photo?.kind==='inline'?inlineImage(photo.source):null;
     if (!image) return new Response('Not found',{status:404,headers:{'Cache-Control':'no-store'}});
-    const headers={'Content-Type':image.mime,'Cache-Control':'public, max-age=3600','Netlify-CDN-Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'};
+    const headers={'Content-Type':image.mime,'Cache-Control':'public, max-age=60','Netlify-CDN-Cache-Control':'public, max-age=60','X-Content-Type-Options':'nosniff'};
     return new Response(request.method==='HEAD'?null:image.data,{status:200,headers});
   }
   const shareMatch=/^\/p\/([A-Za-z0-9_-]{1,120})\/?$/.exec(url.pathname);

@@ -6,24 +6,39 @@ function rawPhotoCandidates(product) {
     ...(Array.isArray(product.gallery)?product.gallery:[]),
     ...(Array.isArray(product.galeri)?product.galeri:[]),
     ...(Array.isArray(product.images)?product.images:[]),
-    ...(Array.isArray(product.fotoProduk)?product.fotoProduk:[])];
+    ...(Array.isArray(product.fotoProduk)?product.fotoProduk:[]),
+    ...(Array.isArray(product.fotoTambahan)?product.fotoTambahan:[])];
 }
-export function photoSource(product) {
-  for (const candidate of rawPhotoCandidates(product)) {
-    const value = typeof candidate === 'string' ? candidate : (candidate?.url || candidate?.src || candidate?.gambar || candidate?.image);
-    if (typeof value !== 'string') continue;
+function normalizePhoto(candidate) {
+    const value = typeof candidate === 'string' ? candidate : (candidate?.url || candidate?.src || candidate?.gambar || candidate?.image || candidate?.foto || candidate?.thumbnail);
+    if (typeof value !== 'string') return null;
     const raw = value.trim();
-    if (!raw || /(?:no-image\.|placeholder\.)/i.test(raw)) continue;
+    if (!raw || /(?:no-image\.|placeholder\.)/i.test(raw)) return null;
     if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(raw)) return {kind:'inline',source:raw};
     try {
       const url = new URL(raw, ORIGIN + '/');
-      if (url.protocol !== 'https:' || url.username || url.password) continue;
+      if (url.protocol !== 'https:' || url.username || url.password) return null;
       const host = url.hostname.toLowerCase();
-      if (host==='localhost'||host.endsWith('.local')||host==='0.0.0.0'||host==='::1'||/^127\./.test(host)||/^10\./.test(host)||/^192\.168\./.test(host)||/^169\.254\./.test(host)||/^172\.(?:1[6-9]|2\d|3[01])\./.test(host)) continue;
+      if (host==='localhost'||host.endsWith('.local')||host==='0.0.0.0'||host==='::1'||/^127\./.test(host)||/^10\./.test(host)||/^192\.168\./.test(host)||/^169\.254\./.test(host)||/^172\.(?:1[6-9]|2\d|3[01])\./.test(host)) return null;
       return {kind:'url',source:url.href};
-    } catch { /* Try next photo */ }
-  }
+    } catch { return null; }
+}
+export function photoSource(product) {
+  for(const candidate of rawPhotoCandidates(product)){const photo=normalizePhoto(candidate);if(photo)return photo;}
   return null;
+}
+// Bounded public photo alternatives; no private fields and no duplicate inline payloads.
+export function sharePhotos(product,variant=false){
+  const raw=variant?[product?.gambar,product?.image,product?.foto,product?.thumbnail,...['gallery','galeri','images','fotoTambahan'].flatMap(k=>Array.isArray(product?.[k])?product[k]:[])]:rawPhotoCandidates(product);
+  const result=[];
+  for(const candidate of raw){
+    const p=normalizePhoto(candidate);
+    if(!p||p.source.length>(p.kind==='inline'?4_000_000:4096)||result.some(x=>x.source===p.source))continue;
+    // Inline transport is limited to one primary photo; URL alternatives are cheap.
+    if(p.kind==='inline'&&result.length)continue;
+    result.push(p);if(result.length===4)break;
+  }
+  return result;
 }
 export function visible(p) {
   return !!p&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&
@@ -43,7 +58,8 @@ export function sharedVariant(entries,requested){
  const label=v=>typeof v==='string'?v:v?.nama??v?.name??v?.label??v?.warna;
  const name=text(label(matches[0]),150);
  if(!name||entries.filter(v=>typeof label(v)==='string'&&norm(label(v))===norm(name)).length!==1)return null;
- return {variantId:requested,name,image:variantPhoto(matches[0])};
+ const photos=sharePhotos(matches[0],true);
+ return {variantId:requested,name,image:photos[0]?.source??null,photoCandidates:photos.slice(1).map(p=>p.source)};
 }
 export function variantPhoto(v){
  // Same candidate order as purchaseVariantPhotos; never substitute another SKU.
