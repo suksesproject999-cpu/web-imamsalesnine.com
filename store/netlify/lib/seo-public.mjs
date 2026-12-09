@@ -37,34 +37,49 @@ export function variantPhoto(v){
 // R62B.3.2 — one resolver for public ProductGroup and read-only readiness diagnostics.
 const SEO_ATTRS=['color','size','material','pattern'];
 const seoAttr=v=>{const a=text(v,100);return a&&!/[<>\u0000-\u001f\u007f]/.test(a)?a:'';};
+// Only exact recognized color labels; never infer arbitrary dimensions from model names.
+const COLOR_LABEL=/^(?:white|yellow|blue|red|green|purple|pink|orange|amber|ice blue|warm white|cool white|black|silver|gold|rgb|putih|kuning|biru|merah|hijau|ungu|hitam|perak|emas)$/i;
 export function inspectVariants(product,offers,id){
- const entries=product.varian,issues=[],rows=[],names=new Set(),ids=new Set();
+ const entries=product.varian,issues=[],rows=[],names=new Map(),ids=new Map();
  const add=(code,index)=>issues.push(index===undefined?{code}:{code,index});
- const result=dimensions=>({offers:issues.length?[]:rows,issues,dimensions});
- if(!Array.isArray(entries)||entries.length<1||entries.length>60){add('VARIANT_COUNT');return result([]);}
- if(!Array.isArray(offers)||entries.length!==offers.length){add('OFFER_COUNT');return result([]);}
- for(const [index,v] of entries.entries()){
-  const vid=v?.variantId;let good=true;
-  const fail=code=>{add(code,index);good=false;};
-  if(!stableVariantId(vid)||ids.has(vid))fail('VARIANT_ID');else ids.add(vid);
-  if(!visible(v))fail('VARIANT_HIDDEN');
-  const name=text(v?.nama??v?.name??v?.label??v?.warna,150);
-  if(!name||names.has(norm(name)))fail('VARIANT_NAME');else names.add(norm(name));
-  const o=offers.find(o=>o.variantId===vid);
-  if(!o||!Number.isSafeInteger(o.price)||o.price<=0)fail('PRICE_UNKNOWN');
-  const own=v?.stok??v?.stock;
-  if(!o||!Number.isSafeInteger(o.quantity)||o.quantity<0||own!=null&&own!==''&&typeof own==='object'&&(own.jumlah??own.qty??own.stock??own.quantity)==null)fail('STOCK_UNKNOWN');
-  const image=variantPhoto(v&&typeof v==='object'?v:{});if(!image)fail('PHOTO_REQUIRED');
-  const attrs={};for(const k of SEO_ATTRS){const raw=v?.[k]??(k==='color'?v?.warna:undefined);const val=seoAttr(raw);if(val)attrs[k]=val;else if(raw!=null&&raw!=='')fail('ATTRIBUTE_INVALID');}
-  if(entries.length>1&&!Object.keys(attrs).length)fail('ATTRIBUTE_REQUIRED');
-  if(good)rows.push({variantId:vid,name,image,price:o.price,quantity:o.quantity>0?1:0,attrs});
+ if(!Array.isArray(entries)||entries.length<1||entries.length>60){add('VARIANT_COUNT');return {offers:[],issues,dimensions:[],groupEligible:false};}
+ const label=v=>text(v?.nama??v?.name??v?.label??v?.warna,150);
+ for(const v of entries){
+  const name=label(v),vid=v?.variantId;
+  if(name)names.set(norm(name),(names.get(norm(name))||0)+1);
+  if(stableVariantId(vid))ids.set(vid,(ids.get(vid)||0)+1);
  }
- if(issues.length||rows.length===1)return result([]);
- const dims=SEO_ATTRS.filter(k=>rows.every(o=>o.attrs[k])&&new Set(rows.map(o=>o.attrs[k])).size>1);
- if(!dims.length||dims.some(k=>new Set(rows.map(o=>norm(o.attrs[k]))).size<2)||new Set(rows.map(o=>JSON.stringify(dims.map(k=>norm(o.attrs[k]))))).size!==rows.length)add('ATTRIBUTES_NOT_DISTINCT');
- return result(dims);
+ let sharedPhotos=0;
+ for(const [index,v] of entries.entries()){
+  const vid=v?.variantId,name=label(v);let good=true;
+  const fail=code=>{add(code,index);good=false;};
+  if(!stableVariantId(vid)||ids.get(vid)!==1)fail('VARIANT_ID');
+  if(!visible(v))fail('VARIANT_HIDDEN');
+  if(!name||names.get(norm(name))!==1)fail('VARIANT_NAME');
+  const o=offers.find(o=>o.variantId===vid);
+  if(!o||!Number.isSafeInteger(o.price)||o.price<=0||o.price>1_000_000_000)fail(o?.error||'PRICE_UNKNOWN');
+  const own=v?.stok??v?.stock;
+  const qty=o&&Number.isSafeInteger(o.quantity)&&o.quantity>=0&&!(own!=null&&own!==''&&typeof own==='object'&&(own.jumlah??own.qty??own.stock??own.quantity)==null)?(o.quantity>0?1:0):null;
+  if(qty===null)add('STOCK_UNKNOWN',index);
+  // Match the actual gallery: explicit SKU photo takes priority. Only use the
+  // shared parent image when no SKU photo is recorded. Never another SKU photo.
+  const hasOwnPhoto=[v?.gambar,v?.image,v?.foto,v?.thumbnail,...['gallery','galeri','images','fotoTambahan'].flatMap(k=>Array.isArray(v?.[k])?v[k]:[])].some(x=>typeof x==='string'?x.trim():x&&typeof x==='object'&&Object.values(x).some(y=>typeof y==='string'&&y.trim()));
+  const image=variantPhoto(v&&typeof v==='object'?v:{})||(!hasOwnPhoto?variantPhoto(product):null);
+  if(!image)fail('PHOTO_REQUIRED');else if(!hasOwnPhoto)sharedPhotos++;
+  const attrs={};for(const k of SEO_ATTRS){
+   const raw=v?.[k]??(k==='color'?v?.warna:undefined);const val=seoAttr(raw);
+   if(val)attrs[k]=val;else if(raw!=null&&raw!=='')add('ATTRIBUTE_INVALID',index);
+  }
+  if(!attrs.color&&COLOR_LABEL.test(name))attrs.color=name;
+  if(entries.length>1&&!Object.keys(attrs).length)add('ATTRIBUTE_REQUIRED',index);
+  if(good)rows.push({variantId:vid,name,image,price:o.price,quantity:qty,attrs});
+ }
+ const dims=rows.length===entries.length&&rows.length>1?SEO_ATTRS.filter(k=>rows.every(o=>o.attrs[k])&&new Set(rows.map(o=>norm(o.attrs[k]))).size>1):[];
+ const groupEligible=rows.length===entries.length&&rows.length>1&&dims.length>0&&new Set(rows.map(o=>JSON.stringify(dims.map(k=>norm(o.attrs[k]))))).size===rows.length;
+ if(entries.length>1&&!groupEligible)add('GROUP_DIMENSIONS_UNVERIFIED');
+ return {offers:rows,issues,dimensions:groupEligible?dims:[],groupEligible,sharedPhotos};
 }
-export function projectVariants(product,offers,id){return inspectVariants(product,offers,id).offers;}
+export function projectVariants(product,offers,id){const checked=inspectVariants(product,offers,id);return checked.groupEligible||product.varian?.length===1?checked.offers:[];}
 export function publicReviewScore(x){
  const status=String(x?.status??'').trim().toLowerCase();
  if(!x||x.deleted===true||x.active===false||x.public===false||x.hidden===true||['hidden','private','draft','pending','rejected','deleted','removed','spam'].includes(status))return 0;
@@ -94,20 +109,48 @@ export async function readPublicReviews(db,id){
 }
 
 // R69: one read-only projection used for product schema, sitemap diagnostics and Merchant feed.
+function describeSeoOffers(product,now){
+ try{return describeCatalogOffers(product,now);}
+ catch(e){
+  if(e?.code!=='CATALOG_STOCK_INVALID')throw e;
+  // Only recover the independent price if the inventory shape is invalid.
+  // This is a disposable read-only snapshot, never a change to inventory.
+  const clean={...product,stok:null,stock:null};
+  if(Array.isArray(product.varian))clean.varian=product.varian.map(v=>({...v,stok:null,stock:null}));
+  return describeCatalogOffers(clean,now);
+ }
+}
+
 export function catalogOffers(current,cms,id,now,{variants=false,diagnostics=false}={}){
  let projection=null;
  let variantSeo={status:'held',issues:[{code:'CATALOG_UNVERIFIED'}],dimensions:[],merchantIdCompatible:false};
- if(cms){try{
-  const q=describeCatalogOffers({...current,stok:cms.stok??cms.stock??null,stock:cms.stock??null},now);
-  projection={hasVariants:q.hasVariants,offers:q.hasVariants?[]:q.offers.map(o=>({price:o.price,quantity:o.quantity===null?null:o.quantity>0?1:0}))};
-  if(!q.hasVariants)variantSeo={status:'not-applicable',issues:[],dimensions:[],merchantIdCompatible:id.length<=50};
-  else if(!Array.isArray(cms.varian))variantSeo={status:'held',issues:[{code:'EXPLICIT_CMS_REQUIRED'}],dimensions:[],merchantIdCompatible:false};
-  else if(variants||diagnostics){
-   const checked=inspectVariants(current,q.offers,id);
-   if(variants)projection.offers=checked.offers;
-   variantSeo={status:variants&&checked.offers.length?'eligible':'held',issues:[...(!variants?[{code:'VARIANT_SEO_DISABLED'}]:[]),...checked.issues],dimensions:checked.dimensions,merchantIdCompatible:checked.offers.length>0&&checked.offers.every(o=>id.length<=50&&(id+'_'+o.variantId).length<=50)};
+ if(!cms)return {projection,variantSeo};
+ const trusted={...current,stok:cms.stok??cms.stock??null,stock:cms.stock??null};
+ const entries=trusted.varian;
+ try{
+  if(!Array.isArray(entries)||!entries.length){
+   const q=describeSeoOffers(trusted,now);
+   projection={hasVariants:false,offers:q.offers.map(o=>({price:o.price,quantity:o.quantity===null?null:o.quantity>0?1:0}))};
+   variantSeo={status:'not-applicable',issues:[],dimensions:[],merchantIdCompatible:id.length<=50};
+  }else if(!Array.isArray(cms.varian)){
+   projection={hasVariants:true,offers:[]};
+   variantSeo={status:'held',issues:[{code:'EXPLICIT_CMS_REQUIRED'}],dimensions:[],merchantIdCompatible:false};
+  }else if(variants||diagnostics){
+   // An invalid sibling SKU must not suppress an independently verified default
+   // or explicit selected SKU. All quotes still come from checkout's pure engine.
+   const offers=entries.length<=60?entries.map(v=>{
+    try{return describeSeoOffers({...trusted,varian:[v]},now).offers[0];}
+    catch(e){return {variantId:v?.variantId,error:typeof e?.code==='string'?e.code:'CATALOG_PRICE_OR_STOCK_INVALID'};}
+   }):[];
+   const checked=inspectVariants(trusted,offers,id);
+   const first=entries[0]?.variantId;
+   const defaultVariantId=checked.offers.some(o=>o.variantId===first)?first:null;
+   projection={hasVariants:true,offers:variants?checked.offers:[],groupEligible:variants&&checked.groupEligible,defaultVariantId:variants?defaultVariantId:null,totalVariants:entries.length};
+   variantSeo={status:!variants?'held':checked.groupEligible?'eligible':defaultVariantId?(entries.length===1?'eligible':'default-product'):checked.offers.length?'selected-only':'held',
+    issues:[...(!variants?[{code:'VARIANT_SEO_DISABLED'}]:[]),...checked.issues],dimensions:checked.dimensions,
+    sharedPhotos:checked.sharedPhotos||0,merchantIdCompatible:checked.offers.some(o=>id.length<=50&&(id+'_'+o.variantId).length<=50)};
   }
- }catch{variantSeo.issues=[{code:'CATALOG_PRICE_OR_STOCK_INVALID'}];}}
+ }catch(e){variantSeo.issues=[{code:typeof e?.code==='string'?e.code:'CATALOG_PRICE_OR_STOCK_INVALID'}];}
  return {projection,variantSeo};
 }
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(id)&&!/^__.*__$/.test(id);
@@ -160,8 +203,9 @@ function merchantRows(row,now,variants){
  const copy=globalThis.ImamStoreProductCopy(p);
  const description=plainText(p.deskripsi||p.description,5000),brand=plainText(p.brand||p.merek,70);
  const items=[];
- if(!direct||!description||!brand||!projection?.offers.length)return {items,variantSeo,code:!direct?'CMS_DIRECT_REQUIRED':!description?'DESCRIPTION_REQUIRED':!brand?'BRAND_REQUIRED':'OFFER_UNVERIFIED'};
- const candidates=projection.hasVariants?projection.offers:projection.offers.map(o=>({...o,image:publicPhoto(photoSource(p),id)}));
+ const schemaMode=projection?.hasVariants?(projection.groupEligible?'ProductGroup':projection.defaultVariantId?'Product':'held'):(projection?.offers.length&&photoSource(p)?.kind==='url'?'Product':'held');
+ if(!direct||!description||!brand||!projection?.offers.length)return {items,variantSeo,schemaMode,code:!direct?'CMS_DIRECT_REQUIRED':!description?'DESCRIPTION_REQUIRED':!brand?'BRAND_REQUIRED':'OFFER_UNVERIFIED'};
+ const candidates=projection.hasVariants?(projection.groupEligible||projection.totalVariants===1?projection.offers:[]):projection.offers.map(o=>({...o,image:publicPhoto(photoSource(p),id)}));
  for(const offer of candidates){
   const vid=projection.hasVariants?offer.variantId:null;
   const key=vid?id+'_'+vid:id;
@@ -172,7 +216,7 @@ function merchantRows(row,now,variants){
   const title=(vid?copy.heading+' — '+offer.name:copy.heading).slice(0,150);
   const fields={id:key,title,description,link:productUrl(id,vid),image_link:image,price:offer.price+' IDR',availability:offer.quantity?'in_stock':'out_of_stock',brand};
   if(vid){
-   if(projection.offers.length>1)fields.item_group_id=id;
+   if(projection.groupEligible)fields.item_group_id=id;
    for(const k of SEO_ATTRS)if(offer.attrs?.[k])fields[k]=offer.attrs[k];
   }
   const condition=plainText(source?.condition??p.condition,20).toLowerCase();
@@ -183,7 +227,7 @@ function merchantRows(row,now,variants){
   const extra=gallery.map(x=>publicPhoto(x,id,vid)).filter(x=>x&&x!==image).slice(0,10);
   items.push({fields,extra});
  }
- return {items,variantSeo,code:items.length?'READY':'OFFER_OR_IMAGE_INVALID'};
+ return {items,variantSeo,schemaMode,code:items.length?'READY':projection.hasVariants&&projection.totalVariants>1&&!projection.groupEligible?'GROUP_DIMENSIONS_UNVERIFIED':'OFFER_OR_IMAGE_INVALID'};
 }
 export function renderSeoCatalog(catalog,mode,now,{variants=true}={}){
  if(mode==='sitemap'){
@@ -195,7 +239,7 @@ export function renderSeoCatalog(catalog,mode,now,{variants=true}={}){
  for(const row of rows)for(const item of row.items){
   if(unique.has(item.fields.id))throw Error('MERCHANT_ID_CONFLICT');unique.add(item.fields.id);items.push(item);
  }
- if(mode==='audit')return JSON.stringify({version:'R69',products:rows.length,withImage:rows.filter(r=>r.images.length).length,merchantItems:items.length,issues:catalog.issues,rows:rows.map(r=>({id:r.id,name:r.name,images:r.images.length,merchantItems:r.items.length,code:r.code,variantSeo:r.variantSeo}))});
+ if(mode==='audit')return JSON.stringify({version:'R69.1',products:rows.length,withImage:rows.filter(r=>r.images.length).length,merchantProducts:rows.filter(r=>r.items.length).length,merchantItems:items.length,defaultProductSchema:rows.filter(r=>r.variantSeo.status==='default-product').length,productSchemaReady:rows.filter(r=>r.schemaMode==='Product').length,productGroupReady:rows.filter(r=>r.schemaMode==='ProductGroup').length,issues:catalog.issues,rows:rows.map(r=>({id:r.id,name:r.name,images:r.images.length,merchantItems:r.items.length,code:r.code,schemaMode:r.schemaMode,variantSeo:r.variantSeo}))});
  if(mode!=='merchant'||!items.length)throw Error('MERCHANT_EMPTY');
  return '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>ImamStore</title><link>'+ORIGIN+'/</link><description>Katalog produk ImamStore</description>'+items.map(({fields,extra})=>'<item>'+Object.entries(fields).map(([k,v])=>tag('g:'+k,v)).join('')+extra.map(v=>tag('g:additional_image_link',v)).join('')+'</item>').join('\n')+'</channel></rss>';
 }
