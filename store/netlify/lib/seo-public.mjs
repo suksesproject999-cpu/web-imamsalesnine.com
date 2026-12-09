@@ -1,33 +1,8 @@
 import '../../assets/js/products/share-image.js';
+import '../../assets/js/products/product-copy.js';
+import {describeCatalogOffers} from './checkout-quote.mjs';
 const ORIGIN='https://store.imamsales.com';
-function rawPhotoCandidates(product) {
-  if (!product) return [];
-  return [product.gambar,product.image,product.thumbnail,product.foto,product.fotoUtama,
-    product.mainImage,product.photo,product.imageUrl,
-    ...(Array.isArray(product.gallery)?product.gallery:[]),
-    ...(Array.isArray(product.galeri)?product.galeri:[]),
-    ...(Array.isArray(product.images)?product.images:[]),
-    ...(Array.isArray(product.fotoProduk)?product.fotoProduk:[]),
-    ...(Array.isArray(product.fotoTambahan)?product.fotoTambahan:[])];
-}
-function normalizePhoto(candidate) {
-    const value = typeof candidate === 'string' ? candidate : (candidate?.url || candidate?.src || candidate?.gambar || candidate?.image || candidate?.foto || candidate?.thumbnail);
-    if (typeof value !== 'string') return null;
-    const raw = value.trim();
-    if (!raw || /(?:no-image\.|placeholder\.)/i.test(raw)) return null;
-    if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(raw)) return {kind:'inline',source:raw};
-    try {
-      const url = new URL(raw, ORIGIN + '/');
-      if (url.protocol !== 'https:' || url.username || url.password) return null;
-      const host = url.hostname.toLowerCase();
-      if (host==='localhost'||host.endsWith('.local')||host==='0.0.0.0'||host==='::1'||/^127\./.test(host)||/^10\./.test(host)||/^192\.168\./.test(host)||/^169\.254\./.test(host)||/^172\.(?:1[6-9]|2\d|3[01])\./.test(host)) return null;
-      return {kind:'url',source:url.href};
-    } catch { return null; }
-}
-export function photoSource(product) {
-  for(const candidate of rawPhotoCandidates(product)){const photo=normalizePhoto(candidate);if(photo)return photo;}
-  return null;
-}
+export function photoSource(product){return sharePhotos(product)[0]??null;}
 // Bounded public photo alternatives; no private fields and no duplicate inline payloads.
 export function sharePhotos(product,variant=false){
   return globalThis.ImamStoreShareImage.candidates(product,variant);
@@ -66,7 +41,7 @@ export function inspectVariants(product,offers,id){
  const entries=product.varian,issues=[],rows=[],names=new Set(),ids=new Set();
  const add=(code,index)=>issues.push(index===undefined?{code}:{code,index});
  const result=dimensions=>({offers:issues.length?[]:rows,issues,dimensions});
- if(!Array.isArray(entries)||entries.length<2||entries.length>60){add('VARIANT_COUNT');return result([]);}
+ if(!Array.isArray(entries)||entries.length<1||entries.length>60){add('VARIANT_COUNT');return result([]);}
  if(!Array.isArray(offers)||entries.length!==offers.length){add('OFFER_COUNT');return result([]);}
  for(const [index,v] of entries.entries()){
   const vid=v?.variantId;let good=true;
@@ -81,10 +56,10 @@ export function inspectVariants(product,offers,id){
   if(!o||!Number.isSafeInteger(o.quantity)||o.quantity<0||own!=null&&own!==''&&typeof own==='object'&&(own.jumlah??own.qty??own.stock??own.quantity)==null)fail('STOCK_UNKNOWN');
   const image=variantPhoto(v&&typeof v==='object'?v:{});if(!image)fail('PHOTO_REQUIRED');
   const attrs={};for(const k of SEO_ATTRS){const raw=v?.[k]??(k==='color'?v?.warna:undefined);const val=seoAttr(raw);if(val)attrs[k]=val;else if(raw!=null&&raw!=='')fail('ATTRIBUTE_INVALID');}
-  if(!Object.keys(attrs).length)fail('ATTRIBUTE_REQUIRED');
+  if(entries.length>1&&!Object.keys(attrs).length)fail('ATTRIBUTE_REQUIRED');
   if(good)rows.push({variantId:vid,name,image,price:o.price,quantity:o.quantity>0?1:0,attrs});
  }
- if(issues.length)return result([]);
+ if(issues.length||rows.length===1)return result([]);
  const dims=SEO_ATTRS.filter(k=>rows.every(o=>o.attrs[k])&&new Set(rows.map(o=>o.attrs[k])).size>1);
  if(!dims.length||dims.some(k=>new Set(rows.map(o=>norm(o.attrs[k]))).size<2)||new Set(rows.map(o=>JSON.stringify(dims.map(k=>norm(o.attrs[k]))))).size!==rows.length)add('ATTRIBUTES_NOT_DISTINCT');
  return result(dims);
@@ -116,4 +91,111 @@ export async function readPublicReviews(db,id){
  }).sort((a,b)=>b.createdAt.seconds-a.createdAt.seconds);
  // Historical/unverified records can remain visible, but don't claim verified aggregate in SEO.
  return {reviews:result,rating:summarizeReviews(result),seoEligible:result.length>0&&result.every(x=>x.verifiedPurchase)};
+}
+
+// R69: one read-only projection used for product schema, sitemap diagnostics and Merchant feed.
+export function catalogOffers(current,cms,id,now,{variants=false,diagnostics=false}={}){
+ let projection=null;
+ let variantSeo={status:'held',issues:[{code:'CATALOG_UNVERIFIED'}],dimensions:[],merchantIdCompatible:false};
+ if(cms){try{
+  const q=describeCatalogOffers({...current,stok:cms.stok??cms.stock??null,stock:cms.stock??null},now);
+  projection={hasVariants:q.hasVariants,offers:q.hasVariants?[]:q.offers.map(o=>({price:o.price,quantity:o.quantity===null?null:o.quantity>0?1:0}))};
+  if(!q.hasVariants)variantSeo={status:'not-applicable',issues:[],dimensions:[],merchantIdCompatible:id.length<=50};
+  else if(!Array.isArray(cms.varian))variantSeo={status:'held',issues:[{code:'EXPLICIT_CMS_REQUIRED'}],dimensions:[],merchantIdCompatible:false};
+  else if(variants||diagnostics){
+   const checked=inspectVariants(current,q.offers,id);
+   if(variants)projection.offers=checked.offers;
+   variantSeo={status:variants&&checked.offers.length?'eligible':'held',issues:[...(!variants?[{code:'VARIANT_SEO_DISABLED'}]:[]),...checked.issues],dimensions:checked.dimensions,merchantIdCompatible:checked.offers.length>0&&checked.offers.every(o=>id.length<=50&&(id+'_'+o.variantId).length<=50)};
+  }
+ }catch{variantSeo.issues=[{code:'CATALOG_PRICE_OR_STOCK_INVALID'}];}}
+ return {projection,variantSeo};
+}
+const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(id)&&!/^__.*__$/.test(id);
+const isPlain=p=>p&&typeof p==='object'&&!Array.isArray(p);
+const xml=v=>String(v??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+const tag=(k,v)=>'<'+k+'>'+xml(v)+'</'+k+'>';
+const productUrl=(id,variant)=>globalThis.ImamStoreShareImage.link(id,variant);
+const plainText=(v,n)=>typeof v==='string'?v.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,n):'';
+const publicPhoto=(photo,id,variant)=>globalThis.ImamStoreShareImage.publicSource(photo?{...photo,variantId:variant}:null,id);
+// Read once per sitemap request rather than a Firestore lookup for every product.
+// Bound the scan, fail on truncation and identity conflict rather than publishing a partial catalogue.
+export async function readSeoCatalog(db,seedRows){
+ if(!Array.isArray(seedRows))throw Error('SEED_INVALID');
+ const snapshot=await db.collection('cms_products').limit(2001).get();
+ if(!Array.isArray(snapshot.docs)||snapshot.docs.length>2000)throw Error('CMS_LIMIT');
+ const map=new Map(), issues=[];
+ for(const row of seedRows){
+  const id=String(row?.id??'');
+  if(!isPlain(row)||!validId(id))continue;
+  if(map.has(id))throw Error('SEED_ID_CONFLICT');
+  map.set(id,{id,product:row,cms:null,direct:false});
+ }
+ const records=new Map();
+ for(const doc of snapshot.docs){
+  const row=doc.data(),key=String(row?.id??doc.id);
+  if(!isPlain(row)||!validId(key)||!validId(doc.id))throw Error('INVALID_CMS_ID');
+  if(doc.id!==key&&map.has(doc.id))throw Error('CMS_ID_CONFLICT');
+  if(records.has(key))throw Error('CMS_ID_CONFLICT');
+  records.set(key,{docId:doc.id,row});
+ }
+ for(const [id,{docId,row}] of records){
+  // Reject ambiguous direct-ID documents (the per-product endpoint would reject too).
+  const direct=docId===id;
+  if(!direct&&snapshot.docs.some(d=>d.id===id))throw Error('CMS_ID_CONFLICT');
+  map.set(id,{id,product:{...(map.get(id)?.product||{}),...row,id},cms:row,direct});
+ }
+ const visibleRows=[...map.values()].filter(x=>visible(x.product)&&(!x.cms||visible(x.cms))).sort((a,b)=>a.id.localeCompare(b.id,'en'));
+ if(!visibleRows.length)throw Error('CATALOG_EMPTY');
+ return {rows:visibleRows,issues,cmsCount:snapshot.docs.length};
+}
+function seoImages(p,id){
+ const base=sharePhotos(p).map(x=>publicPhoto(x,id));
+ const variantImages=(Array.isArray(p.varian)?p.varian:[]).filter(v=>isPlain(v)&&visible(v)).flatMap(v=>
+  sharePhotos(v,true).filter(x=>x.kind==='url'||stableVariantId(v.variantId)).map(x=>publicPhoto(x,id,v.variantId)));
+ return [...new Set([...base,...variantImages].filter(Boolean))].slice(0,100);
+}
+function merchantRows(row,now,variants){
+ const {id,product:p,cms,direct}=row;
+ const {projection,variantSeo}=catalogOffers(p,direct?cms:null,id,now,{variants,diagnostics:true});
+ const copy=globalThis.ImamStoreProductCopy(p);
+ const description=plainText(p.deskripsi||p.description,5000),brand=plainText(p.brand||p.merek,70);
+ const items=[];
+ if(!direct||!description||!brand||!projection?.offers.length)return {items,variantSeo,code:!direct?'CMS_DIRECT_REQUIRED':!description?'DESCRIPTION_REQUIRED':!brand?'BRAND_REQUIRED':'OFFER_UNVERIFIED'};
+ const candidates=projection.hasVariants?projection.offers:projection.offers.map(o=>({...o,image:publicPhoto(photoSource(p),id)}));
+ for(const offer of candidates){
+  const vid=projection.hasVariants?offer.variantId:null;
+  const key=vid?id+'_'+vid:id;
+  const image=offer.image;
+  if(key.length>50||!image||![0,1].includes(offer.quantity)||!Number.isSafeInteger(offer.price)||offer.price<=0)continue;
+  // Use the source's recorded manufacturer identifiers only. Never invent GTIN or identifier_exists.
+  const source=vid?p.varian.find(v=>v.variantId===vid):p;
+  const title=(vid?copy.heading+' — '+offer.name:copy.heading).slice(0,150);
+  const fields={id:key,title,description,link:productUrl(id,vid),image_link:image,price:offer.price+' IDR',availability:offer.quantity?'in_stock':'out_of_stock',brand};
+  if(vid){
+   if(projection.offers.length>1)fields.item_group_id=id;
+   for(const k of SEO_ATTRS)if(offer.attrs?.[k])fields[k]=offer.attrs[k];
+  }
+  const condition=plainText(source?.condition??p.condition,20).toLowerCase();
+  if(['new','used','refurbished'].includes(condition))fields.condition=condition;
+  const gtin=String(source?.gtin??'').trim();if(/^(?:\d{8}|\d{12,14})$/.test(gtin))fields.gtin=gtin;
+  const mpn=plainText(source?.mpn,70);if(mpn)fields.mpn=mpn;
+  const gallery=vid?sharePhotos(source,true):sharePhotos(p);
+  const extra=gallery.map(x=>publicPhoto(x,id,vid)).filter(x=>x&&x!==image).slice(0,10);
+  items.push({fields,extra});
+ }
+ return {items,variantSeo,code:items.length?'READY':'OFFER_OR_IMAGE_INVALID'};
+}
+export function renderSeoCatalog(catalog,mode,now,{variants=true}={}){
+ if(mode==='sitemap'){
+  const rows=catalog.rows.map(({id,product})=>'<url>'+tag('loc',productUrl(id))+seoImages(product,id).map(image=>'<image:image>'+tag('image:loc',image)+'</image:image>').join('')+'</url>');
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"><url><loc>'+ORIGIN+'/</loc></url>'+rows.join('\n')+'</urlset>';
+ }
+ const rows=catalog.rows.map(row=>({id:row.id,name:plainText(row.product.nama||row.product.name,180),images:seoImages(row.product,row.id),...merchantRows(row,now,variants)}));
+ const unique=new Set(),items=[];
+ for(const row of rows)for(const item of row.items){
+  if(unique.has(item.fields.id))throw Error('MERCHANT_ID_CONFLICT');unique.add(item.fields.id);items.push(item);
+ }
+ if(mode==='audit')return JSON.stringify({version:'R69',products:rows.length,withImage:rows.filter(r=>r.images.length).length,merchantItems:items.length,issues:catalog.issues,rows:rows.map(r=>({id:r.id,name:r.name,images:r.images.length,merchantItems:r.items.length,code:r.code,variantSeo:r.variantSeo}))});
+ if(mode!=='merchant'||!items.length)throw Error('MERCHANT_EMPTY');
+ return '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><title>ImamStore</title><link>'+ORIGIN+'/</link><description>Katalog produk ImamStore</description>'+items.map(({fields,extra})=>'<item>'+Object.entries(fields).map(([k,v])=>tag('g:'+k,v)).join('')+extra.map(v=>tag('g:additional_image_link',v)).join('')+'</item>').join('\n')+'</channel></rss>';
 }

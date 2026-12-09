@@ -100,6 +100,6 @@
  document.getElementById('imamstoreDeepLinkHome')?.addEventListener('click',()=>{
   const url=new URL(location.href);url.searchParams.delete('product');url.searchParams.delete('variant');
   history.replaceState(history.state,'',url.pathname+url.search+url.hash);
-  finished=true;clear();window.imamstoreProductSharePreview?.refresh();
+  finished=true;clear();window.imamstoreSyncCatalogRoute?.();window.imamstoreProductSharePreview?.refresh();
  });
 })();

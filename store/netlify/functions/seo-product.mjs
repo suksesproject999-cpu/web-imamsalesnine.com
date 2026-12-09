@@ -1,8 +1,7 @@
 /** Public, read-only SEO projection. No user identity or private data is returned. */
 import catalogSeed from '../../produk.json' with {type:'json'};
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
-import {describeCatalogOffers} from '../lib/checkout-quote.mjs';
-import {visible,photoSource,sharePhotos,sharedVariant,stableVariantId,inspectVariants,readPublicReviews} from '../lib/seo-public.mjs';
+import {catalogOffers,readSeoCatalog,renderSeoCatalog,visible,photoSource,sharePhotos,sharedVariant,stableVariantId,readPublicReviews} from '../lib/seo-public.mjs';
 const ORIGIN='https://store.imamsales.com';
 const ID=/^[A-Za-z0-9_-]{1,120}$/;
 const validId=id=>typeof id==='string'&&ID.test(id)&&!/^__.*__$/.test(id);
@@ -47,31 +46,10 @@ export async function loadCatalog(db,seedRows,id,now=Date.now(),{variants=false,
  const current=cms?{...(matches[0]||{}),...cms,id}:matches[0];
  if(!current)return {product:null,state:'missing',projection:null};
  if(!visible(current))return {product:null,state:'hidden',projection:null};
- let projection=null;
- let variantSeo={status:"held",issues:[{code:"CATALOG_UNVERIFIED"}],dimensions:[],merchantIdCompatible:false};
- if(direct){try{
-  // The static catalogue may supply descriptive fields, never evidence of remaining stock.
-  const q=describeCatalogOffers({...current,stok:cms.stok??cms.stock??null,stock:cms.stock??null},now);
-  // No SKU identities or exact stock counts are needed in this public response.
-  projection={hasVariants:q.hasVariants,offers:q.hasVariants?[]:q.offers.map(o=>({price:o.price,quantity:o.quantity===null?null:o.quantity>0?1:0}))};
-  // An inherited seed variant is not an explicit CMS SKU contract.
-  if(!q.hasVariants)variantSeo={status:'not-applicable',issues:[],dimensions:[],merchantIdCompatible:false};
-  else if(!Array.isArray(cms.varian))variantSeo={status:'held',issues:[{code:'EXPLICIT_CMS_REQUIRED'}],dimensions:[],merchantIdCompatible:false};
-  else if(!variants&&!diagnostics){/* Publication is disabled. */}
-  else {
-   const checked=inspectVariants(current,q.offers,id);
-   if(variants)projection.offers=checked.offers;
-   const issues=[...(!variants?[{code:'VARIANT_SEO_DISABLED'}]:[]),...checked.issues];
-   variantSeo={status:variants&&checked.offers.length?'eligible':'held',issues,dimensions:checked.dimensions,merchantIdCompatible:checked.offers.length>0&&checked.offers.every(o=>id.length<=50&&(id+'_'+o.variantId).length<=50)};
-  }
-  if(reviews&&projection.offers.length){
-   try{
-    // Project only rating/moderation fields; no UID, name, text, order or author.
-    const result=await readPublicReviews(db,id);
-    if(result.seoEligible)projection.rating=result.rating;
-   }catch{/* Review read failure never removes a valid price Offer. */}
-  }
- }catch{/* Invalid catalog: metadata only. */}}
+ let {projection,variantSeo}=catalogOffers(current,direct?cms:null,id,now,{variants,diagnostics});
+ if(reviews&&projection?.offers.length){
+  try{const result=await readPublicReviews(db,id);if(result.seoEligible)projection.rating=result.rating;}catch{/* No unverified rating. */}
+ }
  const selected=direct&&variant?sharedVariant(cms.varian,variant):null;
  return {...(selected?{shareVariant:selected}:{}),product:publicMetadata(current,id),state:direct?'cms':'legacy-or-seed',projection,...(diagnostics?{variantSeo}:{})};
 }
@@ -82,8 +60,19 @@ export default async function handler(request,context){
  if(request.method!=='GET')return reply(405,{code:'METHOD_NOT_ALLOWED'});
  const url=new URL(request.url);
  if(url.origin!==ORIGIN||context?.deploy?.context!=='production'||String(process.env.FIREBASE_PROJECT_ID||'').trim()!=='apin-web')return reply(503,{code:'SERVICE_DISABLED'});
+ const mode=url.searchParams.get('catalog');
+ if(mode!==null){
+  if(!['sitemap','merchant','audit'].includes(mode)||[...url.searchParams].length!==1)return reply(400,{code:'CATALOG_MODE_INVALID'});
+  try{
+   const {db}=getPresenceFirebase();
+   const body=await renderSeoCatalog(await readSeoCatalog(db,catalogSeed),mode,Date.now(),{
+    variants:process.env.IMAMSTORE_SEO_VARIANTS!=='0'
+   });
+   return new Response(body,{headers:{'Content-Type':mode==='audit'?'application/json; charset=utf-8':'application/xml; charset=utf-8','Cache-Control':'public, max-age=0, s-maxage='+ (mode==='sitemap'?300:60),'Netlify-CDN-Cache-Control':'public, s-maxage='+ (mode==='sitemap'?300:60),'X-Content-Type-Options':'nosniff'}});
+  }catch(e){console.warn('SEO catalog scan unavailable',e?.code||'READ_FAILED');return new Response('Catalog temporarily unavailable',{status:503,headers:{'Cache-Control':'no-store','Retry-After':'120'}});}
+ }
  const ids=url.searchParams.getAll('id'),diag=url.searchParams.getAll('diagnostics'),sku=url.searchParams.getAll('variant'),origin=request.headers.get('origin');
  if(sku.length>1||sku.length===1&&!stableVariantId(sku[0])||ids.length!==1||!validId(ids[0])||diag.length>1||diag.length===1&&diag[0]!=='1'||[...url.searchParams.keys()].some(k=>!['id','diagnostics','variant'].includes(k)))return reply(400,{code:'ID_INVALID'},origin);
- try{const {db}=getPresenceFirebase();return reply(200,await loadCatalog(db,catalogSeed,ids[0],Date.now(),{variants:process.env.IMAMSTORE_SEO_VARIANTS==='1',reviews:process.env.IMAMSTORE_SEO_REVIEWS==='1',diagnostics:diag.length===1,variant:sku[0]}),origin);}
+ try{const {db}=getPresenceFirebase();return reply(200,await loadCatalog(db,catalogSeed,ids[0],Date.now(),{variants:process.env.IMAMSTORE_SEO_VARIANTS!=='0',reviews:process.env.IMAMSTORE_SEO_REVIEWS==='1',diagnostics:diag.length===1,variant:sku[0]}),origin);}
  catch(e){console.warn('SEO catalog unavailable',typeof e?.code==='number'?e.code:'READ_FAILED');return reply(503,{code:'CATALOG_UNAVAILABLE'},origin);}
 }

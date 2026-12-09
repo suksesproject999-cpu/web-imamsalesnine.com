@@ -272,7 +272,9 @@ function productImageUrl(value){
  catch{return '/images/no-image.png'}
 }
 
-const active=p=>p&&p.active!==false&&p.deleted!==true;
+const active=p=>p&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&
+ !['nonaktif','draft','private','unpublished','deleted','archived','hidden','inactive','pending'].includes(String(p.status||'').trim().toLowerCase())&&
+ !['private','hidden','draft','unpublished'].includes(String(p.visibility||'').trim().toLowerCase());
 const normalize=p=>({...p,harga:p.harga||{},varian:Array.isArray(p.varian)?p.varian:[]});
 // Katalog dari CMS adalah sumber live; produk baru CMS harus terlihat di depan,
 // sementara urutan seluruh produk dasar yang sudah ada tetap dipertahankan.
@@ -404,7 +406,33 @@ function flashClockHTML(ms){
  return flashDuration(ms).split(":").map((n,i)=>`${i?'<span>:</span>':''}<b>${n}</b>`).join("");
 }
 let flashRenderSignature="";
+// R69: keep catalogue data/listeners alive, but never mount background product
+// grids in a detail document. Restore the normal Store on back/close.
+let catalogIsolated=false, pausedScroll=[];
+const productRoute=()=>new URLSearchParams(location.search).has('product');
+function isolateCatalog(){
+ const detail=productRoute();
+ if(detail&&!catalogIsolated){
+  catalogIsolated=true;
+  pausedScroll=[...document.querySelectorAll('#storeContent>.panel')].map(el=>[el,el.scrollTop]);
+  for(const id of ['promoGrid','topGrid','homeGrid','allGrid','favoriteGrid','flashSaleRail','flashSaleFullGrid','storeCategoryShelves']){
+   const el=$(id);if(el){el.replaceChildren();delete el.dataset.signature;}
+  }
+  flashRenderSignature='';
+ }
+ return detail;
+}
+window.imamstoreSyncCatalogRoute=()=>{
+ if(isolateCatalog())return;
+ if(catalogIsolated){
+  catalogIsolated=false;render();
+  for(const [el,top] of pausedScroll)el.scrollTop=top;
+  pausedScroll=[];
+ }
+};
+window.addEventListener('popstate',window.imamstoreSyncCatalogRoute);
 function renderFlashSale(force=false){
+ if(isolateCatalog())return;
  const items=activeFlashProducts();
  const section=$('flashSaleSection'),rail=$('flashSaleRail'),full=$('flashSaleFull');
  // Deep link dari website utama: buka daftar Flash Sale setelah data CMS tersedia.
@@ -467,7 +495,7 @@ function card(p){
  const benefit=feature(p);
  const hasVoucher=activeVouchers.some(v=>{const t=String(v.type||"");return t.startsWith("product_")||t.startsWith("store_");});
  const isFlash=flashIsActive(p);
- return `<article class="product-card marketplace-card" data-product-id="${esc(p.id)}" tabindex="0" role="link" aria-label="Lihat ${esc(p.nama)}">
+ return `<a class="product-card marketplace-card" data-product-id="${esc(p.id)}" href="/?product=${encodeURIComponent(String(p.id))}" aria-label="Lihat ${esc(p.nama)}">
  ${disc?`<span class="marketplace-discount-badge">-${disc}%</span>`:''}
  ${isFlash?`<span class="nine-flash-label"><i class="fa-solid fa-bolt"></i> FLASH SALE</span>`:'' }
  <div class="marketplace-image-wrap"><img src="${esc(productImageUrl(p.gambar||''))}" alt="${esc(p.nama)}" loading="lazy"></div>
@@ -476,7 +504,7 @@ function card(p){
  <div class="marketplace-price">${money(h)}${disc?`<span class="marketplace-price-old">${money(n)}</span>`:''}</div>
  <div class="product-labels">${hasVoucher?'<span class="product-voucher-label"><i class="fa-solid fa-ticket"></i> Voucher</span>':''}${benefit?`<span class="product-feature">${esc(benefit)}</span>`:''}</div>
  <div class="product-meta"><span class="product-rating"><span class="rating-star" aria-hidden="true">★</span> ${rating}</span><span class="meta-sep">|</span><span class="meta-number">${formatProductSales(sales)} terjual</span><span class="meta-sep">|</span><span class="meta-number"><i class="fa-regular fa-eye"></i> ${views==null?'—':fmt(views)}</span></div>
- </div></article>`;
+ </div></a>`;
 }
 function rank(list,mode){
  let a=[...list];
@@ -499,6 +527,7 @@ function rank(list,mode){
 function paint(id,items){$(id).innerHTML=items.length?items.map(card).join(''):'<p class="empty">Belum ada produk.</p>'}
 function favoriteIds(){return window.imamstoreWishlist?.ids()||[];}
 function renderFavorites(){
+ if(isolateCatalog())return;
  const ids=favoriteIds(),index=new Map(products.map(p=>[String(p.id),p]));
  const items=ids.map(id=>index.get(id)).filter(Boolean);
  const grid=$('favoriteGrid');if(!grid)return;
@@ -637,6 +666,7 @@ function brandLogoCandidates(brand){
 // Hanya daftar produk yang perlu dihitung ulang ketika kata pencarian berubah.
 // Render area promo, kategori, beranda dan favorit tetap pada jalur render penuh.
 function renderProductResults(){
+ if(isolateCatalog())return;
  const needle=searchNormalize(query);
  const filtered=products.filter(p=>{
   if(activeStoreCategory&&!(Array.isArray(p.storeCategories)&&p.storeCategories.includes(activeStoreCategory)))return false;
@@ -653,6 +683,7 @@ function renderProductResults(){
  $('empty').classList.toggle('hidden',filtered.length!==0);
 }
 function render(){
+ if(isolateCatalog()){ $('storeProductCount').textContent=products.length;refreshStoreSold();return; }
  const discounted=rank(products.filter(p=>normal(p)>price(p)&&price(p)>0),'promo');
  renderFlashSale();
  paint('promoGrid',discounted.slice(0,4));paint('topGrid',rank(products,'terlaris').slice(0,4));paint('homeGrid',products.slice(0,8));
@@ -742,7 +773,7 @@ function showEveryStoreProduct(){
 window.imamstoreShowAllStoreProducts=showEveryStoreProduct;
 document.addEventListener('click',e=>{
  const fav=e.target.closest('[data-favorite-toggle]');if(fav){e.preventDefault();e.stopPropagation();window.toggleWishlist?.(fav.dataset.favoriteToggle);return}
- const cardEl=e.target.closest('[data-product-id]');if(cardEl){document.dispatchEvent(new CustomEvent('imamstore:open-product',{detail:{id:String(cardEl.dataset.productId)}}));return}
+ const cardEl=e.target.closest('[data-product-id]');if(cardEl){if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();document.dispatchEvent(new CustomEvent('imamstore:open-product',{detail:{id:String(cardEl.dataset.productId)}}));return}
  const t=e.target.closest('[data-tab]');if(t){changeTab(t.dataset.tab);return}
  const go=e.target.closest('[data-go]');if(go){if(go.dataset.sort){sort=go.dataset.sort;document.querySelectorAll('.sort').forEach(x=>x.classList.toggle('active',x.dataset.sort===sort));render()}changeTab(go.dataset.go);return}
  const so=e.target.closest('[data-sort]');if(so){sort=so.dataset.sort;document.querySelectorAll('.sort').forEach(x=>x.classList.toggle('active',x===so));render();return}
@@ -858,7 +889,7 @@ document.addEventListener('contextmenu',event=>{
  if(event.target.matches?.(storeProductPhotoSelector))event.preventDefault();
 },true);
 document.addEventListener('dragstart',e=>{if(e.target.closest('img'))e.preventDefault()});
-document.addEventListener('keydown',e=>{const c=e.target.closest('[data-product-id]');if(c&&(e.key==='Enter'||e.key===' ')){e.preventDefault();c.click()}});
+document.addEventListener('keydown',e=>{const c=e.target.closest('[data-product-id]');if(c&&(e.key===' '||e.key==='Enter'&&c.tagName!=='A')){e.preventDefault();c.click()}});
 // Input harus responsif: jangan bangun ulang seluruh beranda per huruf.
 // Render hasil produk dijadwalkan setelah pengguna berhenti mengetik sebentar.
 let searchGridTimer=0;

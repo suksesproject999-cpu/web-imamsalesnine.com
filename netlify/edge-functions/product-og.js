@@ -50,7 +50,7 @@ async function loadProduct(request,id,variant='') {
     let projection=null;
     if(loaded.state==='cms'&&q?.hasVariants===true){
       const rows=Array.isArray(q.offers)?q.offers:[];
-      const good=rows.length>=2&&rows.length<=60&&new Set(rows.map(o=>o.variantId)).size===rows.length&&rows.every(o=>stableVariantId(o?.variantId)&&typeof o.name==='string'&&o.name.length<=150&&o.name.trim()&&photoSource({gambar:o.image})?.kind==='url'&&Number.isSafeInteger(o.price)&&o.price>0&&o.price<=1_000_000_000&&[0,1].includes(o.quantity));
+      const good=rows.length>=1&&rows.length<=60&&new Set(rows.map(o=>o.variantId)).size===rows.length&&rows.every(o=>stableVariantId(o?.variantId)&&typeof o.name==='string'&&o.name.length<=150&&o.name.trim()&&photoSource({gambar:o.image})?.kind==='url'&&Number.isSafeInteger(o.price)&&o.price>0&&o.price<=1_000_000_000&&[0,1].includes(o.quantity));
       projection={hasVariants:true,offers:good?rows:[],rating:q.rating};
     }
     else if(loaded.state==='cms'&&q?.hasVariants===false&&Array.isArray(q.offers)&&q.offers.length===1){
@@ -154,7 +154,7 @@ async function shareImage(candidates,id){
 // Variant URLs do not yet preselect a SKU. Do not misuse AggregateOffer to
 // represent variants, nor publish one misleading price for a variant family.
 function productJsonLd(product,id,photo,projection,requestedVariant) {
-  const name=plain(product.nama || product.name || '',180);
+  const name=plain(globalThis.ImamStoreProductCopy(product).heading,180);
   if(!name||!projection)return '';
   const productUrl=ORIGIN+'/?product='+encodeURIComponent(id);
   const data={'@context':'https://schema.org','@type':'Product',name,url:productUrl};
@@ -165,7 +165,12 @@ function productJsonLd(product,id,photo,projection,requestedVariant) {
   const offer=(o,url)=>({'@type':'Offer',url,priceCurrency:'IDR',price:String(o.price),availability:'https://schema.org/'+(o.quantity>0?'InStock':'OutOfStock')});
   if(projection.hasVariants){
     const rows=projection.offers;
-    if(rows.length<2||requestedVariant&&!rows.some(o=>o.variantId===requestedVariant))return '';
+    if(rows.length<1||requestedVariant&&!rows.some(o=>o.variantId===requestedVariant))return '';
+    if(rows.length===1){
+      const o=rows[0],url=productUrl+'&variant='+encodeURIComponent(o.variantId);
+      data.name=name+' — '+plain(o.name,150);data.sku=id+'_'+o.variantId;data.image=[o.image];data.offers=offer(o,url);data.additionalProperty={'@type':'PropertyValue',name:'Pilihan varian',value:o.name};
+      for(const k of ['color','size','material','pattern'])if(o.attrs?.[k])data[k]=plain(o.attrs[k],100);
+    }else{
     data['@type']='ProductGroup';data.productGroupID=id;
     if(photo?.kind==='url')data.image=[photo.source];
     // Never infer color/size from a SKU label. Use explicitly recorded dimensions only.
@@ -177,6 +182,7 @@ function productJsonLd(product,id,photo,projection,requestedVariant) {
       for(const k of ['color','size','material','pattern'])if(typeof o.attrs?.[k]==='string'&&o.attrs[k].trim())v[k]=plain(o.attrs[k],100);
       return v;
     });
+    }
   }else{
     if(requestedVariant||projection.offers.length!==1||photo?.kind!=='url'||projection.offers[0].quantity===null)return '';
     data.image=[photo.source];const sku=plain(typeof product.sku==='string'?product.sku:'',90);if(sku)data.sku=sku;
@@ -221,6 +227,7 @@ async function pageTags(product,id, photo, projection, requestedVariant, shareVa
   }
   const tags = pairs.map(([attr,key,value])=>`<meta ${attr}="${escapeHtml(key)}" content="${escapeHtml(value)}">`).join('\n');
   return {tags,heading,excerpt:plain(product.deskripsi||product.description,200),previewPhoto:preview.source||image,title,descr,canonical,image,imageKind:preview.kind,
+    pageSchema:JSON.stringify({'@context':'https://schema.org','@type':'WebPage','@id':canonical+'#webpage',url:canonical,name:copy.heading,description:descr,...(photo?{primaryImageOfPage:{'@type':'ImageObject',contentUrl:globalThis.ImamStoreShareImage.publicSource(photo,id)}}:{})}).replace(/</g,'\\u003c').replace(/&/g,'\\u0026'),
     productSchema:productJsonLd(product,id,photo,projection,requestedVariant),variantsDeferred:projection?.hasVariants===true};
 }
 function inject(html,meta) {
@@ -232,7 +239,7 @@ function inject(html,meta) {
     .replace('id="imamstoreDeepLinkGate"','id="imamstoreDeepLinkGate" data-product-entry')
     .replace('<h1 data-store-heading><span data-store-name>store.imamsales.com</span></h1>',
       '<h2 data-store-heading><span data-store-name>store.imamsales.com</span></h2>')
-    .replace('<span class="dl-brand">ImamStore</span>',()=>(meta.previewPhoto?'<img class="dl-photo" alt="" src="'+escapeHtml(meta.previewPhoto)+'" decoding="async">':'')+'<h1 class="dl-brand">'+escapeHtml(meta.heading)+'</h1>'+(meta.excerpt?'<p class="dl-description">'+escapeHtml(meta.excerpt)+'</p>':''));
+    .replace('<span class="dl-brand">ImamStore</span>',()=>(meta.previewPhoto?'<img class="dl-photo" alt="'+escapeHtml(meta.heading)+'" src="'+escapeHtml(meta.previewPhoto)+'" decoding="async">':'')+'<h1 class="dl-brand">'+escapeHtml(meta.heading)+'</h1>'+(meta.excerpt?'<p class="dl-description">'+escapeHtml(meta.excerpt)+'</p>':''));
   // Remove OLD static social tags instead of stacking conflicting OG values.
   let updated = head.replace(/<script\b(?=[^>]*\bid\s*=\s*["']imamstore-product-jsonld["'])[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<meta\b[^>]*>/gi, tag => /\b(?:property|name)\s*=\s*["'](?:og:|twitter:)/i.test(tag) ? '' : tag);
   updated = updated.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i,()=>'<title>'+escapeHtml(meta.title)+'</title>');
@@ -242,7 +249,8 @@ function inject(html,meta) {
     `<link rel="canonical" href="${escapeHtml(meta.canonical)}">`);
   const schemaTag=meta.productSchema
     ? '<script id="imamstore-product-jsonld" type="application/ld+json">'+meta.productSchema+'</script>\n' : '';
-  updated = updated.replace(/<head\b([^>]*)>/i,(match)=>match+'\n<!-- ImamStore: OG metadata generated server-side -->\n'+meta.tags+'\n'+schemaTag+'<noscript><style>#imamstoreDeepLinkGate[data-product-entry]{display:flex;position:static;padding:1rem}#imamstoreDeepLinkGate .dl-spinner{display:none}</style></noscript>');
+  const pageTag='<script id="imamstore-seo-page-jsonld" type="application/ld+json">'+meta.pageSchema+'</script>\n';
+  updated = updated.replace(/<head\b([^>]*)>/i,(match)=>match+'\n<!-- ImamStore: OG metadata generated server-side -->\n'+meta.tags+'\n'+pageTag+schemaTag+'<noscript><style>#imamstoreDeepLinkGate[data-product-entry]{display:flex;position:static;padding:1rem}#imamstoreDeepLinkGate .dl-spinner{display:none}</style></noscript>');
   return updated+body;
 }
 
@@ -264,6 +272,16 @@ export default async function productOpenGraph(request,context) {
   const url = new URL(request.url);
   // This repository also deploys the main website. Never alter responses there.
   if (url.hostname !== 'store.imamsales.com') return context.next();
+  const mode=new Map([['/sitemap.xml','sitemap'],['/merchant-feed.xml','merchant'],['/seo-audit.json','audit']]).get(url.pathname);
+  if(mode){
+    if(!['GET','HEAD'].includes(request.method))return new Response('Method Not Allowed',{status:405});
+    try{
+      const upstream=await fetch(ORIGIN+'/.netlify/functions/seo-product?catalog='+mode,{redirect:'error',signal:AbortSignal.timeout(12000)});
+      const type=upstream.headers.get('content-type')||'';
+      if(!upstream.ok||!type.includes(mode==='audit'?'application/json':'application/xml'))throw Error('CATALOG_UNAVAILABLE');
+      return new Response(request.method==='HEAD'?null:upstream.body,{headers:{'Content-Type':type,'Cache-Control':'public, max-age=0, s-maxage='+(mode==='sitemap'?300:60),'Netlify-CDN-Cache-Control':'public, s-maxage='+(mode==='sitemap'?300:60),'X-Content-Type-Options':'nosniff','X-ImamStore-SEO':'R69-'+mode}});
+    }catch{return new Response('Catalog temporarily unavailable',{status:503,headers:{'Cache-Control':'no-store','Retry-After':'120'}});}
+  }
   const imagePrefix = '/_share-image/';
   if (url.pathname.startsWith(imagePrefix)) {
     const id=decodeURIComponent(url.pathname.slice(imagePrefix.length));
@@ -325,9 +343,10 @@ export default async function productOpenGraph(request,context) {
   headers.set('Netlify-CDN-Cache-Control','no-store');
   headers.delete('Netlify-Vary');
   headers.delete('Netlify-Cache-Tag');
-  headers.set('X-ImamStore-SEO','R62B-'+loaded.state+(meta.productSchema?(loaded.projection?.hasVariants?'-group':'-offer'):meta.variantsDeferred?'-variants-deferred':'-no-offer'));
+  headers.set('X-ImamStore-SEO','R69-'+loaded.state+(meta.productSchema?(loaded.projection?.offers?.length>1?'-group':'-offer'):meta.variantsDeferred?'-variants-deferred':'-no-offer'));
+  if(loaded.state==='unverified')headers.set('Retry-After','60');
   headers.set('X-ImamStore-OG',meta.image?'server-image-ready':'server-product-no-image');
   headers.set('X-ImamStore-OG-Image',meta.imageKind);
-  return new Response(request.method==='HEAD'?null:inject(html,meta),{status:originResponse.status,headers});
+  return new Response(request.method==='HEAD'?null:inject(html,meta),{status:loaded.state==='unverified'?503:originResponse.status,headers});
 }
-export const config = { path:['/','/_share-image/:id','/p/:id/'], cache:'manual' };
+export const config = { path:['/','/_share-image/:id','/p/:id/','/sitemap.xml','/merchant-feed.xml','/seo-audit.json'], cache:'manual' };

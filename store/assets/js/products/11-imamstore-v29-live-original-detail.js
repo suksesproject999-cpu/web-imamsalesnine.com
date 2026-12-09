@@ -3,6 +3,8 @@
 const host=document.getElementById('imamstoreLiveOriginalDetail');
 let allProducts=[],currentProduct=null,currentPage='store',selectedVariant='Default',selectedQty=1,stickyClosed=false,lastCategory='';
 const noOp=()=>{};
+const photoAttr=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mediaLabel=(p,variant='',index=0)=>[globalThis.ImamStoreProductCopy?.(p)?.heading||p?.nama||'Produk ImamStore',variant,index?'Foto '+(index+1):'Foto utama'].filter(Boolean).join(' — ');
 const formatRupiah=n=>'Rp '+Math.round(Number(n)||0).toLocaleString('id-ID');
 const formatProductSold=n=>window.imamstoreFormatSold(n);
 const updateStickySummary=noOp,initStickyCheckout=noOp,nineSyncHeaderCart=noOp,updateDetailProductBadge=noOp;
@@ -311,6 +313,8 @@ if(!window.__nineHandlingHistory){
     }
 }
 
+window.imamstoreSyncCatalogRoute?.();
+
 // Catat view asli setiap kali halaman detail produk dibuka.
 // Tidak memblokir render detail jika jaringan/Firestore sedang lambat.
 Promise.resolve()
@@ -356,12 +360,12 @@ let html = `
     <div class="product-header">
       <div class="gallery-column">
         <div class="gallery-main">
-          <img id="mainProductImage" src="${product.gambar}" alt="${product.nama}" onclick="openLightbox()" onerror="this.onerror=null;this.src='/images/no-image.png'">
+          <img id="mainProductImage" src="${photoAttr(product.gambar)}" alt="${photoAttr(mediaLabel(product))}" onclick="openLightbox()" onerror="this.onerror=null;this.src='/images/no-image.png'">
           <button type="button" class="nine-gallery-prev" onclick="nineStepGallery(-1)" aria-label="Foto sebelumnya">&#10094;</button><button type="button" class="nine-gallery-next" onclick="nineStepGallery(1)" aria-label="Foto berikutnya">&#10095;</button><span class="nine-gallery-count">1 / ${(product.gallery||[]).length+1}</span>
         </div>
         <div class="gallery-thumb">
-          <img class="active" src="${product.gambar}" alt="Foto utama" onclick="changeGallery(this)">
-          ${(product.gallery||[]).map((img,i)=>`<img src="${img}" alt="Foto ${i+2}" onclick="changeGallery(this)" onerror="this.style.display='none'">`).join("")}
+          <img class="active" src="${photoAttr(product.gambar)}" alt="${photoAttr(mediaLabel(product))}" onclick="changeGallery(this)">
+          ${(product.gallery||[]).map((img,i)=>`<img src="${photoAttr(img)}" alt="${photoAttr(mediaLabel(product,'',i+1))}" onclick="changeGallery(this)" onerror="this.style.display='none'">`).join("")}
         </div>
       </div>
       <div class="product-info">
@@ -655,7 +659,7 @@ if(!window.__productTransitionActive && !options.fromDeepLink){
 
 }
 // END UNMODIFIED ORIGINAL showProduct SOURCE
-function close(){host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');const url=new URL(location.href);url.searchParams.delete('product');url.searchParams.delete('variant');history.replaceState(history.state,'',url.pathname+url.search+url.hash);window.imamstoreProductSharePreview?.refresh();}
+function close(){host.classList.remove('open');host.replaceChildren();document.body.classList.remove('imamstore-original-open');const url=new URL(location.href);url.searchParams.delete('product');url.searchParams.delete('variant');history.replaceState(history.state,'',url.pathname+url.search+url.hash);window.imamstoreSyncCatalogRoute?.();window.imamstoreProductSharePreview?.refresh();}
 window.backToProducts=()=>{closePurchase();close()};
 window.goCart=()=>{close();document.dispatchEvent(new Event('imamstore:open-cart'))};
 // Original detail purchase actions now use a real local cart bridge (no Firebase writes).
@@ -756,7 +760,7 @@ function syncSelectedVariantGallery(variant=galleryVariantFocus,force=false){
     im.onerror=()=>{im.style.display='none'};
     im.onclick=()=>window.changeGallery?.(im);
    }
-   im.alt=mediaVariant?'Foto '+mediaVariant:(i===0?'Foto utama':'Foto '+(i+1));
+   im.alt=mediaLabel(p,mediaVariant,i);
    if(mediaVariant){im.title='Foto varian '+mediaVariant;im.dataset.variantLabel=mediaVariant;}
    else{im.removeAttribute('title');delete im.dataset.variantLabel;}
    fragment.append(im);
@@ -764,9 +768,10 @@ function syncSelectedVariantGallery(variant=galleryVariantFocus,force=false){
   thumb.replaceChildren(fragment);
  }
  const images=[...thumb.querySelectorAll('img')];
- images.forEach((im,i)=>im.classList.toggle('active',i===chosen));
+ images.forEach((im,i)=>{im.classList.toggle('active',i===chosen);im.alt=mediaLabel(p,wanted[i]?.variant,i);});
  const selected=wanted[chosen]?.url||'/images/no-image.png';
  if(normalize(main.getAttribute('src')||'')!==normalize(selected))main.src=selected;
+ main.alt=mediaLabel(p,wanted[chosen]?.variant,chosen);
  count.textContent=(chosen+1)+' / '+wanted.length;
  root.querySelectorAll('.gallery-main .nine-gallery-prev,.gallery-main .nine-gallery-next').forEach(x=>x.disabled=wanted.length<2);
 }
@@ -828,7 +833,7 @@ window.closePurchaseSheet=closePurchase;
 window.closeStickyCheckout=()=>{const el=host.querySelector('#stickyCheckout');if(el)el.style.display='none'};
 window.stickyQtyMinus=()=>{selectedQty=Math.max(1,selectedQty-1);host.querySelectorAll('#stickyQty').forEach(x=>x.textContent=selectedQty);updateOriginalSticky()};
 window.stickyQtyPlus=()=>{selectedQty=Math.min(999,selectedQty+1);host.querySelectorAll('#stickyQty').forEach(x=>x.textContent=selectedQty);updateOriginalSticky()};
-window.changeGallery=el=>{const img=host.querySelector('#mainProductImage');if(img&&el?.src){img.src=el.src;const thumbs=[...host.querySelectorAll('.gallery-thumb img')];thumbs.forEach(x=>x.classList.toggle('active',x===el));const n=thumbs.indexOf(el);const count=host.querySelector('.nine-gallery-count');if(count&&n>=0)count.textContent=`${n+1} / ${thumbs.length}`}};
+window.changeGallery=el=>{const img=host.querySelector('#mainProductImage');if(img&&el?.src){img.src=el.src;img.alt=el.alt;const thumbs=[...host.querySelectorAll('.gallery-thumb img')];thumbs.forEach(x=>x.classList.toggle('active',x===el));const n=thumbs.indexOf(el);const count=host.querySelector('.nine-gallery-count');if(count&&n>=0)count.textContent=`${n+1} / ${thumbs.length}`}};
 let touchStart=null;
 host.addEventListener('touchstart',e=>{if(!e.target.closest('.gallery-main'))return;const t=e.touches[0];if(t)touchStart={x:t.clientX,y:t.clientY}},{passive:true});
 host.addEventListener('touchend',e=>{if(!touchStart||!e.target.closest('.gallery-main')){touchStart=null;return}const t=e.changedTouches[0],dx=t.clientX-touchStart.x,dy=t.clientY-touchStart.y;touchStart=null;if(Math.abs(dx)<45||Math.abs(dx)<Math.abs(dy)*1.3)return;const thumbs=[...host.querySelectorAll('.gallery-thumb img')].filter(x=>x.offsetParent!==null);if(thumbs.length<2)return;const idx=thumbs.findIndex(x=>x.classList.contains('active'));window.changeGallery(thumbs[(idx+(dx<0?1:-1)+thumbs.length)%thumbs.length])},{passive:true});
