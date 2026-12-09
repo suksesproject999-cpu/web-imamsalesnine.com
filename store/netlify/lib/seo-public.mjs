@@ -1,3 +1,4 @@
+import '../../assets/js/products/share-image.js';
 const ORIGIN='https://store.imamsales.com';
 function rawPhotoCandidates(product) {
   if (!product) return [];
@@ -29,16 +30,7 @@ export function photoSource(product) {
 }
 // Bounded public photo alternatives; no private fields and no duplicate inline payloads.
 export function sharePhotos(product,variant=false){
-  const raw=variant?[product?.gambar,product?.image,product?.foto,product?.thumbnail,...['gallery','galeri','images','fotoTambahan'].flatMap(k=>Array.isArray(product?.[k])?product[k]:[])]:rawPhotoCandidates(product);
-  const result=[];
-  for(const candidate of raw){
-    const p=normalizePhoto(candidate);
-    if(!p||p.source.length>(p.kind==='inline'?4_000_000:4096)||result.some(x=>x.source===p.source))continue;
-    // Inline transport is limited to one primary photo; URL alternatives are cheap.
-    if(p.kind==='inline'&&result.length)continue;
-    result.push(p);if(result.length===4)break;
-  }
-  return result;
+  return globalThis.ImamStoreShareImage.candidates(product,variant);
 }
 export function visible(p) {
   return !!p&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&

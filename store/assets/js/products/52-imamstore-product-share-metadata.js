@@ -49,26 +49,6 @@
       return url.href;
     } catch { return ''; }
   }
-  function imageFromProduct(product) {
-    const candidates = [product?.gambar, product?.image, product?.thumbnail,
-      product?.foto, product?.fotoUtama, product?.mainImage,product?.photo,product?.imageUrl,
-      ...(Array.isArray(product?.gallery) ? product.gallery : []),
-      ...(Array.isArray(product?.galeri) ? product.galeri : []),
-      ...(Array.isArray(product?.images) ? product.images : []),
-      ...(Array.isArray(product?.fotoProduk) ? product.fotoProduk : []),
-      ...(Array.isArray(product?.fotoTambahan) ? product.fotoTambahan : [])];
-    for (const v of candidates) {
-      const source = typeof v === 'string' ? v : v?.url || v?.src || v?.gambar || v?.image || v?.foto || v?.thumbnail;
-      // The public Edge image route makes catalog Base64 photos usable in previews.
-      if (typeof source === 'string' && /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(source)
-          && /^[A-Za-z0-9_-]{1,120}$/.test(String(product.id ?? ''))) {
-        return BASE_URL + '_share-image/' + encodeURIComponent(String(product.id));
-      }
-      const url = photoURL(source);
-      if (url) return url;
-    }
-    return '';
-  }
   function writeMeta(selector, attribute, content, enabled = true) {
     let el = document.head.querySelector(selector);
     if (!enabled || !content) { el?.remove(); return; }
@@ -240,10 +220,9 @@
     const description = copy ? copy.description : fallbackDescription;
     // /p/<id>/ is a share redirect, not a canonical product page.
     const canonical = id ? BASE_URL + '?product=' + encodeURIComponent(id) : BASE_URL;
-    const socialUrl=selected?canonical+'&variant='+encodeURIComponent(selected.variantId):canonical;
-    const skuPhotos=selected?(window.imamstorePurchaseVariantPhotos?.(product,selected.name)||[]):[];
-    const skuImage=skuPhotos.map(v=>typeof v==='string'&&/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(v)?BASE_URL+'_share-image/'+encodeURIComponent(id)+'?variant='+encodeURIComponent(selected.variantId):photoURL(v)).find(Boolean);
-    const source=skuImage||(product?imageFromProduct(product):'')||(!variants.length&&product? (Array.isArray(product.varian)?product.varian:[]).filter(visible).flatMap(v=>window.imamstorePurchaseVariantPhotos?.(product,v.nama||v.name||v.label)||[]).map(photoURL).find(Boolean):'')||'';
+    const socialUrl=id?globalThis.ImamStoreShareImage.link(id,selected?.variantId):BASE_URL;
+    const photo=globalThis.ImamStoreShareImage.forProduct(product,selected)[0];
+    const source=globalThis.ImamStoreShareImage.publicSource(photo,id);
     if(socialUrl!==initialSocialUrl)initialPreviewValid=false;
     const preview=initialPreviewValid?{url:initialImage,jpeg:initialImageType==='image/jpeg'}:globalThis.ImamStoreShareImage.preview(source);
     const image=preview.url;
