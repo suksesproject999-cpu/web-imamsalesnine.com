@@ -453,10 +453,6 @@ function renderFlashSale(force=false){
  const html=items.length?flashClockHTML(soonest-Date.now()):'—';
  $('flashSaleClock').innerHTML=html;
  $('flashSaleFullClock').innerHTML=html;
- document.querySelectorAll('[data-flash-end]').forEach(el=>{
-  const left=Date.parse(el.dataset.flashEnd)-Date.now();
-  el.textContent=left>0?'Berakhir '+flashDuration(left):'Flash Sale berakhir';
- });
  if(full.classList.contains('open')&&!items.length)closeFlashSale();
 }
 function closeFlashSale(){
@@ -475,13 +471,55 @@ document.addEventListener('click',e=>{
  if(e.target.closest('#flashSaleBack'))closeFlashSale();
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('flashSaleFull').classList.contains('open'))closeFlashSale()});
+// Card clocks are document-wide, not owned by the Store-only Flash Sale rail.
+function flashCardText(endAt,now=Date.now()){
+ const left=Date.parse(endAt)-now;
+ return left>0?'Berakhir '+flashDuration(left):'Flash Sale berakhir';
+}
+function syncFlashCards(items,now){
+ // Reconcile only cards whose campaign changed (start/end, CMS price or
+ // deadline), including cards in detail and cached recommendations.
+ const campaigns=new Map(items.map(p=>[String(p.id),p]));
+ for(const el of document.querySelectorAll('.product-card.marketplace-card[data-product-id]')){
+  const id=el.dataset.productId,live=campaigns.get(id);
+  let timer=el.querySelector('[data-flash-end]');
+  const mismatch=live
+   ? !timer||timer.dataset.flashEnd!==String(live.flashSale.endAt)||timer.dataset.flashPrice!==String(live.flashSale.price)
+   : !!timer;
+  if(mismatch){
+   const latest=live||products.find(p=>String(p.id)===id);
+   if(latest){
+    const template=document.createElement('template');
+    template.innerHTML=card(latest).trim();
+    const replacement=template.content.firstElementChild;
+    if(replacement){
+     replacement.classList.add(...el.classList);
+     if(el.dataset.unifiedCard)replacement.dataset.unifiedCard=el.dataset.unifiedCard;
+     const focused=document.activeElement===el;
+     el.replaceWith(replacement);
+     if(focused)replacement.focus({preventScroll:true});
+     timer=replacement.querySelector('[data-flash-end]');
+    }
+   }
+  }
+  if(timer){
+   const value=flashCardText(timer.dataset.flashEnd,now);
+   if(timer.textContent!==value)timer.textContent=value;
+  }
+ }
+}
 let flashActiveKeys="";
-setInterval(()=>{
- const keys=activeFlashProducts().map(p=>p.id).sort().join("|");
- if(keys!==flashActiveKeys){flashActiveKeys=keys;render();return;}
- renderFlashSale();
-},1000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+function tickFlashSale(resume=false){
+ const items=activeFlashProducts();
+ const keys=JSON.stringify(items.map(p=>[String(p.id),p.flashSale.endAt,p.flashSale.price]));
+ if(resume||keys!==flashActiveKeys){flashActiveKeys=keys;render();}
+ else renderFlashSale();
+ // Always run, even when render() and renderFlashSale() exit for ?product.
+ syncFlashCards(items,Date.now());
+}
+setInterval(tickFlashSale,1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tickFlashSale(true)});
+window.addEventListener('pageshow',e=>{if(e.persisted)tickFlashSale(true)});
 
 window.imamstoreOriginalCardRenderer=card;
 function card(p){
@@ -494,13 +532,13 @@ function card(p){
  const views=st.views??p.views??p.viewCount;
  const benefit=feature(p);
  const hasVoucher=activeVouchers.some(v=>{const t=String(v.type||"");return t.startsWith("product_")||t.startsWith("store_");});
- const isFlash=flashIsActive(p);
+ const now=Date.now(),isFlash=flashIsActive(p,now);
  return `<a class="product-card marketplace-card" data-product-id="${esc(p.id)}" href="/?product=${encodeURIComponent(String(p.id))}" aria-label="Lihat ${esc(p.nama)}">
  ${disc?`<span class="marketplace-discount-badge">-${disc}%</span>`:''}
  ${isFlash?`<span class="nine-flash-label"><i class="fa-solid fa-bolt"></i> FLASH SALE</span>`:'' }
  <div class="marketplace-image-wrap"><img src="${esc(productImageUrl(p.gambar||''))}" alt="${esc(p.nama)}" loading="lazy"></div>
  <div class="product-card-body">
- ${isFlash?`<div class="flash-card-timer" data-flash-end="${esc(p.flashSale.endAt)}"></div>`:''}<h3 class="marketplace-product-name">${esc(p.nama)}</h3>
+ ${isFlash?`<div class="flash-card-timer" data-flash-end="${esc(p.flashSale.endAt)}" data-flash-price="${esc(p.flashSale.price)}">${flashCardText(p.flashSale.endAt,now)}</div>`:''}<h3 class="marketplace-product-name">${esc(p.nama)}</h3>
  <div class="marketplace-price">${money(h)}${disc?`<span class="marketplace-price-old">${money(n)}</span>`:''}</div>
  <div class="product-labels">${hasVoucher?'<span class="product-voucher-label"><i class="fa-solid fa-ticket"></i> Voucher</span>':''}${benefit?`<span class="product-feature">${esc(benefit)}</span>`:''}</div>
  <div class="product-meta"><span class="product-rating"><span class="rating-star" aria-hidden="true">★</span> ${rating}</span><span class="meta-sep">|</span><span class="meta-number">${formatProductSales(sales)} terjual</span><span class="meta-sep">|</span><span class="meta-number"><i class="fa-regular fa-eye"></i> ${views==null?'—':fmt(views)}</span></div>
