@@ -6,8 +6,9 @@
   const clipped=(v,n=4000)=>String(v??'').slice(0,n);
   const memory=rows=>Array.isArray(rows)?rows.filter(x=>x&&['user','assistant'].includes(x.role)&&typeof x.content==='string').slice(-limit).map(x=>({role:x.role,content:clipped(x.content)})):[];
   function safeUrl(value, image=false) {
+    if(typeof value!=="string"||!value.trim())return null;
     if(image && /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value||'')) return value;
-    try {const u=new URL(value,location.origin);return u.protocol==='https:'||(u.protocol==='http:'&&u.origin===location.origin)?u.href:null;}catch{return null;}
+    try {const u=new window.URL(value,window.location.origin);if(u.username||u.password)return null;return u.protocol==='https:'||(u.protocol==='http:'&&u.origin===window.location.origin)?u.href:null;}catch{return null;}
   }
   function cleanHTML(html) {
     const t=document.createElement('template');t.innerHTML=String(html||'');
@@ -100,8 +101,8 @@
     function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const rendered=renderCatalogAnswer(msg.catalog);if(rendered)content.append(rendered);else renderText(content,msg.text);b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar AINEX';b.append(img);}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};b.append(copy);}feed.append(b);return b;}
     function resetFeed(){feed.replaceChildren();if(!state.messages.length)feed.append(welcome);else state.messages.forEach(show);scroll();}
     function busy(on){state.busy=on;send.disabled=on;input.disabled=on;add.disabled=on;clear.disabled=on;stop.hidden=!on;send.hidden=on;}
-    function clearFile(){if(attachmentUrl)URL.revokeObjectURL(attachmentUrl);attachmentUrl=null;file=null;attach.value='';preview.replaceChildren();}
-    add.onclick=()=>attach.click();attach.onchange=()=>{const f=attach.files[0];clearFile();if(!f)return;if(!imageType.test(f.type)||f.size>imageMax){preview.textContent='Pilih JPG, PNG, WebP atau GIF maksimal 4 MB.';return;}file=f;const remove=el('button','ax-copy','Hapus');remove.type='button';remove.onclick=clearFile;attachmentUrl=URL.createObjectURL(f);const img=el('img','ax-thumb');img.src=attachmentUrl;img.alt='Pratinjau foto';preview.append(img,el('span','',f.name),remove);};
+    function clearFile(){if(attachmentUrl)window.URL.revokeObjectURL(attachmentUrl);attachmentUrl=null;file=null;attach.value='';preview.replaceChildren();}
+    add.onclick=()=>attach.click();attach.onchange=()=>{const f=attach.files[0];clearFile();if(!f)return;if(!imageType.test(f.type)||f.size>imageMax){preview.textContent='Pilih JPG, PNG, WebP atau GIF maksimal 4 MB.';return;}file=f;const remove=el('button','ax-copy','Hapus');remove.type='button';remove.onclick=clearFile;attachmentUrl=window.URL.createObjectURL(f);const img=el('img','ax-thumb');img.src=attachmentUrl;img.alt='Pratinjau foto';preview.append(img,el('span','',f.name),remove);};
     clear.onclick=()=>{state.rows=[];state.products=[];state.messages=[];retry=null;clearFile();input.value='';resetFeed();};
     async function ask(text,photo,again=false){
       if(state.busy||(!text&&!photo))return;let current;try{current=tokenProvider();}catch{}
