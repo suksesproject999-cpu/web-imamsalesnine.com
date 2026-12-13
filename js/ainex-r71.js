@@ -89,7 +89,7 @@
     opts.onProgress?.('Menyiapkan pekerjaan gambar…');
     opts.onJob?.(id);
     try{await visualFetch('start',role,token,{method:'POST',body:f,signal:opts.signal});}
-    catch(e){if(e.visualCode&&!['NETWORK','INTERNAL'].includes(e.visualCode)){opts.onJob?.(null);return {reply:e.message,route:'visual_failed',usedAI:false};}throw e;}
+    catch(e){if(e.visualCode&&!['NETWORK','INTERNAL'].includes(e.visualCode)){opts.onJob?.(null);return {reply:e.message,route:'visual_failed',visualCode:e.visualCode,usedAI:false};}throw e;}
     return resumeVisual(role,token,id,opts);
   }
   function visualPreview(url){
@@ -133,18 +133,92 @@
   // Works for both DOM-rendered workspace and sanitized HTML on public web.
   document.addEventListener('error',event=>{const img=event.target;if(!img?.classList?.contains('ax-catalog-photo'))return;let urls=[];try{urls=JSON.parse(img.getAttribute('data-ax-fallback')||'[]');}catch{}const next=urls.shift();if(next&&safeUrl(next,true)){img.setAttribute('data-ax-fallback',JSON.stringify(urls));img.src=next;}else img.replaceWith(el('p','ax-catalog-note','Foto tidak dapat dimuat. Buka produk di ImamStore.'));},true);
   async function openVisualPolicy(button,role,token){
-    button.disabled=true;const d=el('dialog','ax-visual-dialog ax-policy-dialog'),title=el('h3','','Pengaturan gambar AI'),body=el('div','ax-policy-body','Memuat…'),close=el('button','ax-secondary','Tutup');
-    close.type='button';d.append(title,body,close);document.body.append(d);d.addEventListener('close',()=>{d.remove();button.disabled=false;},{once:true});close.onclick=()=>d.close();
+    button.disabled=true;
+    const d=el('dialog','ax-visual-dialog ax-policy-dialog'),title=el('h3','',role==='admin'?'Manajemen kuota AI':'Kuota gambar saya'),body=el('div','ax-policy-body','Memuat…'),close=el('button','ax-secondary','Tutup');
+    close.type='button';d.append(title,body,close);document.body.append(d);
+    d.addEventListener('close',()=>{d.remove();button.disabled=false;},{once:true});close.onclick=()=>d.close();
     if(!d.showModal){d.remove();button.disabled=false;return;}d.showModal();
-    try{
-      const data=await visualFetch('policy',role,token);if(!d.open)return;body.replaceChildren();
-      const summary=el('p','',data.master?'Mesin aktif. Penggunaan hari ini: '+data.total+'/'+data.policy.globalDaily+' permintaan.':'Mesin belum aktif. Hubungi pengelola konfigurasi Netlify.');body.append(summary);
-      const fields={};for(const [k,label,type,max] of [['adminEnabled','Aktifkan Admin','checkbox'],['vipEnabled','Aktifkan VIP','checkbox'],['adminDaily','Kuota harian Admin','number',30],['vipDaily','Kuota harian per mitra','number',15],['globalDaily','Batas total harian','number',100]]){
-        const row=el('label','ax-policy-row',label),input=el('input');input.type=type;if(type==='checkbox')input.checked=data.policy[k];else{input.min='0';input.max=String(max);input.step='1';input.value=String(data.policy[k]);}fields[k]=input;row.append(input);body.append(row);
+    let selected='',working=false;
+    const notice=el('p','ax-quota-notice');notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
+    const format=n=>Number(n).toLocaleString('id-ID');
+    const action=(label,cls='ax-secondary')=>{const b=el('button',cls,label);b.type='button';return b;};
+    function field(parent,label,type,value,optional=false){
+      const row=el('label','ax-policy-row',label),input=el('input');input.type=type;
+      if(type==='checkbox')input.checked=value;
+      else {input.min='0';input.max=String(Number.MAX_SAFE_INTEGER);input.step='1';input.inputMode='numeric';input.required=!optional;input.value=value===null?'':String(value);if(optional)input.placeholder='Default';}
+      row.append(input);parent.append(row);return input;
+    }
+    function number(input,label,optional=false){const raw=input.value.trim();if(optional&&!raw)return null;const n=Number(raw);if(!raw||!input.checkValidity()||!Number.isSafeInteger(n)||n<0){input.focus();throw Error(label+' harus berupa angka bulat 0 atau lebih.');}return n;}
+    function showError(message){notice.textContent=message;notice.dataset.error='1';}
+    async function perform(work,success){
+      if(working)return;working=true;notice.textContent='Memproses…';notice.dataset.error='0';
+      const controls=[...body.querySelectorAll('button,input,select')];controls.forEach(c=>c.disabled=true);
+      try{const data=await work();if(d.open){render(data);notice.textContent=success;notice.dataset.error='0';}}
+      catch(e){if(d.open)showError(e.message||'Proses belum berhasil. Muat ulang sebelum mencoba lagi.');}
+      finally{working=false;controls.forEach(c=>c.disabled=false);}
+    }
+    const post=(name,value)=>visualFetch(name,role,token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+    function statusLine(data){return data.master===false?'Layanan gambar belum aktif.':data.enabled?'Akses gambar aktif.':'Akses gambar dinonaktifkan.';}
+    function render(data){
+      body.replaceChildren(notice);notice.textContent='';notice.dataset.error='0';
+      const summary=el('div','ax-quota-stats');
+      for(const [label,n] of [['Kuota akun',data.limit],['Terpakai',data.used],['Tersisa',data.remaining]]){
+        const tile=el('div','ax-quota-stat');tile.append(el('small','',label),el('strong','',format(n)));summary.append(tile);
       }
-      const note=el('p','ax-note','Kuota dihitung sejak pekerjaan diterima. Reset pukul 00.00 WIB. Akses publik selalu terkunci.');const save=el('button','ax-send','Simpan pengaturan');save.type='button';body.append(note,save);
-      save.onclick=async()=>{save.disabled=true;try{const p={};for(const [k,v] of Object.entries(fields)){if(v.type==='number'&&(!v.checkValidity()||v.value===''))throw new Error('Masukkan batas kuota yang valid.');p[k]=v.type==='checkbox'?v.checked:Number(v.value);}const result=await visualFetch('policy',role,token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});summary.textContent='Tersimpan. Penggunaan hari ini: '+result.total+'/'+result.policy.globalDaily+' permintaan.';}catch(e){summary.textContent=e.message;}finally{save.disabled=false;}};
-    }catch(e){body.textContent=e.message;}
+      const refresh=action('Muat ulang');refresh.onclick=()=>perform(()=>visualFetch('policy',role,token),'Kuota diperbarui.');
+      body.append(el('p','',statusLine(data)),summary,el('p','ax-note','Dihitung saat pekerjaan diterima. Reset penggunaan pukul 00.00 WIB.'),refresh);
+      if(data.globalExhausted)body.append(el('p','ax-quota-warning',role==='admin'?'Batas total harian habis. Naikkan batas total jika diperlukan.':'Batas layanan hari ini habis. Hubungi admin atau tunggu reset.'));
+      if(role==='vip'){
+        const req=data.request;
+        if(req)body.append(el('p','ax-quota-request-status',req.status==='pending'?'Permintaan '+format(req.amount)+' gambar menunggu persetujuan admin.':req.status==='approved'?'Admin menyetujui tambahan '+format(req.granted)+' gambar '+(req.mode==='permanent'?'per hari.':'untuk hari ini.'):'Permintaan tambahan tidak disetujui.'));
+        if(!req||req.status!=='pending'){
+          if(data.remaining===0){
+            const box=el('section','ax-quota-section');box.append(el('h4','','Ajukan tambahan kuota'));
+            const amount=field(box,'Jumlah tambahan','number',1),send=action('Ajukan ke admin','ax-send');
+            send.onclick=()=>{try{const n=number(amount,'Jumlah tambahan');if(!n)throw Error('Jumlah tambahan minimal 1.');perform(()=>post('quota-request',{amount:n}),'Permintaan dikirim. Tunggu persetujuan admin.');}catch(e){showError(e.message);}};
+            box.append(send);body.append(box);
+          }
+        }
+        return;
+      }
+      const policy=data.policy,global=el('section','ax-quota-section');global.append(el('h4','','Aturan umum'),el('p','ax-note','Total digunakan hari ini: '+format(data.total)+' / '+format(policy.globalDaily)));
+      const a=field(global,'Aktifkan Admin','checkbox',policy.adminEnabled),v=field(global,'Aktifkan VIP','checkbox',policy.vipEnabled),ad=field(global,'Kuota Admin per hari','number',policy.adminDaily),vd=field(global,'Default VIP per mitra','number',policy.vipDaily),gd=field(global,'Batas total harian','number',policy.globalDaily);
+      const warning=el('p','ax-quota-warning');
+      function warn(){const total=Number(gd.value);warning.textContent=total<Math.max(Number(ad.value)||0,Number(vd.value)||0)?'Batas total lebih rendah dari kuota akun. Penggunaan tetap dibatasi oleh total harian.':total<data.total?'Total baru di bawah penggunaan hari ini; pembuatan gambar berhenti sampai reset atau batas dinaikkan.':'';warning.hidden=!warning.textContent;}
+      [ad,vd,gd].forEach(i=>i.addEventListener('input',warn));warn();
+      const save=action('Simpan aturan umum','ax-send');save.onclick=()=>{try{const p={adminEnabled:a.checked,vipEnabled:v.checked,adminDaily:number(ad,'Kuota Admin'),vipDaily:number(vd,'Kuota VIP'),globalDaily:number(gd,'Batas total')};if(!confirm('Simpan perubahan kuota? Pemakaian gambar dapat menambah biaya API.'))return;perform(()=>post('policy',p),'Aturan umum tersimpan.');}catch(e){showError(e.message);}};
+      global.append(warning,save);body.append(global);
+      const accounts=Array.isArray(data.accounts)?data.accounts:[],pending=accounts.filter(x=>x.request?.status==='pending'),panel=el('section','ax-quota-section');
+      panel.append(el('h4','','Mitra VIP'),el('p','ax-note',format(accounts.length)+' mitra · '+format(pending.length)+' permintaan menunggu'));
+      if(!accounts.length){panel.append(el('p','','Belum ada mitra terdaftar.'));body.append(panel);return;}
+      const selector=el('select','ax-quota-select');selector.setAttribute('aria-label','Pilih mitra VIP');
+      if(!accounts.some(x=>x.folder===selected))selected=(pending[0]||accounts[0]).folder;
+      for(const x of accounts){const opt=el('option','',x.name+' ('+x.folder+')'+(x.request?.status==='pending'?' · Menunggu':''));opt.value=x.folder;selector.append(opt);}selector.value=selected;
+      selector.onchange=()=>{selected=selector.value;render(data);};
+      const x=accounts.find(a=>a.folder===selected);panel.append(selector,el('p','', 'Terpakai: '+format(x.used)+' · Kuota: '+format(x.limit)+' · Sisa: '+format(x.remaining)));
+      const enabled=field(panel,'Izinkan akses mitra ini','checkbox',x.config.enabled),daily=field(panel,'Kuota khusus / hari','number',x.config.daily,true),bonus=field(panel,'Tambahan hari ini','number',x.config.bonus);
+      panel.append(el('p','ax-note','Kosongkan kuota khusus untuk mengikuti default VIP. Tambahan hari ini kembali nol saat reset. Batas total dan sakelar VIP umum tetap berlaku.'));
+      if(x.config.enabled&&!policy.vipEnabled)panel.append(el('p','ax-quota-warning','Akses VIP umum sedang nonaktif.'));
+      if(x.limit>policy.globalDaily)panel.append(el('p','ax-quota-warning','Kuota mitra di atas batas total harian.'));
+      const accountSave=action('Simpan kuota mitra','ax-send');accountSave.onclick=()=>{try{const p={folder:x.folder,day:data.day,enabled:enabled.checked,daily:number(daily,'Kuota khusus',true),bonus:number(bonus,'Tambahan hari ini'),expected:x.config};if(!confirm('Simpan kuota '+x.name+'?'))return;perform(()=>post('quota-account',p),'Kuota mitra tersimpan.');}catch(e){showError(e.message);}};
+      panel.append(accountSave);
+      const req=x.request;
+      if(req){
+        const review=el('div','ax-quota-review');review.append(el('h4','','Permintaan tambahan'));
+        review.append(el('p','',req.status==='pending'?'Meminta '+format(req.amount)+' gambar.':req.status==='approved'?'Disetujui: '+format(req.granted)+' gambar '+(req.mode==='permanent'?'per hari.':'hari ini.'):'Ditolak.'));
+        if(req.status==='pending'){
+          const amount=field(review,'Jumlah disetujui','number',req.amount);
+          const decide=(decision)=>{try{const n=decision==='deny'?0:number(amount,'Jumlah disetujui');if(decision!=='deny'&&!n)throw Error('Jumlah persetujuan minimal 1.');if(!confirm(decision==='deny'?'Tolak permintaan ini?':'Setujui tambahan '+format(n)+' gambar '+(decision==='permanent'?'per hari?':'hari ini?')))return;perform(()=>post('quota-decision',{folder:x.folder,id:req.id,decision,amount:n}),'Keputusan tersimpan.');}catch(e){showError(e.message);}};
+          const actions=el('div','ax-quota-actions');
+          for(const [label,decision] of [['Setujui hari ini','temporary'],['Setujui permanen','permanent'],['Tolak','deny']]){const btn=action(label,decision==='deny'?'ax-secondary':'ax-send');btn.onclick=()=>decide(decision);actions.append(btn);}
+          review.append(actions,el('p','ax-note','Persetujuan menambah kuota akun, bukan menaikkan batas total secara otomatis.'));
+        }
+        panel.append(review);
+      }
+      body.append(panel);
+    }
+    try{const result=await visualFetch('policy',role,token);if(d.open)render(result);}
+    catch(e){if(d.open){body.replaceChildren(notice);showError(e.message);const retry=action('Muat ulang');retry.onclick=()=>perform(()=>visualFetch('policy',role,token),'Kuota diperbarui.');body.append(retry);}}
   }
   function mount(root,role,tokenProvider){
     if(!root)return;
@@ -169,7 +243,7 @@
     const resetRef=()=>{referenceSku='';referenceJob='';refNote.replaceChildren();};
     const chooseRef=(sku,job,label)=>{clearFile();referenceSku=sku||'';referenceJob=job||'';refNote.replaceChildren(el('span','',label));const remove=el('button','ax-copy','Hapus');remove.type='button';remove.onclick=resetRef;refNote.append(remove);mode.value='edit';input.focus();};
     visualTools.append(mode,size);
-    if(role==='admin'){const settings=el('button','ax-secondary ax-quota','Kuota');settings.type='button';settings.setAttribute('aria-label','Kuota gambar');settings.onclick=()=>openVisualPolicy(settings,role,token);visualTools.append(settings);}
+    if(role==='admin'||role==='vip'){const settings=el('button','ax-secondary ax-quota','Kuota');settings.type='button';settings.setAttribute('aria-label','Kuota gambar');settings.onclick=()=>openVisualPolicy(settings,role,token);visualTools.append(settings);}
     const bar=el('div','ax-composer'), preview=el('div','ax-preview'), input=el('textarea','ax-input'), attach=el('input'), add=el('button','ax-secondary','＋ Foto'), send=el('button','ax-send','Kirim'), stop=el('button','ax-secondary','Hentikan'), info=el('div','ax-note',role==='admin'?'Jangan kirim password atau data pembayaran.':'Jangan kirim password atau informasi pembayaran. Jawaban perlu diperiksa sebelum mengambil keputusan.');
     input.placeholder='Tulis pertanyaan…';input.maxLength=4000;input.rows=2;input.setAttribute('aria-label','Pertanyaan AINEX');attach.type='file';attach.accept='image/jpeg,image/png,image/webp,image/gif';attach.hidden=true;
     [add,send,stop].forEach(b=>b.type='button');stop.hidden=true;
@@ -180,7 +254,7 @@
         feed.scrollTop+=last.getBoundingClientRect().top-feed.getBoundingClientRect().top-10;
       }else feed.scrollTop=feed.scrollHeight;
     }
-    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const rendered=renderCatalogAnswer(msg.catalog);if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else renderText(content,msg.text);b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar hasil AI';img.addEventListener('load',()=>{if(role==='admin'&&feed.lastElementChild===b)scroll();},{once:true});b.append(img);if(msg.visualJob){const badge=el('small','ax-visual-label','Gambar AI • bukan foto resmi produk'),actions=el('div','ax-visual-actions');const view=el('button','ax-secondary','Lihat'),download=el('a','ax-secondary','Unduh'),edit=el('button','ax-secondary','Revisi'),variation=el('button','ax-secondary','Buat variasi');view.type=edit.type=variation.type='button';view.onclick=()=>visualPreview(url);download.href=url;download.download='ainex-'+msg.visualJob+'.jpg';edit.onclick=()=>chooseRef('',msg.visualJob,'Gambar AI sebelumnya');variation.onclick=()=>{chooseRef('',msg.visualJob,'Gambar AI sebelumnya');input.value='Buat variasi visual baru dari gambar ini, pertahankan objek utamanya.';};actions.append(view,download,edit,variation);b.append(badge,actions);}}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};if(role!=='admin'||!msg.visualJob||!msg.image)b.append(copy);}feed.append(b);return b;}
+    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const rendered=renderCatalogAnswer(msg.catalog);if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else renderText(content,msg.text);b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar hasil AI';img.addEventListener('load',()=>{if(role==='admin'&&feed.lastElementChild===b)scroll();},{once:true});b.append(img);if(msg.visualJob){const badge=el('small','ax-visual-label','Gambar AI • bukan foto resmi produk'),actions=el('div','ax-visual-actions');const view=el('button','ax-secondary','Lihat'),download=el('a','ax-secondary','Unduh'),edit=el('button','ax-secondary','Revisi'),variation=el('button','ax-secondary','Buat variasi');view.type=edit.type=variation.type='button';view.onclick=()=>visualPreview(url);download.href=url;download.download='ainex-'+msg.visualJob+'.jpg';edit.onclick=()=>chooseRef('',msg.visualJob,'Gambar AI sebelumnya');variation.onclick=()=>{chooseRef('',msg.visualJob,'Gambar AI sebelumnya');input.value='Buat variasi visual baru dari gambar ini, pertahankan objek utamanya.';};actions.append(view,download,edit,variation);b.append(badge,actions);}}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};if(role!=='admin'||!msg.visualJob||!msg.image)b.append(copy);if(['LIMIT','LOCKED'].includes(msg.visualCode)){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,token);b.append(quota);}}feed.append(b);return b;}
     function resetFeed(){feed.replaceChildren();if(!state.messages.length)feed.append(welcome);else state.messages.forEach(show);if(role==='admin')quick.hidden=state.messages.length>0;scroll();}
     function busy(on){state.busy=on;send.disabled=on;input.disabled=on;add.disabled=on;clear.disabled=on;mode.disabled=on;size.disabled=on;stop.hidden=!on;send.hidden=on;}
     function clearFile(){if(attachmentUrl)window.URL.revokeObjectURL(attachmentUrl);attachmentUrl=null;file=null;attach.value='';preview.replaceChildren();}
@@ -208,10 +282,10 @@
         if(!String(result.route||'').startsWith('workspace:')&&!String(result.route||'').startsWith('visual_'))state.rows=memory([...state.rows,{role:'user',content:q},{role:'assistant',content:result.reply}]);
         if(result.state&&Object.prototype.hasOwnProperty.call(result.state,"activeProduct")&&result.state.activeProduct===null)state.products=[];
         const active=result.state?.activeProduct;if(active)state.products=[...state.products,{sku:clipped(active.sku,120),name:clipped(active.name||active.nama,180)}].slice(-6);
-        const msg={role:"assistant",text:result.reply,catalog:result.product?{product:result.product,route:result.route}:null,image:result.image||null,visualJob:result.visualJob||null};
+        const msg={role:"assistant",text:result.reply,catalog:result.product?{product:result.product,route:result.route}:null,image:result.image||null,visualJob:result.visualJob||null,visualCode:result.visualCode||null};
         if(msg.visualJob){state.lastVisual=msg.visualJob;const older=state.messages.filter(x=>x.visualJob&&x.image);if(older.length>=4)for(const x of older.slice(0,older.length-3))x.image=null;}
         state.messages.push(msg);retry=null;pending.remove();resetFeed();
-      }catch(err){if(state.controller!==controller)return;pending.replaceChildren(el('span','',err.message||'Silakan coba lagi.'));const button=el('button','ax-copy',attempt.job?'Periksa hasil kembali':'Coba lagi');button.type='button';button.onclick=()=>{if(!retry)return;pending.remove();ask(retry.text,retry.photo,true);};pending.append(button);}
+      }catch(err){if(state.controller!==controller)return;pending.replaceChildren(el('span','',err.message||'Silakan coba lagi.'));const button=el('button','ax-copy',attempt.job?'Periksa hasil kembali':'Coba lagi');button.type='button';button.onclick=()=>{if(!retry)return;pending.remove();ask(retry.text,retry.photo,true);};pending.append(button);if(err.visualCode==='LIMIT'||err.visualCode==='LOCKED'){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,current);pending.append(quota);}}
       finally{if(state.controller===controller){state.controller=null;busy(false);scroll();}}
     }
     send.onclick=()=>ask(input.value.trim(),file);input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}};

@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {firestore,authorizeAudience} from './ainex-workspace.mjs';
 
 export const JOBS='imam_private_ainex_visual_jobs', COUNTERS='imam_private_ainex_visual_usage', POLICY='imam_private_ainex_visual_config';
@@ -12,7 +12,7 @@ export class VisualError extends Error{constructor(code,status=400){super(code);
 const MSG={
  LOCKED:'Pembuatan gambar belum diaktifkan untuk akun ini.',AUTH:'Sesi berakhir. Silakan masuk kembali.',FORBIDDEN:'Gambar tidak tersedia untuk akun ini.',
  LIMIT:'Kuota pembuatan gambar hari ini sudah habis. Coba kembali besok.',BUSY:'Masih ada gambar yang sedang diproses. Tunggu hingga selesai.',
- INPUT:'Permintaan gambar belum lengkap.',FORMAT:'Gunakan JPG, PNG, atau WebP maksimal 3 MB.',REFERENCE:'Foto referensi tidak tersedia. Lampirkan foto JPG, PNG, atau WebP.',
+ QUOTA_INPUT:'Masukkan kuota berupa bilangan bulat nonnegatif yang valid.',QUOTA_PENDING:'Permintaan kuota masih menunggu keputusan admin.',QUOTA_AVAILABLE:'Kuota masih tersedia.',QUOTA_STALE:'Data kuota sudah berubah atau kedaluwarsa. Muat ulang.',QUOTA_WAIT:'Tunggu sebentar sebelum mengajukan kembali.',INPUT:'Permintaan gambar belum lengkap.',FORMAT:'Gunakan JPG, PNG, atau WebP maksimal 3 MB.',REFERENCE:'Foto referensi tidak tersedia. Lampirkan foto JPG, PNG, atau WebP.',
  EXPIRED:'Gambar atau permintaan sudah kedaluwarsa.',PROVIDER:'Layanan gambar belum dapat menyelesaikan permintaan. Coba lagi nanti.',
  MODEL_CONFIG:'Model gambar belum dikonfigurasi dengan benar.',PROVIDER_ACCESS:'Akses atau kuota layanan gambar belum tersedia. Hubungi admin.',
  PROVIDER_POLICY:'Permintaan gambar tidak dapat diproses. Ubah deskripsi gambar.',STORAGE:'Penyimpanan gambar belum tersedia. Hubungi admin.',
@@ -24,35 +24,127 @@ export function fail(err){const code=err instanceof VisualError?err.code:'INTERN
 export function authenticate(request,role){const x=authorizeAudience(role,request.headers.get('authorization'));if(!x||!['admin','vip'].includes(x.role))throw new VisualError('AUTH',401);return {...x,owner:createHash('sha256').update(x.role+':'+(x.folder||'admin')).digest('hex')};}
 export function validId(id){if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))throw new VisualError('INPUT');return id.toLowerCase();}
 export function dayKey(now=Date.now()){return new Date(now+7*3600000).toISOString().slice(0,10);}
+// No arbitrary role ceiling; safe integer bounds preserve exact accounting.
+export const QUOTA_MAX=Number.MAX_SAFE_INTEGER;
+const quotaNumber=n=>Number.isSafeInteger(n)&&n>=0;
+const plusQuota=(a,b)=>{if(!quotaNumber(a)||!quotaNumber(b)||a>QUOTA_MAX-b)throw new VisualError('QUOTA_INPUT');return a+b;};
+const quotaInput=n=>{if(!quotaNumber(n))throw new VisualError('QUOTA_INPUT');return n;};
 export function policyView(value={}){
-  let p={...DEFAULT};for(const k of ['adminEnabled','vipEnabled'])if(typeof value[k]==='boolean')p[k]=value[k];
-  for(const [k,max] of [['adminDaily',30],['vipDaily',15],['globalDaily',100]])if(Number.isInteger(value[k])&&value[k]>=0&&value[k]<=max)p[k]=value[k];
+  const p={...DEFAULT};for(const k of ['adminEnabled','vipEnabled'])if(typeof value[k]==='boolean')p[k]=value[k];
+  for(const k of ['adminDaily','vipDaily','globalDaily'])if(quotaNumber(value[k]))p[k]=value[k];
   return p;
 }
-export function validatePolicy(value){for(const k of ['adminEnabled','vipEnabled'])if(typeof value?.[k]!=='boolean')throw new VisualError('INPUT');for(const [k,max] of [['adminDaily',30],['vipDaily',15],['globalDaily',100]])if(!Number.isInteger(value[k])||value[k]<0||value[k]>max)throw new VisualError('INPUT');return policyView(value);}
+export function validatePolicy(value){for(const k of ['adminEnabled','vipEnabled'])if(typeof value?.[k]!=='boolean')throw new VisualError('QUOTA_INPUT');for(const k of ['adminDaily','vipDaily','globalDaily'])quotaInput(value[k]);return policyView(value);}
 export async function visualStore(){const {getStore}=await import('@netlify/blobs');return getStore({name:'ainex-visual-r72',consistency:'strong'});}
-export function refs(db,identity,id,now=Date.now()){const day=dayKey(now);return {job:db.collection(JOBS).doc(id),policy:db.collection(POLICY).doc('policy'),global:db.collection(COUNTERS).doc(day+'_global'),account:db.collection(COUNTERS).doc(day+'_'+identity.owner),day};}
-const data=snap=>snap.exists?snap.data():null;
+const folderOK=f=>typeof f==='string'&&/^[a-z0-9][a-z0-9-]{1,64}$/.test(f);
+const ownerFor=folder=>createHash('sha256').update('vip:'+folder).digest('hex');
+export function refs(db,identity,id,now=Date.now()){
+  const day=dayKey(now),config=db.collection(POLICY);
+  return {job:db.collection(JOBS).doc(id),policy:config.doc('policy'),global:db.collection(COUNTERS).doc(day+'_global'),account:db.collection(COUNTERS).doc(day+'_'+identity.owner),override:identity.role==='vip'?config.doc('vip_'+identity.folder):null,request:identity.role==='vip'?config.doc('request_'+identity.folder):null,day};
+}
+const data=snap=>snap?.exists?snap.data():null;
+const countOf=v=>{if(v?.count===undefined)return 0;if(!quotaNumber(v.count))throw new VisualError('INTERNAL',503);return v.count;};
+function vipConfig(value,day){
+  return {enabled:value?.enabled!==false,daily:quotaNumber(value?.daily)?value.daily:null,bonus:value?.bonusDay===day&&quotaNumber(value?.bonus)?value.bonus:0};
+}
+export function effectiveQuota(policy,role,override,day){
+  const v=vipConfig(override,day),base=role==='admin'?policy.adminDaily:v.daily??policy.vipDaily;
+  return {enabled:policy[role+'Enabled']&&(role==='admin'||v.enabled),base,bonus:role==='vip'?v.bonus:0,limit:role==='vip'?Math.min(QUOTA_MAX,base+v.bonus):base};
+}
+function usageView(policy,identity,override,account,global,day){
+  const q=effectiveQuota(policy,identity.role,override,day),used=countOf(account),total=countOf(global);
+  return {enabled:masterEnabled()&&q.enabled,base:q.base,bonus:q.bonus,limit:q.limit,used,remaining:masterEnabled()&&q.enabled?Math.max(0,Math.min(q.limit-used,policy.globalDaily-total)):0,globalExhausted:total>=policy.globalDaily};
+}
 export async function policyStatus(db,identity,now=Date.now()){
   const r=refs(db,identity,'unused',now);
-  const [p,a,g]=await Promise.all([r.policy.get(),r.account.get(),r.global.get()]);
-  const policy=policyView(data(p)||{}),roleLimit=policy[identity.role+'Daily'],used=data(a)?.count||0,total=data(g)?.count||0;
-  return {master:masterEnabled(),enabled:masterEnabled()&&policy[identity.role+'Enabled'],remaining:Math.max(0,Math.min(roleLimit-used,policy.globalDaily-total)),day:r.day,...(identity.role==='admin'?{policy,used,total,model:modelName()}: {})};
+  const [p,a,g,o]=await Promise.all([r.policy.get(),r.account.get(),r.global.get(),r.override?.get()]);
+  const policy=policyView(data(p)||{});
+  return {master:masterEnabled(),...usageView(policy,identity,data(o),data(a),data(g),r.day),day:r.day,...(identity.role==='admin'?{policy,total:countOf(data(g)),model:modelName()}: {})};
+}
+function roster(){let accounts;try{accounts=JSON.parse(process.env.VIP_ACCOUNTS||'[]');}catch{throw new VisualError('INTERNAL',503);}
+  if(!Array.isArray(accounts))throw new VisualError('INTERNAL',503);
+  return [...new Map(accounts.filter(a=>folderOK(a?.folder)&&typeof a.nama==='string').map(a=>[a.folder,{folder:a.folder,name:a.nama.slice(0,180)}])).values()].sort((a,b)=>a.name.localeCompare(b.name,'id'));
+}
+function requireAdmin(identity){if(identity.role!=='admin')throw new VisualError('FORBIDDEN',403);}
+function targetVip(identity,folder){requireAdmin(identity);if(!folderOK(folder)||!roster().some(a=>a.folder===folder))throw new VisualError('QUOTA_INPUT');return {role:'vip',folder,owner:ownerFor(folder)};}
+function requestView(value,day){return value?.day===day?{id:value.id,status:value.status,amount:value.amount,granted:value.granted??0,mode:value.mode??null}:null;}
+function audit(db,tx,event,fields,now){tx.create(db.collection(POLICY).doc('audit_'+randomUUID()),{event,...fields,at:now,day:dayKey(now),actor:'admin'});}
+export async function quotaDashboard(db,identity,now=Date.now()){
+  const result=await policyStatus(db,identity,now),r=refs(db,identity,'unused',now);
+  if(identity.role==='vip'){result.request=requestView(data(await r.request.get()),r.day);return result;}
+  // Registry is the authoritative roster; never return passwords, usernames or tokens.
+  result.accounts=await Promise.all(roster().map(async item=>{
+    const v={role:'vip',folder:item.folder,owner:ownerFor(item.folder)},vr=refs(db,v,'unused',now);
+    const [o,a,q]=await Promise.all([vr.override.get(),vr.account.get(),vr.request.get()]);
+    const config=vipConfig(data(o),r.day),usage=usageView(result.policy,v,data(o),data(a),{count:result.total},r.day);
+    return {...item,config,...usage,request:requestView(data(q),r.day)};
+  }));
+  result.max=QUOTA_MAX;return result;
+}
+export async function saveQuotaPolicy(db,identity,value,now=Date.now()){
+  requireAdmin(identity);const policy=validatePolicy(value),r=refs(db,identity,'unused',now);
+  await db.runTransaction(async tx=>{const previous=policyView(data(await tx.get(r.policy))||{});tx.set(r.policy,policy);audit(db,tx,'policy',{previous,policy},now);});
+}
+export async function saveVipQuota(db,identity,value,now=Date.now()){
+  const v=targetVip(identity,value?.folder),r=refs(db,v,'unused',now);
+  if(typeof value.enabled!=='boolean'||!(value.daily===null||quotaNumber(value.daily)))throw new VisualError('QUOTA_INPUT');
+  quotaInput(value.bonus);if(value.day!==r.day)throw new VisualError('QUOTA_STALE',409);
+  await db.runTransaction(async tx=>{
+    const [p,o]=await Promise.all([tx.get(r.policy),tx.get(r.override)]),policy=policyView(data(p)||{});
+    const previous=vipConfig(data(o),r.day),next={enabled:value.enabled,daily:value.daily,bonus:value.bonus,bonusDay:r.day};
+    if(!value.expected||['enabled','daily','bonus'].some(k=>previous[k]!==value.expected[k]))throw new VisualError('QUOTA_STALE',409);
+    plusQuota(next.daily??policy.vipDaily,next.bonus);
+    tx.set(r.override,next);audit(db,tx,'vip_config',{folder:v.folder,previous,next},now);
+  });
+}
+export async function requestQuota(db,identity,value,now=Date.now()){
+  if(identity.role!=='vip')throw new VisualError('FORBIDDEN',403);
+  const amount=quotaInput(value?.amount);if(!amount)throw new VisualError('QUOTA_INPUT');
+  const r=refs(db,identity,'unused',now);
+  await db.runTransaction(async tx=>{
+    const [p,a,g,o,q]=await Promise.all([tx.get(r.policy),tx.get(r.account),tx.get(r.global),tx.get(r.override),tx.get(r.request)]);
+    const prev=data(q),current=requestView(prev,r.day);if(current?.status==='pending')return;
+    if(current&&now-(prev.updatedAt||0)<60000)throw new VisualError('QUOTA_WAIT',429);
+    const policy=policyView(data(p)||{}),u=usageView(policy,identity,data(o),data(a),data(g),r.day);
+    if(u.enabled&&u.remaining>0)throw new VisualError('QUOTA_AVAILABLE',409);
+    const next={id:randomUUID(),day:r.day,status:'pending',amount,createdAt:now,updatedAt:now};
+    tx.set(r.request,next);tx.create(db.collection(POLICY).doc('audit_'+randomUUID()),{event:'request',folder:identity.folder,request:next,actor:'vip',at:now,day:r.day});
+  });
+}
+export async function decideQuota(db,identity,value,now=Date.now()){
+  const v=targetVip(identity,value?.folder),r=refs(db,v,'unused',now),decision=value.decision;
+  if(!['deny','temporary','permanent'].includes(decision)||typeof value.id!=='string')throw new VisualError('QUOTA_INPUT');
+  const amount=decision==='deny'?0:quotaInput(value.amount);if(decision!=='deny'&&!amount)throw new VisualError('QUOTA_INPUT');
+  await db.runTransaction(async tx=>{
+    const [p,o,q]=await Promise.all([tx.get(r.policy),tx.get(r.override),tx.get(r.request)]),prev=data(q);
+    if(!prev||prev.id!==value.id||prev.day!==r.day)throw new VisualError('QUOTA_STALE',409);
+    if(prev.status!=='pending')throw new VisualError('QUOTA_STALE',409);
+    const policy=policyView(data(p)||{}),config=vipConfig(data(o),r.day);
+    if(decision!=='deny'){
+      const next={...config,bonusDay:r.day};
+      if(decision==='temporary')next.bonus=plusQuota(config.bonus,amount);
+      else next.daily=plusQuota(config.daily??policy.vipDaily,amount);
+      plusQuota(next.daily??policy.vipDaily,next.bonus);tx.set(r.override,next);
+    }
+    const result={...prev,status:decision==='deny'?'denied':'approved',granted:amount,mode:decision,updatedAt:now};
+    tx.set(r.request,result);audit(db,tx,'decision',{folder:v.folder,request:result},now);
+  });
 }
 export async function reserve(db,identity,id,details,now=Date.now()){
   const r=refs(db,identity,id,now);
   return db.runTransaction(async tx=>{
-    const [j,p,a,g]=await Promise.all([tx.get(r.job),tx.get(r.policy),tx.get(r.account),tx.get(r.global)]);
+    const [j,p,a,g,o]=await Promise.all([tx.get(r.job),tx.get(r.policy),tx.get(r.account),tx.get(r.global),r.override?tx.get(r.override):undefined]);
     const job=data(j);if(job){if(job.owner!==identity.owner)throw new VisualError('FORBIDDEN',403);return {job,existing:true};}
     const policy=policyView(data(p)||{}),account=data(a)||{},global=data(g)||{};
-    if(!masterEnabled()||!policy[identity.role+'Enabled'])throw new VisualError('LOCKED',403);
-    if((account.count||0)>=policy[identity.role+'Daily']||(global.count||0)>=policy.globalDaily)throw new VisualError('LIMIT',429);
+    const q=effectiveQuota(policy,identity.role,data(o),r.day);
+    if(!masterEnabled()||!q.enabled)throw new VisualError('LOCKED',403);
+    if(countOf(account)>=q.limit||countOf(global)>=policy.globalDaily)throw new VisualError('LIMIT',429);
     if(account.activeUntil>now)throw new VisualError('BUSY',409);
     const expiresAt=new Date(now+TTL);
     const next={owner:identity.owner,role:identity.role,accountKey:r.account.id,status:'preparing',createdAt:now,deadline:now+ACTIVE,expiresAt,mode:details.mode,size:details.size};
     tx.create(r.job,next);
-    tx.set(r.account,{count:(account.count||0)+1,activeJob:id,activeUntil:now+ACTIVE,expiresAt:new Date(now+3*TTL)},{merge:true});
-    tx.set(r.global,{count:(global.count||0)+1,expiresAt:new Date(now+3*TTL)},{merge:true});
+    tx.set(r.account,{count:countOf(account)+1,activeJob:id,activeUntil:now+ACTIVE,expiresAt:new Date(now+3*TTL)},{merge:true});
+    tx.set(r.global,{count:countOf(global)+1,expiresAt:new Date(now+3*TTL)},{merge:true});
     return {job:next,existing:false};
   });
 }

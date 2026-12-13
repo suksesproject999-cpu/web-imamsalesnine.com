@@ -1,18 +1,22 @@
-import {authenticate,validId,reply,fail,VisualError,dependencies,validateDetails,imageMime,ownedJob,reserve,finish,jobView,policyStatus,validatePolicy,POLICY,JOBS,LIMIT,modelName,masterEnabled} from './_shared/ainex-visual.mjs';
+import {authenticate,validId,reply,fail,VisualError,dependencies,validateDetails,imageMime,ownedJob,reserve,finish,jobView,quotaDashboard,saveQuotaPolicy,saveVipQuota,requestQuota,decideQuota,JOBS,LIMIT,modelName,masterEnabled} from './_shared/ainex-visual.mjs';
 
 export function makeVisualHandler(deps=dependencies){
  return async request=>{
   try{
    const url=new URL(request.url),action=url.searchParams.get('action')||'status',role=url.searchParams.get('audience')||'',identity=authenticate(request,role);
    const {db,store}=await deps();
-   if(action==='policy'){
-    if(request.method==='GET')return reply(await policyStatus(db,identity));
-    if(request.method!=='POST'||identity.role!=='admin')throw new VisualError('FORBIDDEN',403);
-    if(Number(request.headers.get('content-length')||0)>2048)throw new VisualError('INPUT',413);
-    const raw=await request.text();if(raw.length>2048)throw new VisualError('INPUT',413);
-    let parsed;try{parsed=JSON.parse(raw);}catch{throw new VisualError('INPUT');}
-    await db.collection(POLICY).doc('policy').set(validatePolicy(parsed));
-    return reply(await policyStatus(db,identity));
+   if(['policy','quota-account','quota-request','quota-decision'].includes(action)){
+    if(action==='policy'&&request.method==='GET')return reply(await quotaDashboard(db,identity));
+    if(request.method!=='POST'||(action==='quota-request'?identity.role!=='vip':identity.role!=='admin'))throw new VisualError('FORBIDDEN',403);
+    if(Number(request.headers.get('content-length')||0)>2048)throw new VisualError('QUOTA_INPUT',413);
+    const raw=await request.text();if(raw.length>2048)throw new VisualError('QUOTA_INPUT',413);
+    let parsed;try{parsed=JSON.parse(raw);}catch{throw new VisualError('QUOTA_INPUT');}
+    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new VisualError('QUOTA_INPUT');
+    if(action==='policy')await saveQuotaPolicy(db,identity,parsed);
+    else if(action==='quota-account')await saveVipQuota(db,identity,parsed);
+    else if(action==='quota-request')await requestQuota(db,identity,parsed);
+    else await decideQuota(db,identity,parsed);
+    return reply(await quotaDashboard(db,identity));
    }
    if(action==='start'){
     if(request.method!=='POST')throw new VisualError('INPUT',405);
