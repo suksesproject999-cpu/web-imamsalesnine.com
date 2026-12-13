@@ -7224,7 +7224,7 @@ body{background:var(--pb-bg);color:var(--pb-ink)}
 @media(max-width:420px){.pb-video-nav>button span{display:none}.pb-video-nav>button{min-width:44px}.pb-video-picks button{min-width:32px}.pb-video-card{padding:11px}.header .navbar{padding:0 12px}.header .menu a{padding:0 5px}.pb-hero h1{font-size:2.25rem}.pb-hero .pb-lead{font-size:.95rem}.pb-hero .pb-actions{gap:8px}.pb-hero .pb-actions .pb-btn{flex:1 1 130px;padding:10px 8px;font-size:.82rem;white-space:nowrap}.pb-section h2{font-size:1.5rem}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.header *, .pb-hero *, .pb-section *{transition:none;scroll-behavior:auto}}
 </style>
-</head>
+<script src="/js/ainex-r71.js?v=71"></script></head>
 <body>
 <a class="skip-link" href="#about">Lewati ke konten utama</a>
 <!-- =========================================================
@@ -7444,7 +7444,7 @@ document
 AINEX
 
 </h2>
-<button aria-label="Tutup NEXAI" class="ai-close" title="Tutup" type="button">
+<button type="button" id="ainexNewConversation" aria-label="Percakapan baru" title="Percakapan baru" style="margin-left:auto;background:transparent;border:0;color:inherit;padding:8px;cursor:pointer"><i class="fa-solid fa-rotate-right"></i></button><button aria-label="Tutup NEXAI" class="ai-close" title="Tutup" type="button">
 <i class="fa-solid fa-xmark"></i>
 </button>
 </div>
@@ -7522,7 +7522,7 @@ AINEX
 </div>
 </div>
 <div class="ai-input-row">
-<input id="aiInput" placeholder="Tulis pertanyaan..." type="text">
+<input id="aiInput" maxlength="4000" placeholder="Tulis pertanyaan..." type="text">
 <button onclick="sendAI()" type="button">
             Kirim Pesan
         </button>
@@ -9299,6 +9299,11 @@ let imamMode =
     sessionStorage.getItem("imamMode") === "1";
 
 let aiRequestBusy = false;
+document.getElementById("ainexNewConversation")?.addEventListener("click",()=>{
+  if(aiRequestBusy)return;
+  aiConversationHistory=[];aiProductMemory=[];nexaiHybridState={};imamMode=false;sessionStorage.removeItem("imamMode");saveAIHistory();
+  const box=document.getElementById("aiMessages");if(box)box.textContent="Percakapan baru. Silakan tanyakan produk atau kebutuhan kendaraan Anda.";
+});
 
 
 // ==========================================
@@ -9666,11 +9671,7 @@ function renderNexaiActiveProductCard(data){
                 : (local.varian || ""),
 
         "Harga":
-            formatNexaiPrice(
-                local.harga_promo ||
-                local.harga ||
-                ""
-            ),
+            "Cek harga aktual di ImamStore",
 
         "Deskripsi":
             local.deskripsi || "",
@@ -9797,7 +9798,7 @@ async function revealNexaiAnswer(node, html, startedAt){
         await nexaiWait(minimumThinkingMs - elapsed);
     }
 
-    node.innerHTML = `<div class="nexai-answer-reveal">${html}</div>`;
+    node.innerHTML = `<div class="nexai-answer-reveal">${window.AinexR71.cleanHTML(html)}</div>`;
 
     const reveal = node.querySelector(".nexai-answer-reveal");
 
@@ -9964,9 +9965,7 @@ async function sendAI(){
         // Hanya history ringkas.
         formData.append(
             "memory",
-            JSON.stringify(
-                aiConversationHistory.slice(-8)
-            )
+            JSON.stringify(window.AinexR71.memory(aiConversationHistory))
         );
 
 
@@ -9986,48 +9985,7 @@ async function sendAI(){
         );
 
 
-        const res =
-            await fetch(
-                "/.netlify/functions/chat",
-                {
-                    method:"POST",
-                    body:formData
-                }
-            );
-
-
-        const rawResponse =
-            await res.text();
-
-
-        let data;
-
-        try{
-
-            data =
-                JSON.parse(
-                    rawResponse
-                );
-
-        }catch(error){
-
-            throw new Error(
-                `Server mengembalikan response bukan JSON. HTTP ${res.status}`
-            );
-
-        }
-
-
-        if(!res.ok){
-
-            throw new Error(
-                data?.error ||
-                data?.message ||
-                `HTTP ${res.status}`
-            );
-
-        }
-
+        const data = await window.AinexR71.request(formData);
 
         // ==========================================
         // STATE RESMI DARI BACKEND

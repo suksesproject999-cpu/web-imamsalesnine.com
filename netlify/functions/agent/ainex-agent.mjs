@@ -50,7 +50,7 @@ async function getConfig(){
   if(configCache.value&&now-configCache.at<TTL)return configCache.value;
   const fallback={enabled:process.env.AINEX_AGENT_ENABLED==="1",mode:process.env.AINEX_AGENT_MODE||"hybrid",monitor:true};
   try{
-    const r=await fetch(docUrl("agent_control"));
+    const r=await fetch(docUrl("agent_control"),{signal:AbortSignal.timeout(2500)});
     if(!r.ok){configCache={value:fallback,at:now};return fallback}
     const cfg={...fallback,...decodeDoc(await r.json())};
     cfg.enabled=cfg.enabled===true;
@@ -67,7 +67,7 @@ async function getConfig(){
 async function updateMetrics(delta){
   try{
     let prev={};
-    const r=await fetch(docUrl("agent_metrics"));
+    const r=await fetch(docUrl("agent_metrics"),{signal:AbortSignal.timeout(2500)});
     if(r.ok)prev=decodeDoc(await r.json());
     const next={
       requests:Number(prev.requests||0)+Number(delta.requests||0),
@@ -87,6 +87,7 @@ async function updateMetrics(delta){
     const fields={};for(const[k,v]of Object.entries(next))fields[k]=fv(v);
     await fetch(docUrl("agent_metrics"),{
       method:"PATCH",
+      signal:AbortSignal.timeout(2500),
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({fields})
     });
@@ -981,9 +982,11 @@ ${ctx.route?.type||""}`;
     for(let round=0;round<2;round++){
       const r=await fetch("https://api.openai.com/v1/responses",{
         method:"POST",
+        signal:AbortSignal.timeout(18000),
         headers:{"Content-Type":"application/json","Authorization":`Bearer ${process.env.OPENAI_API_KEY}`},
         body:JSON.stringify({
           model:MODEL,
+          store:false,
           instructions,
           input,
           tools:tools(),
