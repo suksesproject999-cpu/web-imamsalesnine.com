@@ -1,6 +1,7 @@
 /* R71: verified audiences and deterministic, read-only summaries. Never forward private documents to an AI model. */
 import jwt from 'jsonwebtoken';
-import admin from 'firebase-admin';
+import {initializeApp,getApps,cert as firebaseCert} from 'firebase-admin/app';
+import {getFirestore} from 'firebase-admin/firestore';
 export function authorizeAudience(role,header,env=process.env,now=Date.now()){
   if(!role||role==='public')return {role:'public'};
   if(!['admin','vip'].includes(role))return null;
@@ -19,6 +20,8 @@ let db;
 export function firestore(){
   if(db)return db;
   const projectId='apin-web',env=process.env;
+  const existing=getApps().find(a=>a.name==='ainex-r71');
+  if(existing){if(existing.options.projectId!==projectId)throw Error('PROJECT_MISMATCH');db=getFirestore(existing);return db;}
   let cert;
   if(env.FIREBASE_PROJECT_ID&&env.FIREBASE_CLIENT_EMAIL&&env.FIREBASE_PRIVATE_KEY){
     if(env.FIREBASE_PROJECT_ID!==projectId)throw Error('PROJECT_MISMATCH');
@@ -26,8 +29,8 @@ export function firestore(){
   }else if(env.FIREBASE_SERVICE_ACCOUNT_JSON){
     cert=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);if(cert.project_id!==projectId)throw Error('PROJECT_MISMATCH');
   }else throw Error('NOT_CONFIGURED');
-  const app=admin.apps.find(a=>a.name==='ainex-r71')||admin.initializeApp({credential:admin.credential.cert(cert),projectId},'ainex-r71');
-  db=app.firestore();return db;
+  const app=initializeApp({credential:firebaseCert(cert),projectId},'ainex-r71');
+  db=getFirestore(app);return db;
 }
 export function visible(p){return p&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&p.hidden!==true&&p.public!==false&&!['nonaktif','draft','private','unpublished','deleted','archived','hidden','inactive','pending'].includes(String(p.status||'').trim().toLowerCase())&&!['private','hidden','draft','unpublished'].includes(String(p.visibility||'').trim().toLowerCase());}
 export function safePublic(p){

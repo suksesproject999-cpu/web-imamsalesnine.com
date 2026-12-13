@@ -1,3 +1,4 @@
+import {mergeCatalog,projectCatalog,variantLabels,specsView,photoUrl,productKey,priceLabel,availabilityLabel,rupiahLabel} from './_shared/ainex-catalog.mjs';
 import {authorizeAudience,firestore,visible,safePublic,deadline,workspaceIntent,workspaceSummary} from './_shared/ainex-workspace.mjs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -131,17 +132,24 @@ async function loadSeedProducts(){
   return productCache;
 }
 
-let mergedCache=null,mergedAt=0;
+let mergedCache=null,mergedAt=0,blockedKnowledge=new Set();
 async function loadProducts(){
-  const now=Date.now();if(mergedCache&&now-mergedAt<PRODUCT_TTL)return mergedCache;
-  const seed=await loadSeedProducts();let rows=seed;
-  try{
-    const snap=await deadline(firestore().collection("cms_products").get(),4500);
-    const byId=new Map(seed.map(p=>[String(p.id??p.sku??p.nama),p]));
-    for(const doc of snap.docs){const item=doc.data(),id=String(item.id??doc.id);byId.set(id,{...byId.get(id),...item,id});}
-    rows=[...byId.values()];productCacheSource="cms+catalog";
-  }catch{productCacheSource=productCacheSource==="remote"?"catalog_snapshot":productCacheSource;}
-  mergedCache=rows.filter(visible).map(safePublic);mergedAt=now;return mergedCache;
+  const now=Date.now();
+  if(!mergedCache||now-mergedAt>=PRODUCT_TTL){
+    const seed=await loadSeedProducts();
+    try{
+      const snap=await deadline(firestore().collection("cms_products").limit(2001).get(),4500);
+      if(snap.docs.length>2000)throw Error("CMS_LIMIT");
+      mergedCache=mergeCatalog(seed,snap.docs);productCacheSource="cms+catalog";
+    }catch{
+      // Never label old seed price as current. Keep previous visibility filter
+      // when a previously successful CMS read becomes temporarily unavailable.
+      mergedCache=mergedCache?mergedCache.map(r=>({...r,direct:false})):mergeCatalog(seed,[]);
+      productCacheSource=productCacheSource==="remote"?"catalog_snapshot":productCacheSource==="cms+catalog"?"cms_snapshot":productCacheSource;
+    }
+    mergedAt=now;
+  }
+  const result=projectCatalog(mergedCache,now);blockedKnowledge=result.blocked;return result.rows;
 }
 function boundedMemory(value){const rows=safeParse(value,[]);return Array.isArray(rows)?rows.filter(x=>x&&["user","assistant"].includes(x.role)&&typeof x.content==="string").slice(-8).map(x=>({role:x.role,content:x.content.slice(0,4000)})):[];}
 function boundedProducts(value){const rows=safeParse(value,[]);return Array.isArray(rows)?rows.filter(x=>x&&typeof x==="object").slice(-6).map(x=>({sku:String(x.sku||"").slice(0,120),name:String(x.name||x.nama||"").slice(0,180)})):[];}
@@ -174,10 +182,10 @@ function pSku(p){return p?.sku||p?.kode||"";}
 function pBrand(p){return p?.brand||p?.subbrand||"";}
 function pCategory(p){return p?.kategori||p?.category||"";}
 function pDescription(p){return p?.deskripsi||p?.description||"";}
-function pVariants(p){return arr(p?.varian||p?.variants);}
-function pPrice(p){return money(p?.harga_promo??p?.promo_price??p?.harga??p?.price??"");}
-function pRegularPrice(p){return money(p?.harga_normal??p?.regular_price??p?.harga?.normal??"");}
-function pStock(p){return stockText(p?.stok??p?.stock??p?.availability??"");}
+function pVariants(p){return variantLabels(p?.varian??p?.variants);}
+function pPrice(p){return priceLabel(p?.__ainexCatalog?.commercial);}
+function pRegularPrice(){return "";}
+function pStock(p){return availabilityLabel(p?.__ainexCatalog?.commercial);}
 function pImage(p){return p?.visual?.foto_utama||p?.visual?.main||p?.gambar||p?.image||p?.foto||p?.foto_utama||"";}
 function pFullPage(p){return p?.visual?.full_page||p?.full_page||"";}
 function pCatalogPage(p){return p?.visual?.catalog_page||p?.catalog_page||"";}
@@ -245,11 +253,16 @@ function productPayload(p){
 
   const catalogDescription=k?.catalog?.description||"";
   const catalogFeatures=Array.isArray(k?.catalog?.features)?k.catalog.features:[];
-  const catalogSpecs=k?.catalog?.specifications||{};
+  const catalogSpecs=specsView(k?.catalog?.specifications);
+  const cmsSpecs=specsView(p?.spesifikasi);
+  const specifications={...catalogSpecs};for(const [key,value] of Object.entries(cmsSpecs)){const equivalent=Object.keys(specifications).find(k=>normalize(k)===normalize(key));specifications[equivalent||key]=value;}
+  const catalog=p?.__ainexCatalog;
+  const visualMain=photoUrl(pImage(p),p.id)||photoUrl(k?.visual?.main,p.id);
+  const additional=[...new Set([...(p?.visual?.additional||[]),...(k?.visual?.additional||[])].map(v=>photoUrl(v,p.id)).filter(v=>v&&v!==visualMain))].slice(0,6);
 
   return{
     product_id:k?.product_id||null,
-    name:k?.identity?.name||pName(p),
+    name:catalog?.source==="cms"?pName(p):(k?.identity?.name||pName(p)),
     sku:pSku(p)||k?.identity?.sku||"",
     brand:pBrand(p)||k?.brand?.subbrand||k?.brand?.master||"",
     master_brand:"Nine Autoseries",
@@ -257,11 +270,14 @@ function productPayload(p){
     category:pCategory(p)||k?.classification?.category||"",
     description:catalogDescription||pDescription(p)||"",
     features:catalogFeatures.length?catalogFeatures:arr(p?.keunggulan||p?.features),
-    specifications:Object.keys(catalogSpecs).length?catalogSpecs:(p?.spesifikasi&&typeof p.spesifikasi==="object"?p.spesifikasi:{}),
+    specifications,
     function:k?.classification?.function||catalogSpecs["Fungsi"]||"",
     application:k?.classification?.application||catalogSpecs["Cocok untuk"]||"",
     socket:k?.compatibility?.socket||catalogSpecs["Soket"]||catalogSpecs["Tipe Soket"]||"",
-    variants:[...new Set([...(k?.variants||[]),...pVariants(p)])],
+    variants:catalog?.variantsAuthoritative?pVariants(p):variantLabels([...pVariants(p),...(k?.variants||[])]),
+    offers:catalog?.commercial?.offers||[],
+    store_url:catalog?.storeUrl||"https://store.imamsales.com/",
+    price_checked_at:catalog?.commercial?.checkedAt||null,
     price:pPrice(p),
     regular_price:pRegularPrice(p),
     stock:pStock(p),
@@ -269,13 +285,14 @@ function productPayload(p){
     catalog_page:k?.catalog?.page||pCatalogPage(p)||null,
     raw_catalog_text:k?.catalog?.raw_text||"",
     visual:{
-      main:k?.visual?.main||pImage(p),
-      additional:k?.visual?.additional||[],
-      full_page:k?.visual?.full_page||pFullPage(p)
+      main:visualMain,
+      additional,
+      full_page:photoUrl(pFullPage(p),p.id)||photoUrl(k?.visual?.full_page,p.id)
     },
     source_status:{
       catalog_verified:k?.catalog?.verified===true,
-      live_commercial:!!(pPrice(p)||pStock(p)),
+      live_commercial:!!catalog?.commercial,
+      catalog_source:catalog?.source||"knowledge_center",
       visual_verified:!!(k?.visual?.main||k?.visual?.full_page)
     }
   };
@@ -307,7 +324,7 @@ function unifiedProducts(liveProducts){
     const name = k?.identity?.name || "";
     const key = compact(sku || name);
 
-    if(!key || seen.has(key)) continue;
+    if(!key || seen.has(key) || blockedKnowledge.has(key)) continue;
 
     const lp = liveForKnowledge(k);
 
@@ -1068,7 +1085,7 @@ function productInfoCandidate(products,message){
 function productInfoResponse(product,type){
   const lifecycle=lifecycleForProduct(product);
   if(lifecycle.status==="hidden")return {reply:"Produk yang dimaksud tidak tersedia untuk ditampilkan.",image:null,route:"product_hidden",usedAI:false,usedWeb:false,state:{activeProduct:null}};
-  return {reply:withLifecycleNotice(direct(type,product),product),image:null,route:type,usedAI:false,usedWeb:false,product:{...productPayload(product),lifecycle},state:{activeProduct:{name:pName(product),nama:pName(product),sku:pSku(product),gambar:pImage(product)},vehicle:null}};
+  return {reply:withLifecycleNotice(direct(type,product),product),image:null,route:type,usedAI:false,usedWeb:false,product:{...productPayload(product),lifecycle},state:{activeProduct:{name:pName(product),nama:pName(product),sku:pSku(product),gambar:productPayload(product).visual.main},vehicle:null}};
 }
 function productMemoryForTurn(products,memory,active){
   // Older productMemory is useful only if the last topic was that product.
@@ -1155,7 +1172,7 @@ function smalltalk(message){const m=normalize(message);if(/^broo*$/.test(m))retu
 function specText(x){const e=Object.entries(x.specifications||{});return e.length?[x.name,"Spesifikasi resmi:",...e.map(([k,v])=>`- ${k}: ${Array.isArray(v)?v.join(", "):v}`)].join("\n"):`${x.name}\nSpesifikasi teknis belum tersedia pada katalog resmi.`;}
 function direct(type,p){
   const x=productPayload(p);
-  if(type==="product_price"){if(!x.price)return x.name+"\nHarga aktual mengikuti varian dan promo di ImamStore: https://store.imamsales.com/";const r=[x.name];if(x.regular_price&&x.price&&x.regular_price!==x.price){r.push(`Harga normal: ${x.regular_price}`,`Harga promo: ${x.price}`);}else r.push(`Harga: ${x.price||"Belum tersedia"}`);if(x.stock!=="")r.push(`Stok: ${x.stock}`);return r.join("\n");}
+  if(type==="product_price"){const r=[x.name];if(!x.price)return r.concat("Harga terkini belum dapat diverifikasi dari CMS. Periksa harga varian dan promo di "+x.store_url).join("\n");r.push("Harga publik saat diperiksa: "+x.price);if(x.offers.length>1)for(const o of x.offers)if(o.label)r.push("- "+o.label+": "+rupiahLabel(o.price));r.push("Harga dapat berubah mengikuti promo, varian dan checkout: "+x.store_url);return r.join("\n");}
   if(type==="product_stock")return `${x.name}\nStok: ${x.stock||"Periksa stok berdasarkan varian dan gudang di https://store.imamsales.com/"}`;
   if(type==="product_photo")return`${x.name}\nGambar: ${x.visual.main||"Foto resmi belum tersedia"}`;
   if(type==="product_gallery")return[x.name,"Galeri resmi:",x.visual.main?`- ${x.visual.main}`:"",...(x.visual.additional||[]).map(v=>`- ${v}`)].filter(Boolean).join("\n");
@@ -1764,6 +1781,9 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
   if(event.httpMethod==="GET"&&String(event.queryStringParameters?.health||"")==="1")return response(200,{status:"ok",productCount:products.length,identityCoverage:identityCoverageStats(liveProducts,products),knowledgeCenterProducts:(knowledgeDB.products||[]).length,knowledgeQuality:{catalogVerified:(knowledgeDB.products||[]).filter(x=>x.catalog?.verified).length,descriptions:(knowledgeDB.products||[]).filter(x=>x.catalog?.description).length,specs:(knowledgeDB.products||[]).filter(x=>Object.keys(x.catalog?.specifications||{}).length).length,visuals:(knowledgeDB.products||[]).filter(x=>x.visual?.main).length},masterBrand:brandDB.master_brand,subbrands:brandDB.subbrands,runtimeEngine:fs.existsSync(RUNTIME_ENGINE_FILE),
     diagnostic:{
       catalogSource:productCacheSource,
+      cmsCatalogProducts:liveProducts.filter(p=>p.__ainexCatalog?.source==="cms").length,
+      verifiedPriceProducts:liveProducts.filter(p=>!!p.__ainexCatalog?.commercial).length,
+      catalogOnlyProducts:liveProducts.filter(p=>p.__ainexCatalog?.source==="seed").length,
       openaiConfigured:!!process.env.OPENAI_API_KEY,
       knowledgeCenterFound:fs.existsSync(assetFile("data","product_knowledge_center.json")),
       ainexSystemVersion:ainexSystem.VERSION||"off",
