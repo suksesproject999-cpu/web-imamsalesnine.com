@@ -29,7 +29,7 @@
     if(window.marked?.parse)target.innerHTML=cleanHTML(window.marked.parse(String(reply||'')));
     else {target.style.whiteSpace="pre-wrap";target.textContent=String(reply||'');}
   }
-  async function request(form,{token,signal}={}){
+  async function chatRequest(form,{token,signal}={}){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
     const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
     try{
@@ -40,6 +40,60 @@
       return data;
     }catch(err){if(controller.signal.aborted)throw new Error('Permintaan dihentikan atau melewati batas waktu.');throw err;}
     finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+  }
+  // R72: paid visual jobs are accepted once, processed asynchronously, and fetched
+  // through an authenticated endpoint. Polling cancellation does not cancel a provider job.
+  const visualEndpoint='/.netlify/functions/ainex-visual';
+  const visualWorker='/.netlify/functions/ainex-visual-worker-background';
+  async function visualFetch(action,role,token,options={},id=''){
+    const url=visualEndpoint+'?action='+encodeURIComponent(action)+'&audience='+encodeURIComponent(role)+(id?'&id='+encodeURIComponent(id):'');
+    const headers={...(options.headers||{}),Authorization:'Bearer '+token};
+    const res=await fetch(url,{...options,headers,cache:'no-store'});
+    if(!res.ok){let error;try{error=await res.json();}catch{}const e=new Error(error?.reply||'Layanan gambar belum tersedia.');e.visualCode=error?.error||'NETWORK';throw e;}
+    return action==='image'?res.blob():res.json();
+  }
+  function pause(ms,signal){return new Promise((resolve,reject)=>{if(signal?.aborted){reject(new Error('Pemeriksaan dihentikan.'));return;}const done=()=>{signal?.removeEventListener('abort',abort);resolve();},timer=setTimeout(done,ms),abort=()=>{clearTimeout(timer);reject(new Error('Pemeriksaan dihentikan.'));};signal?.addEventListener('abort',abort,{once:true});});}
+  function dataUrl(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(blob);});}
+  async function kickVisual(role,token,id,signal){
+    const res=await fetch(visualWorker+'?audience='+encodeURIComponent(role),{method:'POST',body:JSON.stringify({id}),headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},signal,cache:'no-store'});
+    if(!res.ok)throw new Error('Pekerjaan belum bisa diteruskan. Coba periksa hasil kembali.');
+  }
+  async function resumeVisual(role,token,id,{signal,onProgress}={}){
+    let lastKick=0,attempt=0;
+    for(;;){
+      if(signal?.aborted)throw new Error('Pemeriksaan dihentikan. Pembuatan gambar mungkin masih berjalan.');
+      const job=await visualFetch('status',role,token,{signal},id);
+      if(job.status==='done'){
+        const image=await dataUrl(await visualFetch('image',role,token,{signal},id));
+        if(!safeUrl(image,true))throw new Error('Gambar belum dapat ditampilkan.');
+        return {reply:'Gambar AI berhasil dibuat.',route:'visual_done',image,visualJob:id,usedAI:true};
+      }
+      if(job.status==='failed')return {reply:job.reply||'Gambar belum berhasil dibuat.',route:'visual_failed',usedAI:false};
+      if(job.status==='queued'&&Date.now()-lastKick>30000){await kickVisual(role,token,id,signal);lastKick=Date.now();}
+      onProgress?.(job.status==='running'?'Sedang membuat gambar…':'Menyiapkan pekerjaan gambar…');
+      if(++attempt>140)throw new Error('Pekerjaan belum selesai. Periksa hasil kembali tanpa membuat permintaan baru.');
+      await pause(attempt<5?2500:5000,signal);
+    }
+  }
+  async function request(form,opts={}){
+    const result=await chatRequest(form,opts);
+    if(!result.visualAction)return result;
+    const role=String(form.get('audience')||'public'),token=opts.token;
+    if(!token||!['admin','vip'].includes(role))return {reply:'Pembuatan gambar memerlukan akun VIP atau admin.',route:'visual_locked'};
+    const f=new FormData();const id=window.crypto.randomUUID();f.set('id',id);f.set('message',String(form.get('message')||''));f.set('mode',result.visualAction);f.set('size',String(form.get('visualSize')||'square'));
+    const image=form.get('image'),source=form.get('sourceJob'),sku=form.get('referenceSku');
+    if(image)f.set('image',image);
+    else if(sku)f.set('referenceSku',String(sku));
+    else if(source&&result.visualAction==='edit')f.set('sourceJob',String(source));
+    else if(result.referenceSku)f.set('referenceSku',String(result.referenceSku));
+    opts.onProgress?.('Menyiapkan pekerjaan gambar…');
+    opts.onJob?.(id);
+    try{await visualFetch('start',role,token,{method:'POST',body:f,signal:opts.signal});}
+    catch(e){if(e.visualCode&&!['NETWORK','INTERNAL'].includes(e.visualCode)){opts.onJob?.(null);return {reply:e.message,route:'visual_failed',usedAI:false};}throw e;}
+    return resumeVisual(role,token,id,opts);
+  }
+  function visualPreview(url){
+    const dialog=el('dialog','ax-visual-dialog'),close=el('button','ax-secondary','Tutup'),img=el('img','ax-visual-full');close.type='button';img.src=url;img.alt='Pratinjau gambar AI';dialog.append(close,img);document.body.append(dialog);close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});if(dialog.showModal)dialog.showModal();else{dialog.remove();const a=el('a');a.href=url;a.download='ainex.jpg';a.click();}
   }
   function el(tag,cls,txt){const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;return x;}
   const catalogRoutes=new Set(['product_price','product_stock','product_variant','product_photo','product_gallery','product_photo_spec','product_spec','product_detail','product_full','catalog_page','product_features','product_description']);
@@ -78,12 +132,26 @@
   }
   // Works for both DOM-rendered workspace and sanitized HTML on public web.
   document.addEventListener('error',event=>{const img=event.target;if(!img?.classList?.contains('ax-catalog-photo'))return;let urls=[];try{urls=JSON.parse(img.getAttribute('data-ax-fallback')||'[]');}catch{}const next=urls.shift();if(next&&safeUrl(next,true)){img.setAttribute('data-ax-fallback',JSON.stringify(urls));img.src=next;}else img.replaceWith(el('p','ax-catalog-note','Foto tidak dapat dimuat. Buka produk di ImamStore.'));},true);
+  async function openVisualPolicy(button,role,token){
+    button.disabled=true;const d=el('dialog','ax-visual-dialog ax-policy-dialog'),title=el('h3','','Pengaturan gambar AI'),body=el('div','ax-policy-body','Memuat…'),close=el('button','ax-secondary','Tutup');
+    close.type='button';d.append(title,body,close);document.body.append(d);d.addEventListener('close',()=>{d.remove();button.disabled=false;},{once:true});close.onclick=()=>d.close();
+    if(!d.showModal){d.remove();button.disabled=false;return;}d.showModal();
+    try{
+      const data=await visualFetch('policy',role,token);if(!d.open)return;body.replaceChildren();
+      const summary=el('p','',data.master?'Mesin aktif. Penggunaan hari ini: '+data.total+'/'+data.policy.globalDaily+' permintaan.':'Mesin belum aktif. Hubungi pengelola konfigurasi Netlify.');body.append(summary);
+      const fields={};for(const [k,label,type,max] of [['adminEnabled','Aktifkan Admin','checkbox'],['vipEnabled','Aktifkan VIP','checkbox'],['adminDaily','Kuota harian Admin','number',30],['vipDaily','Kuota harian per mitra','number',15],['globalDaily','Batas total harian','number',100]]){
+        const row=el('label','ax-policy-row',label),input=el('input');input.type=type;if(type==='checkbox')input.checked=data.policy[k];else{input.min='0';input.max=String(max);input.step='1';input.value=String(data.policy[k]);}fields[k]=input;row.append(input);body.append(row);
+      }
+      const note=el('p','ax-note','Kuota dihitung sejak pekerjaan diterima. Reset pukul 00.00 WIB. Akses publik selalu terkunci.');const save=el('button','ax-send','Simpan pengaturan');save.type='button';body.append(note,save);
+      save.onclick=async()=>{save.disabled=true;try{const p={};for(const [k,v] of Object.entries(fields)){if(v.type==='number'&&(!v.checkValidity()||v.value===''))throw new Error('Masukkan batas kuota yang valid.');p[k]=v.type==='checkbox'?v.checked:Number(v.value);}const result=await visualFetch('policy',role,token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});summary.textContent='Tersimpan. Penggunaan hari ini: '+result.total+'/'+result.policy.globalDaily+' permintaan.';}catch(e){summary.textContent=e.message;}finally{save.disabled=false;}};
+    }catch(e){body.textContent=e.message;}
+  }
   function mount(root,role,tokenProvider){
     if(!root)return;
     let token;try{token=tokenProvider();}catch{}
     const key=role+':'+(token||'');
     // One memory per current authenticated session; no localStorage, no cross-account context.
-    if(!histories.has(key)){histories.clear();histories.set(key,{rows:[],products:[],messages:[],busy:false});}
+    if(!histories.has(key)){histories.clear();histories.set(key,{rows:[],products:[],messages:[],busy:false,lastVisual:null});}
     const state=histories.get(key);
     if(state.controller)state.controller.abort();state.controller=null;state.busy=false;
     root.replaceChildren();root.classList.add('ainex-workspace');
@@ -93,39 +161,57 @@
     const quick=el('div','ax-quick'), welcome=el('div','ax-welcome');
     welcome.append(el('h3','','Apa yang bisa AINEX bantu?'),el('p','',role==='admin'?'Tinjau ringkasan katalog dan dokumen operasional, atau konsultasikan produk dan kendaraan.':'Lihat ringkasan dokumen akun Anda atau konsultasikan produk dan kendaraan.'));
     const suggestions=role==='admin'?['Ringkasan katalog','Ringkasan dokumen','Rekomendasi lampu Honda Vario 125']:['Ringkasan dokumen saya','Spesifikasi produk Z2','Rekomendasi lampu Honda Vario 125'];
+    const visualTools=el('div','ax-visual-tools'),mode=el('select','ax-visual-select'),size=el('select','ax-visual-select'),refNote=el('div','ax-visual-ref');
+    mode.setAttribute('aria-label','Mode AINEX');size.setAttribute('aria-label','Ukuran gambar');
+    for(const [v,t] of [['','Chat otomatis'],['generate','Buat gambar'],['edit','Edit gambar']]){const o=el('option','',t);o.value=v;mode.append(o);}
+    for(const [v,t] of [['square','Persegi'],['portrait','Potret'],['landscape','Landscape']]){const o=el('option','',t);o.value=v;size.append(o);}
+    let referenceSku='',referenceJob='';
+    const resetRef=()=>{referenceSku='';referenceJob='';refNote.replaceChildren();};
+    const chooseRef=(sku,job,label)=>{clearFile();referenceSku=sku||'';referenceJob=job||'';refNote.replaceChildren(el('span','',label));const remove=el('button','ax-copy','Hapus');remove.type='button';remove.onclick=resetRef;refNote.append(remove);mode.value='edit';input.focus();};
+    visualTools.append(mode,size);
+    if(role==='admin'){const settings=el('button','ax-secondary','Kuota gambar');settings.type='button';settings.onclick=()=>openVisualPolicy(settings,role,token);visualTools.append(settings);}
     const bar=el('div','ax-composer'), preview=el('div','ax-preview'), input=el('textarea','ax-input'), attach=el('input'), add=el('button','ax-secondary','＋ Foto'), send=el('button','ax-send','Kirim'), stop=el('button','ax-secondary','Hentikan'), info=el('div','ax-note','Jangan kirim password atau informasi pembayaran. Jawaban perlu diperiksa sebelum mengambil keputusan.');
     input.placeholder='Tulis pertanyaan…';input.maxLength=4000;input.rows=2;input.setAttribute('aria-label','Pertanyaan AINEX');attach.type='file';attach.accept='image/jpeg,image/png,image/webp,image/gif';attach.hidden=true;
     [add,send,stop].forEach(b=>b.type='button');stop.hidden=true;
     let file=null, retry=null, attachmentUrl=null;
     function scroll(){feed.scrollTop=feed.scrollHeight;}
-    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const rendered=renderCatalogAnswer(msg.catalog);if(rendered)content.append(rendered);else renderText(content,msg.text);b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar AINEX';b.append(img);}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};b.append(copy);}feed.append(b);return b;}
+    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const rendered=renderCatalogAnswer(msg.catalog);if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else renderText(content,msg.text);b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar hasil AI';b.append(img);if(msg.visualJob){const badge=el('small','ax-visual-label','Gambar AI • bukan foto resmi produk'),actions=el('div','ax-visual-actions');const view=el('button','ax-secondary','Lihat'),download=el('a','ax-secondary','Unduh'),edit=el('button','ax-secondary','Revisi'),variation=el('button','ax-secondary','Buat variasi');view.type=edit.type=variation.type='button';view.onclick=()=>visualPreview(url);download.href=url;download.download='ainex-'+msg.visualJob+'.jpg';edit.onclick=()=>chooseRef('',msg.visualJob,'Gambar AI sebelumnya');variation.onclick=()=>{chooseRef('',msg.visualJob,'Gambar AI sebelumnya');input.value='Buat variasi visual baru dari gambar ini, pertahankan objek utamanya.';};actions.append(view,download,edit,variation);b.append(badge,actions);}}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};b.append(copy);}feed.append(b);return b;}
     function resetFeed(){feed.replaceChildren();if(!state.messages.length)feed.append(welcome);else state.messages.forEach(show);scroll();}
-    function busy(on){state.busy=on;send.disabled=on;input.disabled=on;add.disabled=on;clear.disabled=on;stop.hidden=!on;send.hidden=on;}
+    function busy(on){state.busy=on;send.disabled=on;input.disabled=on;add.disabled=on;clear.disabled=on;mode.disabled=on;size.disabled=on;stop.hidden=!on;send.hidden=on;}
     function clearFile(){if(attachmentUrl)window.URL.revokeObjectURL(attachmentUrl);attachmentUrl=null;file=null;attach.value='';preview.replaceChildren();}
-    add.onclick=()=>attach.click();attach.onchange=()=>{const f=attach.files[0];clearFile();if(!f)return;if(!imageType.test(f.type)||f.size>imageMax){preview.textContent='Pilih JPG, PNG, WebP atau GIF maksimal 4 MB.';return;}file=f;const remove=el('button','ax-copy','Hapus');remove.type='button';remove.onclick=clearFile;attachmentUrl=window.URL.createObjectURL(f);const img=el('img','ax-thumb');img.src=attachmentUrl;img.alt='Pratinjau foto';preview.append(img,el('span','',f.name),remove);};
-    clear.onclick=()=>{state.rows=[];state.products=[];state.messages=[];retry=null;clearFile();input.value='';resetFeed();};
+    add.onclick=()=>attach.click();attach.onchange=()=>{const f=attach.files[0];clearFile();if(!f)return;resetRef();if(!imageType.test(f.type)||f.size>imageMax){preview.textContent='Pilih JPG, PNG, WebP atau GIF maksimal 4 MB.';return;}file=f;const remove=el('button','ax-copy','Hapus');remove.type='button';remove.onclick=clearFile;attachmentUrl=window.URL.createObjectURL(f);const img=el('img','ax-thumb');img.src=attachmentUrl;img.alt='Pratinjau foto';preview.append(img,el('span','',f.name),remove);};
+    clear.onclick=()=>{state.rows=[];state.products=[];state.messages=[];state.lastVisual=null;retry=null;clearFile();resetRef();mode.value='';input.value='';resetFeed();};
     async function ask(text,photo,again=false){
       if(state.busy||(!text&&!photo))return;let current;try{current=tokenProvider();}catch{}
       if(!current||current!==token){preview.textContent='Sesi berubah. Buka kembali AINEX atau masuk kembali.';return;}
-      const q=text||'Tolong identifikasi gambar ini.';if(!again){state.messages.push({role:'user',text:q+(photo?' [Foto terlampir]':'')});if(state.messages.length>24)state.messages.splice(0,state.messages.length-24);resetFeed();}
-      input.value='';clearFile();retry={text,photo};busy(true);
+      const q=text||'Tolong identifikasi gambar ini.';
+      if(!again){state.messages.push({role:'user',text:q+(photo?' [Foto terlampir]':'')});if(state.messages.length>24)state.messages.splice(0,state.messages.length-24);retry={text,photo,mode:mode.value,size:size.value,sku:referenceSku,source:referenceJob||state.lastVisual,job:null};resetFeed();}
+      if(!retry)return;
+      const attempt=retry;input.value='';clearFile();resetRef();mode.value='';busy(true);
       const pending=el('div','ax-message ax-bot','AINEX sedang menyiapkan jawaban…');feed.append(pending);scroll();
       const controller=new AbortController();state.controller=controller;stop.onclick=()=>controller.abort();
       try{
-        const form=new FormData();form.set('audience',role);form.set('message',q);form.set('memory',JSON.stringify(memory(state.rows)));form.set('productMemory',JSON.stringify(state.products.slice(-6)));form.set('clientTime',new Date().toISOString());form.set('clientTimezone',Intl.DateTimeFormat().resolvedOptions().timeZone||'');if(photo)form.set('image',photo);
-        const result=await request(form,{token:current,signal:controller.signal});if(state.controller!==controller)return;
-        // Never send private operational summary back to the model as conversation context.
-        if(!String(result.route||'').startsWith('workspace:'))state.rows=memory([...state.rows,{role:'user',content:q},{role:'assistant',content:result.reply}]);
+        const options={token:current,signal:controller.signal,onProgress:x=>{pending.textContent=x;scroll();},onJob:id=>{attempt.job=id;}};
+        let result;
+        if(attempt.job)result=await resumeVisual(role,current,attempt.job,options);
+        else{
+          const form=new FormData();form.set('audience',role);form.set('message',q);form.set('memory',JSON.stringify(memory(state.rows)));form.set('productMemory',JSON.stringify(state.products.slice(-6)));form.set('clientTime',new Date().toISOString());form.set('clientTimezone',Intl.DateTimeFormat().resolvedOptions().timeZone||'');if(photo)form.set('image',photo);
+          form.set('visualMode',attempt.mode||'');form.set('visualSize',attempt.size||'square');if(attempt.sku)form.set('referenceSku',attempt.sku);if(attempt.source)form.set('sourceJob',attempt.source);
+          result=await request(form,options);
+        }
+        if(state.controller!==controller)return;
+        if(!String(result.route||'').startsWith('workspace:')&&!String(result.route||'').startsWith('visual_'))state.rows=memory([...state.rows,{role:'user',content:q},{role:'assistant',content:result.reply}]);
         if(result.state&&Object.prototype.hasOwnProperty.call(result.state,"activeProduct")&&result.state.activeProduct===null)state.products=[];
         const active=result.state?.activeProduct;if(active)state.products=[...state.products,{sku:clipped(active.sku,120),name:clipped(active.name||active.nama,180)}].slice(-6);
-        const msg={role:"assistant",text:result.reply,catalog:result.product?{product:result.product,route:result.route}:null,image:result.image||null};
-        state.messages.push(msg);retry=null;pending.remove();show(msg);
-      }catch(err){if(state.controller!==controller)return;pending.replaceChildren(el('span','',err.message||'Silakan coba lagi.'));const button=el('button','ax-copy','Coba lagi');button.type='button';button.onclick=()=>{if(!retry)return;pending.remove();ask(retry.text,retry.photo,true);};pending.append(button);}
+        const msg={role:"assistant",text:result.reply,catalog:result.product?{product:result.product,route:result.route}:null,image:result.image||null,visualJob:result.visualJob||null};
+        if(msg.visualJob){state.lastVisual=msg.visualJob;const older=state.messages.filter(x=>x.visualJob&&x.image);if(older.length>=4)for(const x of older.slice(0,older.length-3))x.image=null;}
+        state.messages.push(msg);retry=null;pending.remove();resetFeed();
+      }catch(err){if(state.controller!==controller)return;pending.replaceChildren(el('span','',err.message||'Silakan coba lagi.'));const button=el('button','ax-copy',attempt.job?'Periksa hasil kembali':'Coba lagi');button.type='button';button.onclick=()=>{if(!retry)return;pending.remove();ask(retry.text,retry.photo,true);};pending.append(button);}
       finally{if(state.controller===controller){state.controller=null;busy(false);scroll();}}
     }
     send.onclick=()=>ask(input.value.trim(),file);input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}};
     for(const s of suggestions){const b=el('button','ax-chip',s);b.type='button';b.onclick=()=>ask(s,null);quick.append(b);}
-    bar.append(add,input,send,stop,attach);root.append(header,feed,quick,preview,bar,info);resetFeed();
+    bar.append(add,input,send,stop,attach);root.append(header,feed,quick,visualTools,refNote,preview,bar,info);resetFeed();
   }
   window.AinexR71={request,cleanHTML,memory,mount,safeUrl,renderCatalogAnswer};
 })();

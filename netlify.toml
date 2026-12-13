@@ -22,3 +22,7 @@
     Content-Security-Policy = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
     X-Robots-Tag = "noindex, nofollow"
     Referrer-Policy = "strict-origin-when-cross-origin"
+
+# R72 worker needs the canonical seed/knowledge files if the public catalogue is unavailable.
+[functions."ainex-visual-worker-background"]
+  included_files = ["produk.json", "netlify/functions/data/product_knowledge_center.json"]

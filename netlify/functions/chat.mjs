@@ -1,3 +1,4 @@
+import {visualIntent} from './_shared/ainex-visual-intent.mjs';
 import {mergeCatalog,projectCatalog,variantLabels,specsView,photoUrl,productKey,priceLabel,availabilityLabel,rupiahLabel} from './_shared/ainex-catalog.mjs';
 import {authorizeAudience,firestore,visible,safePublic,deadline,workspaceIntent,workspaceSummary} from './_shared/ainex-workspace.mjs';
 import { createRequire } from 'node:module';
@@ -43,8 +44,6 @@ catch(e){console.warn("AINEX system sidecar warning:",e.message);}
 const PRODUCT_REMOTE_URL=process.env.NEXAI_PRODUCT_JSON_URL||"https://imamsales.com/produk.json";
 const MODEL_FAST=process.env.NEXAI_MODEL_FAST||process.env.NEXAI_MODEL||"gpt-4.1-mini";
 const MODEL_SMART=process.env.NEXAI_MODEL_SMART||process.env.NEXAI_MODEL||"gpt-4.1-mini";
-const PUBLIC_IMAGE_ENABLED=process.env.NEXAI_PUBLIC_IMAGE==="1";
-const IMAGE_MODEL=process.env.NEXAI_IMAGE_MODEL||"gpt-image-1";
 
 function readJSON(file,fallback){try{return JSON.parse(fs.readFileSync(file,"utf8"));}catch{return fallback;}}
 const knowledgeDB=readJSON(assetFile("data","product_knowledge_center.json"),{products:[]});
@@ -1711,7 +1710,7 @@ async function callAI({products,message,route,state,memory,image,explicitProduct
   return{reply,usedWeb:useWeb&&src.length>0,sources:src};
 }
 
-async function generateImage(prompt){if(!PUBLIC_IMAGE_ENABLED||!process.env.OPENAI_API_KEY)return null;const r=await fetch("https://api.openai.com/v1/images/generations",{method:"POST",headers:{"Content-Type":"application/json","Authorization":`Bearer ${process.env.OPENAI_API_KEY}`},signal:AbortSignal.timeout(35000),body:JSON.stringify({model:IMAGE_MODEL,prompt,size:"1024x1024"})});const d=await r.json();if(!r.ok)throw new Error(d?.error?.message||"Image generation gagal.");const b=d?.data?.[0]?.b64_json;return b?`data:image/png;base64,${b}`:null;}
+
 
 async function parseMultipartEvent(event){
   // Netlify's modern Request.formData() has already parsed the request once.
@@ -2076,14 +2075,24 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
     catch(e){console.warn("AINEX agent execution warning:",e.message);}
   }
   if(agentResult?.used&&agentResult?.shadow!==true){
-    let generated=null;if(route.type==="creative_image"&&PUBLIC_IMAGE_ENABLED)generated=await generateImage(message);
-    return response(200,{reply:agentResult.reply,image:generated,route:`agent:${route.type}`,usedAI:true,usedWeb:false,sources:[],agent:{used:true,mode:agentResult.mode,request_id:agentResult.request_id,tools:agentResult.tools||[],duration_ms:agentResult.duration_ms||0,fallback:false},state:{activeProduct:state.activeProduct,vehicle:state.vehicle}});
+
+    return response(200,{reply:agentResult.reply,image:null,route:`agent:${route.type}`,usedAI:true,usedWeb:false,sources:[],agent:{used:true,mode:agentResult.mode,request_id:agentResult.request_id,tools:agentResult.tools||[],duration_ms:agentResult.duration_ms||0,fallback:false},state:{activeProduct:state.activeProduct,vehicle:state.vehicle}});
   }
   const ai=await callAI({products,message,route,state,memory,image:img,explicitProducts:explicit,audience:event.audience});
-  let generated=null;if(route.type==="creative_image"&&PUBLIC_IMAGE_ENABLED)generated=await generateImage(message);
-  return response(200,{reply:ai.reply,image:generated,route:route.type,usedAI:true,usedWeb:ai.usedWeb,sources:ai.sources,agent:agentResult?{used:!!agentResult.used,mode:agentResult.mode||"off",request_id:agentResult.request_id||null,tools:agentResult.tools||[],duration_ms:agentResult.duration_ms||0,fallback:!!agentResult.fallback,reason:agentResult.reason||null}:null,state:{activeProduct:state.activeProduct,vehicle:state.vehicle}});
+
+  return response(200,{reply:ai.reply,image:null,route:route.type,usedAI:true,usedWeb:ai.usedWeb,sources:ai.sources,agent:agentResult?{used:!!agentResult.used,mode:agentResult.mode||"off",request_id:agentResult.request_id||null,tools:agentResult.tools||[],duration_ms:agentResult.duration_ms||0,fallback:!!agentResult.fallback,reason:agentResult.reason||null}:null,state:{activeProduct:state.activeProduct,vehicle:state.vehicle}});
  }catch(e){console.error("AINEX runtime unavailable:",e?.name||"Error");return response(500,{reply:"Maaf, data AINEX sedang tidak dapat dimuat. Silakan coba lagi sebentar.",image:null,error:"AINEX_UNAVAILABLE",route:"runtime_error"});}
 });
+
+// Canonical reference for visual jobs. Never fetch a URL supplied by the caller.
+export async function ainexVisualReference(sku){
+  const code=String(sku||"").trim().toLowerCase();
+  if(!code||code.length>120)return null;
+  const rows=unifiedProducts(await loadProducts()).filter(p=>String(pSku(p)).trim().toLowerCase()===code);
+  if(rows.length!==1)return null;
+  const p=productPayload(rows[0]);
+  return p.visual?.main?{name:p.name,url:p.visual.main}:null;
+}
 
 // Netlify Functions modern Request/Response entry. No Lambda compatibility
 // adapter is required for this endpoint; specifically, multipart bytes are
@@ -2118,7 +2127,7 @@ export default async function handler(request) {
       const fields=Object.create(null),files=Object.create(null);
       for(const [key,value] of form.entries()){
         if(typeof value==="string"){
-          if(!["message","memory","productMemory","audience","clientTime","clientTimezone","imamMode"].includes(key))continue;
+          if(!["message","memory","productMemory","audience","clientTime","clientTimezone","imamMode","visualMode"].includes(key))continue;
           if(value.length>(key==="message"?4000:50000))return webResponse(response(413,{reply:"Pesan atau riwayat terlalu panjang.",route:"request_error"}));
           if(fields[key]!==undefined)return webResponse(response(400,{reply:"Format permintaan tidak sesuai.",route:"request_error"}));
           fields[key]=value;
@@ -2137,6 +2146,24 @@ export default async function handler(request) {
       }
       const identity=authorizeAudience(fields.audience||"public",request.headers.get("authorization"));
       if(!identity)return webResponse(response(401,{reply:"Sesi berakhir. Silakan masuk kembali.",route:"request_error"}));
+      const visual=visualIntent(fields.message,fields.visualMode);
+      if(!visual&&/^(?:apakah|apa|kenapa|mengapa|gimana|bagaimana|bisa(?:kah)?)\b.{0,80}\b(?:buat|bikin|generate|edit)\b.{0,40}\b(?:gambar|foto|poster|banner|ilustrasi)\b/i.test(fields.message||"")){
+        return webResponse(response(200,{reply:identity.role==="public"?"AINEX dapat menampilkan foto katalog. Pembuatan dan edit gambar tersedia bagi VIP dan admin.":process.env.AINEX_VISUAL_ENABLED==="1"?"Untuk membuat gambar, ketik deskripsinya atau pilih Buat gambar. Untuk mengedit, lampirkan foto atau pilih referensi dari katalog; penggunaan mengikuti kuota akun.":"Mesin gambar belum diaktifkan. Hubungi pengelola AINEX.",route:"visual_help",usedAI:false,usedWeb:false}));
+      }
+      if(visual){
+        const allowed=identity.role!=="public";
+        let referenceSku=null;
+        // Only unambiguous explicit SKU mentions. Keep user-supplied file or selected reference in priority.
+        if(allowed&&visual==="generate"&&!files.image&&process.env.AINEX_VISUAL_ENABLED==="1"){
+          try{
+            const tokens=new Set(normalize(fields.message).split(/\s+/).map(compact));
+            const products=unifiedProducts(await loadProducts());
+            const candidates=products.filter(p=>{const code=compact(pSku(p));return code.length>=2&&tokens.has(code)&&!isExcludedProduct(p,fields.message);});
+            if(candidates.length===1&&productPayload(candidates[0]).visual?.main)referenceSku=pSku(candidates[0]);
+          }catch{}
+        }
+        return webResponse(response(200,{reply:allowed?"Siap menyiapkan gambar.":"Pembuatan dan pengeditan gambar tersedia untuk mitra VIP dan admin. Foto katalog tetap dapat ditampilkan.",route:allowed?"visual_request":"visual_locked",visualAction:allowed?visual:null,referenceSku,usedAI:false,usedWeb:false}));
+      }
       const intent=workspaceIntent(fields.message,identity.role);
       if(intent){
         try{return webResponse(response(200,{reply:await workspaceSummary(identity,intent),route:"workspace:"+intent,usedAI:false,usedWeb:false}));}
