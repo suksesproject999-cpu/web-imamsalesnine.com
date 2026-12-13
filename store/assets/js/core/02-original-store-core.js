@@ -272,23 +272,13 @@ function productImageUrl(value){
  catch{return '/images/no-image.png'}
 }
 
-const active=p=>p&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&
+const active=p=>p&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&p.hidden!==true&&p.public!==false&&
  !['nonaktif','draft','private','unpublished','deleted','archived','hidden','inactive','pending'].includes(String(p.status||'').trim().toLowerCase())&&
  !['private','hidden','draft','unpublished'].includes(String(p.visibility||'').trim().toLowerCase());
 const normalize=p=>({...p,harga:p.harga||{},varian:Array.isArray(p.varian)?p.varian:[]});
 // Katalog dari CMS adalah sumber live; produk baru CMS harus terlihat di depan,
 // sementara urutan seluruh produk dasar yang sudah ada tetap dipertahankan.
-function cmsProductTime(p){
- const date=p?.createdAt??p?.updatedAt??null;
- if(date&&typeof date.toMillis==='function')return date.toMillis();
- if(date&&typeof date.seconds==='number')return date.seconds*1000;
- if(typeof date==='string'||typeof date==='number'){
-  const ms=typeof date==='number'?date:Date.parse(date);
-  if(Number.isFinite(ms)&&ms>0)return ms;
- }
- const match=String(p?.id??'').match(/^(?:NEW|COPY|P)-(\d{13})(?:-|$)/i);
- return match?Number(match[1]):0;
-}
+const cmsProductTime=window.ImamStoreCatalogSearch.cmsProductTime;
 function merge(seed,docs){
  const map=new Map(seed.map(p=>[String(p.id),normalize(p)])),newCms=[];
  docs.forEach((value,id)=>{
@@ -586,43 +576,8 @@ function renderFavorites(){
  $('favoriteEmpty').classList.toggle('hidden',items.length!==0);
 }
 document.addEventListener('nine:wishliststate',renderFavorites);
-// Pencarian semantik ringan berbasis kategori Store realtime; ID hanya relasi internal.
-const searchNormalize=value=>String(value??'').toLocaleLowerCase('id-ID').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
-function categorySearchTerms(c){
- const raw=[c.name,c.description,c.deskripsi,c.keywords,c.aliases,c.searchKeywords,c.kataKunci];
- return raw.flatMap(v=>Array.isArray(v)?v:[v]).filter(v=>typeof v==='string').flatMap(v=>v.split(/[,;\n]+/)).map(searchNormalize).filter(Boolean);
-}
-// Pencarian kode produk mengabaikan pemisah (ETZ 6V = ETZ6V, T10-4014 = T10 4014).
-// Gunakan hanya sebagai tambahan; pencarian nama, brand, kategori dan banyak kata tetap sama.
-const searchCompact=value=>searchNormalize(value).replace(/\s+/g,'');
-function searchMatches(p,needle){
- if(!needle)return true;
- const categories=(Array.isArray(p.storeCategories)?p.storeCategories:[])
-  .map(id=>storeCategories.find(c=>c.id===id&&c.active!==false)).filter(Boolean);
- const fields=[p.nama,p.brand,p.kategori,p.deskripsi,p.sku,p.kode,p.fungsi,p.aplikasi,p.tags,...categories.flatMap(categorySearchTerms)];
- const normalized=fields.map(searchNormalize).filter(Boolean);
- if(normalized.some(v=>v.includes(needle)))return true;
- const compact=searchCompact(needle);
- if(compact.length>=3&&[p.sku,p.kode,p.nama].some(value=>searchCompact(value).includes(compact)))return true;
- // Semua kata boleh tersebar di nama, deskripsi, dan kategori, tetapi wajib semuanya cocok.
- const words=needle.split(' ').filter(Boolean);
- return words.length>1&&words.every(word=>normalized.some(v=>v.split(' ').some(token=>token.startsWith(word))));
-}
-// Urutkan hasil hanya ketika mode sort adalah populer. Sort murah/mahal/terbaru tetap asli.
-function searchRelevance(p,needle){
- if(!needle)return 0;
- const compact=searchCompact(needle);
- const codes=[p.sku,p.kode].map(searchNormalize).filter(Boolean);
- if(codes.some(v=>v===needle||searchCompact(v)===compact))return 1000;
- if(codes.some(v=>v.startsWith(needle)||searchCompact(v).startsWith(compact)))return 850;
- if(codes.some(v=>v.includes(needle)||searchCompact(v).includes(compact)))return 700;
- const name=searchNormalize(p.nama);
- if(name===needle)return 650;
- if(name.startsWith(needle))return 550;
- if(name.includes(needle))return 450;
- if(compact.length>=3&&searchCompact(name).includes(compact))return 350;
- return 100;
-}
+// R73.2 single search implementation, shared with AINEX.
+const {normalize:searchNormalize,matches:searchMatches,relevance:searchRelevance,context:searchContext}=window.ImamStoreCatalogSearch;
 // Smart Search Pro 2B: satu API pencarian dari katalog aktif (seed + CMS),
 // memakai pencocokan/ranking, foto, dan harga yang sama dengan kartu ImamStore.
 window.imamstoreSmartSearchData=Object.freeze({
@@ -630,9 +585,7 @@ window.imamstoreSmartSearchData=Object.freeze({
   const needle=searchNormalize(text);
   if(needle.length<2)return [];
   const max=Math.max(1,Math.min(12,Number(limit)||8));
-  return products.filter(p=>searchMatches(p,needle))
-   .sort((a,b)=>searchRelevance(b,needle)-searchRelevance(a,needle))
-   .slice(0,max)
+  return window.ImamStoreCatalogSearch.find(products,storeCategories,needle,max)
    .map(p=>({
     id:String(p.id),
     name:String(p.nama||''),
@@ -706,14 +659,15 @@ function brandLogoCandidates(brand){
 function renderProductResults(){
  if(isolateCatalog())return;
  const needle=searchNormalize(query);
+ const searchCtx=searchContext(needle,storeCategories);
  const filtered=products.filter(p=>{
   if(activeStoreCategory&&!(Array.isArray(p.storeCategories)&&p.storeCategories.includes(activeStoreCategory)))return false;
   if(activeBrand&&String(p.brand||'').toLowerCase()!==activeBrand.toLowerCase())return false;
-  return searchMatches(p,needle);
+  return searchMatches(p,needle,storeCategories,searchCtx);
  });
  const ordered=rank(filtered,sort);
  if(needle&&sort==='populer'){
-  ordered.sort((a,b)=>searchRelevance(b,needle)-searchRelevance(a,needle));
+  ordered.sort((a,b)=>searchRelevance(b,needle,storeCategories,searchCtx)-searchRelevance(a,needle,storeCategories,searchCtx));
  }
  $('allGrid').innerHTML=ordered.length?ordered.map(card).join(''):'';
  $('productCount').textContent=filtered.length+' produk';
@@ -994,6 +948,7 @@ $('clearSearch').onclick=()=>{
     activeStoreCategory='';$('search').value='';
    }
    render();
+   document.dispatchEvent(new Event('imamstore:catalog-updated'));
   },error=>console.warn('Kategori Store belum dapat dibaca:',error));
   db.collection('cms_products').onSnapshot({includeMetadataChanges:true},snapshot=>{
    if(snapshot.metadata?.hasPendingWrites)return;

@@ -1,3 +1,4 @@
+import storeSearch from '../../../store/assets/js/search/imamstore-catalog-search.js';
 /* R71.2: one public, read-only projection. Never return raw CMS price/inventory or variant objects. */
 import {describeCatalogOffers} from '../../../store/netlify/lib/checkout-quote.mjs';
 import {visible,safePublic} from './ainex-workspace.mjs';
@@ -38,10 +39,11 @@ function quote(cms,id,now){
 export const productKey=p=>key(p?.sku||p?.kode||p?.nama||p?.name);
 export function mergeCatalog(seed,docs){
  const map=new Map();for(const s of seed||[]){const id=String(s.id??s.sku??s.nama??'');if(id)map.set(id,{id,seed:s,cms:null,direct:false});}
- const seen=new Set();
+ const seen=new Set(),newCms=[];
  for(const doc of docs||[]){const row=doc.data(),id=String(row.id??doc.id);if(!idOK(id)||seen.has(id))throw Error('CMS_ID_CONFLICT');seen.add(id);
-  const previous=map.get(id);map.set(id,{id,seed:previous?.seed||null,cms:row,direct:String(doc.id)===id});}
- return [...map.values()];
+  const previous=map.get(id);const record={id,seed:previous?.seed||null,cms:row,direct:String(doc.id)===id};
+  if(previous)map.set(id,record);else newCms.push(record);}
+ return [...newCms.sort((a,b)=>storeSearch.cmsProductTime({...b.cms,id:b.id})-storeSearch.cmsProductTime({...a.cms,id:a.id})),...map.values()];
 }
 export function projectCatalog(records,now=Date.now()){
  const rows=[],blocked=new Set();
