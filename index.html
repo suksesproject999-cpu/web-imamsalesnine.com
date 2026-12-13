@@ -976,12 +976,12 @@ box-shadow:
 .ai-header{
 height:70px;
 padding:0 22px;
-background:#8CC63F;
+background:var(--pb-panel,#fff);
 display:flex;
 justify-content:space-between;
 align-items:center;
 flex-shrink:0;
-color:#fff;
+color:var(--pb-ink,#1e2921);
 }
 .ai-header h2{
 margin:0;
@@ -991,8 +991,8 @@ font-weight:700;
 .ai-header button{
 background:none;
 border:none;
-color:#fff;
-font-size:38px;
+color:inherit;
+font-size:18px;
 cursor:pointer;
 padding:0;
 line-height:1;
@@ -1117,7 +1117,7 @@ padding:0 18px;
 font-size:24px;
 }
 .ai-header button{
-font-size:34px;
+font-size:18px;
 }
 .ai-body{
 padding:16px;
@@ -2391,11 +2391,20 @@ color:#8CC63F;
 .ai-header h2{
 display:flex;
 align-items:center;
-gap:12px;
+gap:10px;
+min-width:0;
+color:var(--pb-ink,#1e2921);
 }
 .ai-header h2 i{
-font-size:22px;
-color:#fff;
+display:grid;
+place-items:center;
+width:36px;
+height:36px;
+flex:0 0 36px;
+border-radius:12px;
+font-size:17px;
+color:var(--pb-ink,#1e2921);
+background:color-mix(in srgb,var(--pb-green,#8cc63f) 21%,var(--pb-panel,#fff));
 }
 .ai-close{
 width:42px;
@@ -2899,7 +2908,7 @@ body.dark-mode .ai-header{
         #303640;
 }
 body.dark-mode .ai-header h2{
-    color:#fff;
+    color:var(--pb-ink,#edf4eb);
 }
 body.dark-mode .ai-body{
     background:#101419;
@@ -3846,11 +3855,11 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     backdrop-filter:blur(10px);
 }
 .ai-input-row{
-    border:1px solid #e1e3e6;
+    border:1px solid var(--pb-line,#d9e2d7);
     border-radius:26px;
     padding:5px;
     gap:7px !important;
-    background:#fff;
+    background:var(--pb-panel,#fff);
     box-shadow:0 2px 10px rgba(0,0,0,.04);
 }
 .ai-footer input{
@@ -4278,7 +4287,7 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     padding:7px;
     border:1px solid #e5e7e9;
     border-radius:18px;
-    background:rgba(255,255,255,.985);
+    background:var(--pb-panel,#fff);
     box-shadow:
         0 18px 45px rgba(0,0,0,.16),
         0 2px 8px rgba(0,0,0,.05);
@@ -4309,7 +4318,7 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     margin-bottom:4px;
 }
 .nexai-template-menu-head strong{
-    color:#24272a;
+    color:var(--pb-ink,#1e2921);
     font-size:13px;
     font-weight:750;
 }
@@ -4337,7 +4346,7 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
 }
 .nexai-template-menu > button:hover,
 .nexai-template-menu > button:active{
-    background:#f5f7f3 !important;
+    background:color-mix(in srgb,var(--pb-green,#8cc63f) 13%,var(--pb-panel,#fff)) !important;
 }
 .nexai-template-menu > button > span:last-child{
     min-width:0;
@@ -4348,13 +4357,13 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
 .nexai-template-menu > button strong{
     font-size:12.5px;
     font-weight:700;
-    color:#26292c;
+    color:var(--pb-ink,#1e2921);
 }
 .nexai-template-menu > button small{
     font-size:10.5px;
     line-height:1.25;
     font-weight:450;
-    color:#858a90;
+    color:var(--pb-muted,#4c6051);
 }
 .nexai-template-dot{
     width:28px;
@@ -4364,9 +4373,9 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     align-items:center;
     justify-content:center;
     border-radius:9px;
-    background:#eef6e5;
-    color:#6a9532;
-    font-size:9.5px;
+    background:color-mix(in srgb,var(--pb-green,#8cc63f) 18%,var(--pb-panel,#fff));
+    color:var(--pb-muted,#4c6051);
+    font-size:13px;
     font-weight:750;
 }
 .ai-modal.nexai-sheet-dragging{
@@ -4686,13 +4695,15 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     margin:0 !important;
     box-sizing:border-box !important;
     border-radius:0 !important;
+    border-bottom:1px solid var(--pb-line,#d9e2d7);
 }
 #aiModal .nexai-sheet-header h2{
     margin:0 !important;
     font-size:20px !important;
     line-height:1 !important;
 }
-#aiModal .ai-close{
+#aiModal .ai-close,
+#aiModal #ainexNewConversation{
     position:relative !important;
     z-index:20 !important;
     width:42px !important;
@@ -4705,10 +4716,22 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     padding:0 !important;
     margin:0 !important;
     border:0 !important;
-    border-radius:999px !important;
+    border-radius:12px !important;
+    background:color-mix(in srgb,var(--pb-ink,#1e2921) 6%,var(--pb-panel,#fff)) !important;
+    color:var(--pb-ink,#1e2921) !important;
+    font-size:17px !important;
     cursor:pointer !important;
     touch-action:manipulation !important;
 }
+#aiModal #ainexNewConversation{
+    margin-left:auto !important;
+    margin-right:7px !important;
+}
+#aiModal .ai-close:hover,
+#aiModal #ainexNewConversation:hover{
+    background:color-mix(in srgb,var(--pb-green,#8cc63f) 22%,var(--pb-panel,#fff)) !important;
+}
+#aiModal #ainexNewConversation:disabled{opacity:.45;cursor:not-allowed}
 #aiModal .nexai-sheet-body{
     position:relative !important;
     flex:1 1 auto !important;
@@ -4736,8 +4759,8 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     padding:9px 10px max(10px,env(safe-area-inset-bottom)) !important;
     margin:0 !important;
     box-sizing:border-box !important;
-    border-top:1px solid #eceef0 !important;
-    background:rgba(255,255,255,.98) !important;
+    border-top:1px solid var(--pb-line,#d9e2d7) !important;
+    background:var(--pb-panel,#fff) !important;
     backdrop-filter:blur(12px) !important;
     -webkit-backdrop-filter:blur(12px) !important;
 }
@@ -5031,13 +5054,6 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
         flex:1 1 auto !important;
         min-height:0 !important;
     }
-    #aiModal .ai-input-row > input{
-        color:#202124 !important;
-        caret-color:#202124 !important;
-        cursor:text !important;
-        opacity:1 !important;
-        -webkit-text-fill-color:#202124 !important;
-    }
     #aiModal .ai-input-row:focus-within{
         border-color:#9acb57 !important;
         box-shadow:
@@ -5048,10 +5064,6 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     #aiModal .ai-input-row > input:focus{
         outline:none !important;
     }
-    #aiModal .ai-input-row > input::placeholder{
-        color:#90959a !important;
-        opacity:1 !important;
-    }
 }
 @media (min-width:1280px) and (hover:hover) and (pointer:fine){
     #aiModal > .nexai-sheet{
@@ -5061,11 +5073,18 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
 }
 #aiModal .ai-input-row > input,
 #aiModal #aiInput{
-    caret-color:#202124 !important;
-    color:#202124 !important;
-    -webkit-text-fill-color:#202124 !important;
+    caret-color:var(--pb-ink,#1e2921) !important;
+    color:var(--pb-ink,#1e2921) !important;
+    -webkit-text-fill-color:currentColor !important;
     cursor:text !important;
     opacity:1 !important;
+}
+#aiModal #aiInput::placeholder,
+#aiModal .nexai-vehicle-search > input::placeholder{
+    color:color-mix(in srgb,var(--pb-ink,#1e2921) 65%,var(--pb-panel,#fff)) !important;
+    -webkit-text-fill-color:currentColor !important;
+    font-weight:400;
+    opacity:1;
 }
 #aiModal .ai-input-row:focus-within{
     border-color:#98c954 !important;
@@ -5077,7 +5096,7 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
 #aiModal .ai-input-row > input:focus,
 #aiModal #aiInput:focus{
     outline:none !important;
-    caret-color:#202124 !important;
+    caret-color:var(--pb-ink,#1e2921) !important;
 }
 @media (min-width:769px){
     #aiModal{
@@ -5148,8 +5167,8 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     flex:0 0 auto !important;
     padding:8px 8px 7px !important;
     margin:0 !important;
-    background:#fff !important;
-    border-bottom:1px solid #f0f1f2 !important;
+    background:var(--pb-panel,#fff) !important;
+    border-bottom:1px solid var(--pb-line,#d9e2d7) !important;
 }
 #aiModal .nexai-vehicle-search{
     position:relative !important;
@@ -5174,8 +5193,9 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     padding:0 36px 0 36px !important;
     border:1px solid #e1e4e7 !important;
     border-radius:11px !important;
-    background:#f8f9fa !important;
-    color:#25282b !important;
+    background:var(--pb-bg,#f5f7f3) !important;
+    color:var(--pb-ink,#1e2921) !important;
+    -webkit-text-fill-color:currentColor !important;
     font-size:13px !important;
     font-weight:500 !important;
     line-height:40px !important;
@@ -5184,12 +5204,9 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     box-sizing:border-box !important;
 }
 #aiModal .nexai-vehicle-search > input:focus{
-    background:#fff !important;
+    background:var(--pb-panel,#fff) !important;
     border-color:#a9ce73 !important;
     box-shadow:0 0 0 3px rgba(140,198,63,.12) !important;
-}
-#aiModal .nexai-vehicle-search > input::placeholder{
-    color:#9a9fa5 !important;
 }
 #aiModal .nexai-template-menu.vehicle-search-active > button[role="menuitem"]{
     display:none !important;
@@ -5314,9 +5331,9 @@ body.dark-mode #aiModal .nexai-vehicle-results{
     border-color:#2b323b !important;
 }
 body.dark-mode #aiModal .nexai-vehicle-search > input{
-    background:#10151a !important;
-    color:#f3f4f6 !important;
-    border-color:#303740 !important;
+    background:var(--pb-bg,#101713) !important;
+    color:var(--pb-ink,#edf4eb) !important;
+    border-color:var(--pb-line,#35483a) !important;
 }
 body.dark-mode #aiModal .ai-footer .nexai-vehicle-item{
     color:#f3f4f6 !important;
@@ -7444,7 +7461,7 @@ document
 AINEX
 
 </h2>
-<button type="button" id="ainexNewConversation" aria-label="Percakapan baru" title="Percakapan baru" style="margin-left:auto;background:transparent;border:0;color:inherit;padding:8px;cursor:pointer"><i class="fa-solid fa-rotate-right"></i></button><button aria-label="Tutup AINEX" class="ai-close" title="Tutup" type="button">
+<button type="button" id="ainexNewConversation" aria-label="Percakapan baru" title="Percakapan baru"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i></button><button aria-label="Tutup AINEX" class="ai-close" title="Tutup" type="button">
 <i class="fa-solid fa-xmark"></i>
 </button>
 </div>
@@ -7468,49 +7485,49 @@ AINEX
 </svg>
 </button>
 <!-- NINE TAGLINE HTML | Menu / navigasi | <div> nexaiTemplateMenu -->
-<div aria-label="Template pertanyaan NEXAI" class="nexai-template-menu" id="nexaiTemplateMenu" role="menu">
+<div aria-label="Contoh pertanyaan AINEX" class="nexai-template-menu" id="nexaiTemplateMenu" role="menu">
 <div class="nexai-template-menu-head">
 <strong>Pertanyaan cepat</strong>
-<span>Pilih lalu edit jika perlu</span>
+
 </div>
 <div class="nexai-vehicle-search-wrap">
 <div class="nexai-vehicle-search">
 <i aria-hidden="true" class="fa-solid fa-magnifying-glass"></i>
-<input aria-label="Cari mobil atau motor" autocomplete="off" id="nexaiVehicleSearch" placeholder="Cari mobil atau motor..." spellcheck="false" type="search">
+<input aria-label="Cari mobil atau motor" autocomplete="off" id="nexaiVehicleSearch" placeholder="Cari mobil atau motor…" spellcheck="false" type="search">
 </input></div>
 </div>
 <!-- NINE TAGLINE HTML | Asisten AI | <div> nexaiVehicleResults -->
 <div aria-live="polite" class="nexai-vehicle-results" hidden="" id="nexaiVehicleResults"></div>
 <button data-template="Imam siapa" role="menuitem" type="button">
-<span class="nexai-template-dot">01</span>
+<span class="nexai-template-dot" aria-hidden="true"><i class="fa-solid fa-user"></i></span>
 <span>
 <strong>Imam siapa</strong>
 <small>Profil Imam Sales Nine</small>
 </span>
 </button>
 <button data-template="Nine Autoseries" role="menuitem" type="button">
-<span class="nexai-template-dot">02</span>
+<span class="nexai-template-dot" aria-hidden="true"><i class="fa-solid fa-building"></i></span>
 <span>
 <strong>Nine Autoseries</strong>
 <small>Master brand dan hirarki</small>
 </span>
 </button>
 <button data-template="Luximos" role="menuitem" type="button">
-<span class="nexai-template-dot">03</span>
+<span class="nexai-template-dot" aria-hidden="true"><i class="fa-solid fa-tags"></i></span>
 <span>
 <strong>Luximos</strong>
 <small>Subbrand dan kategori produk</small>
 </span>
 </button>
 <button data-template="Spek H6 LS5" role="menuitem" type="button">
-<span class="nexai-template-dot">04</span>
+<span class="nexai-template-dot" aria-hidden="true"><i class="fa-solid fa-list-check"></i></span>
 <span>
 <strong>Spek H6 LS5</strong>
 <small>Contoh spesifikasi produk</small>
 </span>
 </button>
 <button data-template="Foto H6 LS5" role="menuitem" type="button">
-<span class="nexai-template-dot">05</span>
+<span class="nexai-template-dot" aria-hidden="true"><i class="fa-solid fa-image"></i></span>
 <span>
 <strong>Foto H6 LS5</strong>
 <small>Contoh permintaan visual produk</small>
@@ -7520,9 +7537,9 @@ AINEX
 </div>
 </div>
 <div class="ai-input-row">
-<input id="aiInput" maxlength="4000" placeholder="Tanya produk atau kendaraan…" aria-label="Pertanyaan AINEX" type="text">
-<button onclick="sendAI()" type="button">
-            Kirim Pesan
+<input id="aiInput" maxlength="4000" placeholder="Tulis pertanyaan…" aria-label="Pertanyaan AINEX" type="text">
+<button onclick="sendAI()" type="button" aria-label="Kirim pesan">
+            Kirim
         </button>
 </input></div>
 <!-- NEXAI CTA -->
@@ -9297,10 +9314,14 @@ let imamMode =
     sessionStorage.getItem("imamMode") === "1";
 
 let aiRequestBusy = false;
-document.getElementById("ainexNewConversation")?.addEventListener("click",()=>{
-  if(aiRequestBusy)return;
+const ainexInitialWelcome=document.querySelector("#aiMessages > .ai-message.bot")?.cloneNode(true);
+document.getElementById("aiModal")?.addEventListener("click",event=>{
+  if(!event.target.closest("#ainexNewConversation")||aiRequestBusy)return;
   aiConversationHistory=[];aiProductMemory=[];nexaiHybridState={};imamMode=false;sessionStorage.removeItem("imamMode");saveAIHistory();
-  const box=document.getElementById("aiMessages");if(box)box.textContent="Percakapan baru. Silakan tanyakan produk atau kebutuhan kendaraan Anda.";
+  const box=document.getElementById("aiMessages");
+  if(box&&ainexInitialWelcome){box.replaceChildren(ainexInitialWelcome.cloneNode(true));box.scrollTop=0;}
+  const input=document.getElementById("aiInput");if(input)input.value="";
+  setNexaiTemplateMenu(false);
 });
 
 
@@ -9734,6 +9755,8 @@ function renderNexaiReply(data){
 function setAISendBusy(isBusy){
 
     aiRequestBusy = Boolean(isBusy);
+    const newChat=document.getElementById("ainexNewConversation");
+    if(newChat)newChat.disabled=aiRequestBusy;
 
     const input =
         document.getElementById("aiInput");
@@ -11980,7 +12003,7 @@ const exact={
 'Kirim':'Send','Melayani dengan sepenuh hati':'Serving you wholeheartedly','Pilih lalu edit jika perlu':'Select and edit if needed','Master brand dan hirarki':'Brand master and hierarchy','Subbrand dan kategori produk':'Sub-brands and product categories','Contoh spesifikasi produk':'Product specification example','Contoh permintaan visual produk':'Product visual request example','Pesan Anda berhasil dikirim.':'Your message was sent successfully.','akan segera menghubungi Anda.':'will contact you shortly.','Kembali Jelajah Produk':'Back to Browse Products',
 'Online':'Online','TerlariS':'Best Seller','TERLARIS':'BEST SELLER','BEST SELLER':'BEST SELLER','PROMO':'PROMO','Baru':'New','BARU':'NEW'
 };
-Object.assign(exact,{"Lewati ke konten utama": "Skip to main content", "Menu": "Menu", "Produk Terjual": "Products Sold", "Pelanggan": "Customers", "Mengapa Memilih Nine Autoseries?": "Why Choose Nine Autoseries?", "Produk Original": "Genuine Products", "Kami hanya menyediakan produk berkualitas dari merek terpercaya dengan standar kualitas yang telah teruji.": "We only provide quality products from trusted brands with proven standards.", "Sebagian besar produk dilengkapi garansi resmi maupun garansi toko sesuai ketentuan masing-masing produk.": "Most products include an official or store warranty according to each product’s terms.", "Pengiriman Cepat": "Fast Shipping", "Pesanan diproses dengan cepat dan dikirim menggunakan jasa ekspedisi terpercaya ke seluruh Indonesia.": "Orders are processed quickly and shipped throughout Indonesia using trusted couriers.", "Konsultasi Gratis": "Free Consultation", "Tim kami siap membantu memilih produk yang sesuai dengan kendaraan dan kebutuhan Anda tanpa biaya tambahan.": "Our team is ready to help you choose the right product for your vehicle and needs at no extra cost.", "Ribuan Pelanggan": "Thousands of Customers", "Dipercaya oleh ribuan pelanggan dari berbagai daerah di Indonesia dengan tingkat kepuasan yang tinggi.": "Trusted by thousands of customers across Indonesia with a high level of satisfaction.", "Menawarkan harga yang bersaing tanpa mengurangi kualitas produk maupun layanan kepada pelanggan.": "Competitive prices without compromising product quality or customer service.", "Proses pemesanan dirancang agar mudah, cepat, dan aman. Ikuti langkah-langkah berikut untuk menyelesaikan pesanan Anda.": "Our ordering process is designed to be simple, fast, and secure. Follow these steps to complete your order.", "Pilih Produk": "Choose a Product", "Jelajahi katalog kami dan pilih produk yang sesuai dengan jenis kendaraan serta kebutuhan pencahayaan Anda.": "Browse our catalog and choose a product that suits your vehicle and lighting needs.", "Masukkan ke Keranjang": "Add to Cart", "Tentukan varian dan jumlah produk, kemudian tambahkan ke keranjang sebelum melanjutkan ke proses checkout.": "Choose the variant and quantity, then add the product to your cart before checkout.", "Lengkapi Data": "Complete Your Details", "Isi data penerima, alamat pengiriman, serta informasi lain yang diperlukan agar pesanan dapat diproses dengan benar.": "Enter recipient details, shipping address, and the information needed to process your order correctly.", "Konfirmasi Pesanan": "Confirm Your Order", "Kirim pesanan melalui WhatsApp. Admin akan memverifikasi data, memberikan informasi pembayaran, dan memastikan pesanan Anda.": "Send your order via WhatsApp. Our admin will verify the details, provide payment information, and confirm your order.", "Pesanan Diproses": "Order Processing", "Setelah pembayaran dikonfirmasi, pesanan akan segera diproses, dikemas dengan aman, dan dikirim menggunakan ekspedisi terpercaya.": "Once payment is confirmed, your order will be processed, securely packed, and shipped with a trusted courier.", "Pesanan Diterima": "Order Delivered", "Produk sampai di alamat tujuan. Apabila membutuhkan bantuan setelah pembelian, tim kami siap memberikan layanan purna jual.": "Your product arrives at the destination. Our team remains available for after-sales support whenever you need help.", "Partner Pengiriman": "Shipping Partners", "Kami bekerja sama dengan berbagai jasa ekspedisi terpercaya untuk memastikan setiap pesanan sampai dengan aman, cepat, dan tepat waktu ke seluruh Indonesia.": "We work with trusted couriers to ensure every order is delivered safely, quickly, and on time throughout Indonesia.", "Galeri Produk": "Product Gallery", "Produk Kami": "Our Products", "Kategori Produk": "Product Categories", "Produk unggulan untuk kebutuhan pencahayaan dan aksesoris kendaraan.": "Featured products for vehicle lighting and accessories.", "Lampu headlamp": "Headlight Bulbs", "Lampu Indicator": "Indicator Lights", "Alarm Kendaraan": "Vehicle Alarm", "Bergabung menjadi Mitra": "Become a Partner", "Video Produk": "Product Videos", "Lihat performa, tingkat kecerahan, dan kualitas pencahayaan produk kami secara langsung.": "See the performance, brightness, and lighting quality of our products directly.", "Browser Anda tidak mendukung video.": "Your browser does not support video.", "Tanya Produk Ini": "Ask About This Product", "PRODUK ORIGINAL NINE AUTOSERIES": "GENUINE NINE AUTOSERIES PRODUCTS", "Temukan lampu LED, projector, foglamp, DRL dan aksesoris kendaraan terbaik.": "Discover high-quality LED lights, projectors, fog lamps, DRLs, and vehicle accessories.", "Testimoni Customer": "Customer Testimonials", "Lampunya terang banget dan awet.": "The light is very bright and durable.", "Pengiriman cepat dan packing aman.": "Fast shipping and secure packaging.", "Harga masuk akal kualitas premium.": "Reasonable price with premium quality.", "Sudah hampir setahun masih terang.": "Still bright after almost a year.", "Respon admin cepat dan ramah.": "The admin responds quickly and is friendly.", "Pertanyaan Umum": "Frequently Asked Questions", "Apakah semua produk mendapatkan garansi?": "Do all products include a warranty?", "Bagaimana cara melakukan klaim garansi?": "How do I make a warranty claim?", "Apakah melayani pengiriman ke seluruh Indonesia?": "Do you ship throughout Indonesia?", "Apakah tersedia layanan COD (Bayar di Tempat)?": "Is Cash on Delivery (COD) available?", "Apakah saya bisa berkonsultasi sebelum membeli?": "Can I get a consultation before buying?", "Bagaimana cara memilih lampu yang cocok untuk kendaraan saya?": "How do I choose the right light for my vehicle?", "Apakah produk bisa dipasang sendiri?": "Can I install the product myself?", "Apakah stok produk selalu tersedia?": "Are products always in stock?", "Bagaimana jika produk yang diterima rusak atau tidak sesuai pesanan?": "What if the product arrives damaged or does not match my order?", "Metode pembayaran apa saja yang tersedia?": "What payment methods are available?", "Berapa lama proses pengiriman pesanan?": "How long does shipping take?", "Apakah bisa menjadi reseller atau dropshipper?": "Can I become a reseller or dropshipper?", "Halo 👋": "Hello 👋", "Saya AINEX, asisten konsultasi Imam Sales.": "I’m Imam AI.", "Pertanyaan cepat": "Quick Questions", "Imam siapa": "Who is Imam?", "Profil Imam Sales Nine": "Imam Sales Nine Profile", "AINEX · Asisten konsultasi": "NEXAI Web Active", "Terima Kasih!": "Thank You!", "Tim": "Team", "Kembali Jelajah Produk": "Back to Browse Products", "Pesan": "Message", "Nama": "Name", "Baru saja": "Just now", "menit lalu": "minutes ago", "jam lalu": "hours ago", "hari lalu": "days ago", "Link berhasil disalin": "Link copied successfully"});
+Object.assign(exact,{"Lewati ke konten utama": "Skip to main content", "Menu": "Menu", "Produk Terjual": "Products Sold", "Pelanggan": "Customers", "Mengapa Memilih Nine Autoseries?": "Why Choose Nine Autoseries?", "Produk Original": "Genuine Products", "Kami hanya menyediakan produk berkualitas dari merek terpercaya dengan standar kualitas yang telah teruji.": "We only provide quality products from trusted brands with proven standards.", "Sebagian besar produk dilengkapi garansi resmi maupun garansi toko sesuai ketentuan masing-masing produk.": "Most products include an official or store warranty according to each product’s terms.", "Pengiriman Cepat": "Fast Shipping", "Pesanan diproses dengan cepat dan dikirim menggunakan jasa ekspedisi terpercaya ke seluruh Indonesia.": "Orders are processed quickly and shipped throughout Indonesia using trusted couriers.", "Konsultasi Gratis": "Free Consultation", "Tim kami siap membantu memilih produk yang sesuai dengan kendaraan dan kebutuhan Anda tanpa biaya tambahan.": "Our team is ready to help you choose the right product for your vehicle and needs at no extra cost.", "Ribuan Pelanggan": "Thousands of Customers", "Dipercaya oleh ribuan pelanggan dari berbagai daerah di Indonesia dengan tingkat kepuasan yang tinggi.": "Trusted by thousands of customers across Indonesia with a high level of satisfaction.", "Menawarkan harga yang bersaing tanpa mengurangi kualitas produk maupun layanan kepada pelanggan.": "Competitive prices without compromising product quality or customer service.", "Proses pemesanan dirancang agar mudah, cepat, dan aman. Ikuti langkah-langkah berikut untuk menyelesaikan pesanan Anda.": "Our ordering process is designed to be simple, fast, and secure. Follow these steps to complete your order.", "Pilih Produk": "Choose a Product", "Jelajahi katalog kami dan pilih produk yang sesuai dengan jenis kendaraan serta kebutuhan pencahayaan Anda.": "Browse our catalog and choose a product that suits your vehicle and lighting needs.", "Masukkan ke Keranjang": "Add to Cart", "Tentukan varian dan jumlah produk, kemudian tambahkan ke keranjang sebelum melanjutkan ke proses checkout.": "Choose the variant and quantity, then add the product to your cart before checkout.", "Lengkapi Data": "Complete Your Details", "Isi data penerima, alamat pengiriman, serta informasi lain yang diperlukan agar pesanan dapat diproses dengan benar.": "Enter recipient details, shipping address, and the information needed to process your order correctly.", "Konfirmasi Pesanan": "Confirm Your Order", "Kirim pesanan melalui WhatsApp. Admin akan memverifikasi data, memberikan informasi pembayaran, dan memastikan pesanan Anda.": "Send your order via WhatsApp. Our admin will verify the details, provide payment information, and confirm your order.", "Pesanan Diproses": "Order Processing", "Setelah pembayaran dikonfirmasi, pesanan akan segera diproses, dikemas dengan aman, dan dikirim menggunakan ekspedisi terpercaya.": "Once payment is confirmed, your order will be processed, securely packed, and shipped with a trusted courier.", "Pesanan Diterima": "Order Delivered", "Produk sampai di alamat tujuan. Apabila membutuhkan bantuan setelah pembelian, tim kami siap memberikan layanan purna jual.": "Your product arrives at the destination. Our team remains available for after-sales support whenever you need help.", "Partner Pengiriman": "Shipping Partners", "Kami bekerja sama dengan berbagai jasa ekspedisi terpercaya untuk memastikan setiap pesanan sampai dengan aman, cepat, dan tepat waktu ke seluruh Indonesia.": "We work with trusted couriers to ensure every order is delivered safely, quickly, and on time throughout Indonesia.", "Galeri Produk": "Product Gallery", "Produk Kami": "Our Products", "Kategori Produk": "Product Categories", "Produk unggulan untuk kebutuhan pencahayaan dan aksesoris kendaraan.": "Featured products for vehicle lighting and accessories.", "Lampu headlamp": "Headlight Bulbs", "Lampu Indicator": "Indicator Lights", "Alarm Kendaraan": "Vehicle Alarm", "Bergabung menjadi Mitra": "Become a Partner", "Video Produk": "Product Videos", "Lihat performa, tingkat kecerahan, dan kualitas pencahayaan produk kami secara langsung.": "See the performance, brightness, and lighting quality of our products directly.", "Browser Anda tidak mendukung video.": "Your browser does not support video.", "Tanya Produk Ini": "Ask About This Product", "PRODUK ORIGINAL NINE AUTOSERIES": "GENUINE NINE AUTOSERIES PRODUCTS", "Temukan lampu LED, projector, foglamp, DRL dan aksesoris kendaraan terbaik.": "Discover high-quality LED lights, projectors, fog lamps, DRLs, and vehicle accessories.", "Testimoni Customer": "Customer Testimonials", "Lampunya terang banget dan awet.": "The light is very bright and durable.", "Pengiriman cepat dan packing aman.": "Fast shipping and secure packaging.", "Harga masuk akal kualitas premium.": "Reasonable price with premium quality.", "Sudah hampir setahun masih terang.": "Still bright after almost a year.", "Respon admin cepat dan ramah.": "The admin responds quickly and is friendly.", "Pertanyaan Umum": "Frequently Asked Questions", "Apakah semua produk mendapatkan garansi?": "Do all products include a warranty?", "Bagaimana cara melakukan klaim garansi?": "How do I make a warranty claim?", "Apakah melayani pengiriman ke seluruh Indonesia?": "Do you ship throughout Indonesia?", "Apakah tersedia layanan COD (Bayar di Tempat)?": "Is Cash on Delivery (COD) available?", "Apakah saya bisa berkonsultasi sebelum membeli?": "Can I get a consultation before buying?", "Bagaimana cara memilih lampu yang cocok untuk kendaraan saya?": "How do I choose the right light for my vehicle?", "Apakah produk bisa dipasang sendiri?": "Can I install the product myself?", "Apakah stok produk selalu tersedia?": "Are products always in stock?", "Bagaimana jika produk yang diterima rusak atau tidak sesuai pesanan?": "What if the product arrives damaged or does not match my order?", "Metode pembayaran apa saja yang tersedia?": "What payment methods are available?", "Berapa lama proses pengiriman pesanan?": "How long does shipping take?", "Apakah bisa menjadi reseller atau dropshipper?": "Can I become a reseller or dropshipper?", "Halo 👋": "Hello 👋", "Saya AINEX, asisten konsultasi Imam Sales.": "I’m Imam AI.", "Pertanyaan cepat": "Quick Questions", "Tulis pertanyaan…": "Type a question…", "Cari mobil atau motor…": "Search cars or motorcycles…", "Kirim": "Send", "Contoh pertanyaan AINEX": "AINEX question examples", "Imam siapa": "Who is Imam?", "Profil Imam Sales Nine": "Imam Sales Nine Profile", "AINEX · Asisten konsultasi": "NEXAI Web Active", "Terima Kasih!": "Thank You!", "Tim": "Team", "Kembali Jelajah Produk": "Back to Browse Products", "Pesan": "Message", "Nama": "Name", "Baru saja": "Just now", "menit lalu": "minutes ago", "jam lalu": "hours ago", "hari lalu": "days ago", "Link berhasil disalin": "Link copied successfully"});
 Object.assign(exact,{"Lihat semua": "See All", "✔ Garansi": "✔ Warranty", "✔ Respon Cepat": "✔ Fast Response", "✔ Kirim Indonesia": "✔ Nationwide Shipping", "✔ Support": "✔ Support", "Foglamp": "Fog Lamp", "Biled Projector": "Bi-LED Projector", "Shooting light": "Shooting Light"});
 Object.assign(exact,{"Halo, saya Imam.": "Hello, I’m Imam.", "Hubungi Saya": "Contact Me", "Kunjungi ImamStore": "Visit ImamStore", "Informasi yang jelas. Hubungan yang baik. Pelayanan yang bertanggung jawab.": "Clear information. Strong relationships. Responsible service.", "LAYANAN PERSONAL": "PERSONAL SERVICES", "Bagaimana saya dapat membantu?": "How can I help?", "Konsultasi produk": "Product consultation", "Saya membantu memahami pilihan produk berdasarkan kendaraan dan kebutuhan Anda.": "I help you understand product options based on your vehicle and needs.", "Kemitraan bisnis": "Business partnerships", "Diskusikan kebutuhan reseller dan peluang kerja sama secara langsung.": "Discuss reseller needs and partnership opportunities directly.", "Bantuan pelanggan": "Customer assistance", "Hubungi saya untuk mendapatkan arahan sebelum maupun setelah pembelian.": "Contact me for guidance before or after purchasing.", "Mulai konsultasi": "Start a consultation", "Tanya AINEX": "Ask AINEX", "PROFIL PROFESIONAL": "PROFESSIONAL PROFILE", "Tentang Saya": "About Me", "Saya Imam, Sales Representative NINE Autoseries. Saya membantu pelanggan, reseller, dan mitra usaha mendapatkan informasi serta rekomendasi produk otomotif sesuai kebutuhan.": "I am Imam, a NINE Autoseries Sales Representative. I help customers, resellers and business partners find automotive product information and recommendations suited to their needs.", "Fokus saya adalah memberikan informasi yang jelas, menjaga komunikasi, dan membangun hubungan baik dengan pelanggan. Untuk katalog, harga, stok, dan transaksi, silakan gunakan ImamStore.": "I focus on clear information, communication and good customer relationships. For the catalog, prices, stock and transactions, please use ImamStore.", "DOKUMENTASI": "DOCUMENTATION", "Dokumentasi": "Documentation", "INFORMASI": "INFORMATION", "MARI TERHUBUNG": "LET’S CONNECT", "Konsultasi langsung": "Direct consultation", "Kirim pesan": "Send a message", "Legal & Kebijakan": "Legal & Policies", "Bagikan profil": "Share profile", "Pengunjung aktif:": "Active visitors:", "Saya akan meninjau pesan Anda dan menghubungi Anda kembali.": "I will review your message and get back to you.", "Kembali ke Profil": "Back to profile", "Bagaimana berkonsultasi dengan Imam?": "How do I consult Imam?", "Gunakan tombol Hubungi Saya atau formulir kontak. Sampaikan kebutuhan Anda agar konsultasi lebih terarah.": "Use Contact Me or the contact form. Describe your needs so the consultation can be more focused.", "Apa yang perlu disiapkan untuk konsultasi produk?": "What should I prepare for product consultation?", "Sebutkan merek, tipe, tahun kendaraan, kebutuhan penggunaan, dan kisaran anggaran. Kesesuaian teknis perlu dikonfirmasi sebelum pemasangan.": "Provide the make, model, year, intended use and budget. Technical compatibility must be confirmed before installation.", "Apakah dapat mendiskusikan kerja sama reseller?": "Can I discuss reseller cooperation?", "Silakan hubungi saya untuk mendiskusikan kebutuhan usaha dan ketentuan kerja sama yang berlaku.": "Contact me to discuss business needs and applicable partnership terms.", "Di mana saya bisa melihat harga dan memesan produk?": "Where can I see prices and order products?", "Katalog, harga, stok, promo, dan layanan transaksi tersedia di": "The catalog, prices, stock, offers and transactions are available at", "Link profil berhasil disalin": "Profile link copied", "Buka dokumentasi 1": "Open documentation 1", "Buka dokumentasi 2": "Open documentation 2", "Buka dokumentasi 3": "Open documentation 3", "Buka dokumentasi 4": "Open documentation 4", "Buka dokumentasi 5": "Open documentation 5", "Buka dokumentasi 6": "Open documentation 6", "Buka dokumentasi 7": "Open documentation 7", "Buka dokumentasi 8": "Open documentation 8", "Buka dokumentasi 9": "Open documentation 9", "Buka dokumentasi 10": "Open documentation 10", "Buka dokumentasi 11": "Open documentation 11", "Buka dokumentasi 12": "Open documentation 12", "Buka dokumentasi 13": "Open documentation 13", "Buka dokumentasi 14": "Open documentation 14", "Buka dokumentasi 15": "Open documentation 15"});
 Object.assign(exact,{"Saya AINEX, asisten konsultasi Imam Sales.": "I’m AINEX, Imam Sales’ consultation assistant.", "Silakan tanya informasi produk dan kebutuhan otomotif. Untuk kepastian, hubungi Imam secara langsung.": "Ask about product information and automotive needs. For confirmation, contact Imam directly.", "AINEX · Asisten konsultasi": "AINEX · Consultation assistant", "Sales Representative • NINE Autoseries": "Sales Representative • NINE Autoseries"});
