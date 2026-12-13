@@ -190,31 +190,67 @@
       global.append(warning,save);body.append(global);
       const accounts=Array.isArray(data.accounts)?data.accounts:[],pending=accounts.filter(x=>x.request?.status==='pending'),panel=el('section','ax-quota-section');
       panel.append(el('h4','','Mitra VIP'),el('p','ax-note',format(accounts.length)+' mitra · '+format(pending.length)+' permintaan menunggu'));
-      if(!accounts.length){panel.append(el('p','','Belum ada mitra terdaftar.'));body.append(panel);return;}
-      const selector=el('select','ax-quota-select');selector.setAttribute('aria-label','Pilih mitra VIP');
+      if(!accounts.length){panel.append(el('p','ax-quota-warning',Array.isArray(data.accounts)?'Belum ada mitra VIP terdaftar pada layanan ini.':'Daftar mitra belum berhasil dimuat. Gunakan Muat ulang.'));body.append(panel);return;}
       if(!accounts.some(x=>x.folder===selected))selected=(pending[0]||accounts[0]).folder;
-      for(const x of accounts){const opt=el('option','',x.name+' ('+x.folder+')'+(x.request?.status==='pending'?' · Menunggu':''));opt.value=x.folder;selector.append(opt);}selector.value=selected;
-      selector.onchange=()=>{selected=selector.value;render(data);};
-      const x=accounts.find(a=>a.folder===selected);panel.append(selector,el('p','', 'Terpakai: '+format(x.used)+' · Kuota: '+format(x.limit)+' · Sisa: '+format(x.remaining)));
-      const enabled=field(panel,'Izinkan akses mitra ini','checkbox',x.config.enabled),daily=field(panel,'Kuota khusus / hari','number',x.config.daily,true),bonus=field(panel,'Tambahan hari ini','number',x.config.bonus);
-      panel.append(el('p','ax-note','Kosongkan kuota khusus untuk mengikuti default VIP. Tambahan hari ini kembali nol saat reset. Batas total dan sakelar VIP umum tetap berlaku.'));
-      if(x.config.enabled&&!policy.vipEnabled)panel.append(el('p','ax-quota-warning','Akses VIP umum sedang nonaktif.'));
-      if(x.limit>policy.globalDaily)panel.append(el('p','ax-quota-warning','Kuota mitra di atas batas total harian.'));
-      const accountSave=action('Simpan kuota mitra','ax-send');accountSave.onclick=()=>{try{const p={folder:x.folder,day:data.day,enabled:enabled.checked,daily:number(daily,'Kuota khusus',true),bonus:number(bonus,'Tambahan hari ini'),expected:x.config};if(!confirm('Simpan kuota '+x.name+'?'))return;perform(()=>post('quota-account',p),'Kuota mitra tersimpan.');}catch(e){showError(e.message);}};
-      panel.append(accountSave);
-      const req=x.request;
-      if(req){
-        const review=el('div','ax-quota-review');review.append(el('h4','','Permintaan tambahan'));
-        review.append(el('p','',req.status==='pending'?'Meminta '+format(req.amount)+' gambar.':req.status==='approved'?'Disetujui: '+format(req.granted)+' gambar '+(req.mode==='permanent'?'per hari.':'hari ini.'):'Ditolak.'));
-        if(req.status==='pending'){
-          const amount=field(review,'Jumlah disetujui','number',req.amount);
-          const decide=(decision)=>{try{const n=decision==='deny'?0:number(amount,'Jumlah disetujui');if(decision!=='deny'&&!n)throw Error('Jumlah persetujuan minimal 1.');if(!confirm(decision==='deny'?'Tolak permintaan ini?':'Setujui tambahan '+format(n)+' gambar '+(decision==='permanent'?'per hari?':'hari ini?')))return;perform(()=>post('quota-decision',{folder:x.folder,id:req.id,decision,amount:n}),'Keputusan tersimpan.');}catch(e){showError(e.message);}};
-          const actions=el('div','ax-quota-actions');
-          for(const [label,decision] of [['Setujui hari ini','temporary'],['Setujui permanen','permanent'],['Tolak','deny']]){const btn=action(label,decision==='deny'?'ax-secondary':'ax-send');btn.onclick=()=>decide(decision);actions.append(btn);}
-          review.append(actions,el('p','ax-note','Persetujuan menambah kuota akun, bukan menaikkan batas total secara otomatis.'));
-        }
-        panel.append(review);
+      const picker=el('div','ax-vip-picker'),toggle=action('','ax-vip-trigger'),options=el('div','ax-vip-options'),search=el('input','ax-vip-search'),list=el('div','ax-vip-list'),accountBody=el('div','ax-vip-detail');
+      // The quota dialog is in the browser top layer. Neither a native select
+      // nor the Admin V5 document-level dropdown overlay owns this picker.
+      toggle.setAttribute('aria-label','Pilih mitra VIP');toggle.setAttribute('aria-expanded','false');
+      options.id='ax-quota-vip-options';toggle.setAttribute('aria-controls',options.id);options.hidden=true;
+      search.type='search';search.placeholder='Cari nama mitra…';search.setAttribute('aria-label','Cari mitra VIP');search.autocomplete='off';
+      list.setAttribute('role','group');list.setAttribute('aria-label','Daftar mitra VIP');
+      options.append(search,list);picker.append(toggle,options);panel.append(picker,accountBody);
+      function updatePicker(){
+        const current=accounts.find(item=>item.folder===selected);
+        toggle.textContent=current?.name||'Pilih mitra VIP';
+        if(current?.request?.status==='pending')toggle.append(el('small','ax-vip-pending','Menunggu'));
       }
+      function openPicker(open){
+        options.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
+        if(open){search.value='';drawOptions();}
+        else if(options.contains(document.activeElement))toggle.focus({preventScroll:true});
+      }
+      function drawOptions(){
+        const q=search.value.trim().toLocaleLowerCase('id-ID');
+        list.replaceChildren();
+        const matches=accounts.filter(item=>!q||(String(item.name)+' '+String(item.folder)).toLocaleLowerCase('id-ID').includes(q));
+        if(!matches.length){list.append(el('p','ax-note','Mitra tidak ditemukan.'));return;}
+        for(const item of matches){
+          const btn=action('','ax-vip-option');
+          btn.append(el('span','ax-vip-name',item.name),el('small','ax-vip-meta','Sisa '+format(item.remaining)+' / '+format(item.limit)));
+          if(item.request?.status==='pending')btn.append(el('small','ax-vip-pending','Menunggu'));
+          btn.setAttribute('aria-pressed',String(item.folder===selected));
+          btn.onclick=()=>{if(working)return;selected=item.folder;openPicker(false);updatePicker();renderAccount();toggle.focus({preventScroll:true});};
+          list.append(btn);
+        }
+      }
+      toggle.onclick=()=>{if(!working)openPicker(options.hidden);};
+      search.oninput=drawOptions;
+      picker.addEventListener('keydown',event=>{if(event.key==='Escape'&&!options.hidden){event.preventDefault();event.stopPropagation();openPicker(false);toggle.focus({preventScroll:true});}});
+      function renderAccount(){
+        accountBody.replaceChildren();
+        const x=accounts.find(a=>a.folder===selected);accountBody.append(el('p','', 'Terpakai: '+format(x.used)+' · Kuota: '+format(x.limit)+' · Sisa: '+format(x.remaining)));
+        const enabled=field(accountBody,'Izinkan akses mitra ini','checkbox',x.config.enabled),daily=field(accountBody,'Kuota khusus / hari','number',x.config.daily,true),bonus=field(accountBody,'Tambahan hari ini','number',x.config.bonus);
+        accountBody.append(el('p','ax-note','Kosongkan kuota khusus untuk mengikuti default VIP. Tambahan hari ini kembali nol saat reset. Batas total dan sakelar VIP umum tetap berlaku.'));
+        if(x.config.enabled&&!policy.vipEnabled)accountBody.append(el('p','ax-quota-warning','Akses VIP umum sedang nonaktif.'));
+        if(x.limit>policy.globalDaily)accountBody.append(el('p','ax-quota-warning','Kuota mitra di atas batas total harian.'));
+        const accountSave=action('Simpan kuota mitra','ax-send');accountSave.onclick=()=>{try{const p={folder:x.folder,day:data.day,enabled:enabled.checked,daily:number(daily,'Kuota khusus',true),bonus:number(bonus,'Tambahan hari ini'),expected:x.config};if(!confirm('Simpan kuota '+x.name+'?'))return;perform(()=>post('quota-account',p),'Kuota mitra tersimpan.');}catch(e){showError(e.message);}};
+        accountBody.append(accountSave);
+        const req=x.request;
+        if(req){
+          const review=el('div','ax-quota-review');review.append(el('h4','','Permintaan tambahan'));
+          review.append(el('p','',req.status==='pending'?'Meminta '+format(req.amount)+' gambar.':req.status==='approved'?'Disetujui: '+format(req.granted)+' gambar '+(req.mode==='permanent'?'per hari.':'hari ini.'):'Ditolak.'));
+          if(req.status==='pending'){
+            const amount=field(review,'Jumlah disetujui','number',req.amount);
+            const decide=(decision)=>{try{const n=decision==='deny'?0:number(amount,'Jumlah disetujui');if(decision!=='deny'&&!n)throw Error('Jumlah persetujuan minimal 1.');if(!confirm(decision==='deny'?'Tolak permintaan ini?':'Setujui tambahan '+format(n)+' gambar '+(decision==='permanent'?'per hari?':'hari ini?')))return;perform(()=>post('quota-decision',{folder:x.folder,id:req.id,decision,amount:n}),'Keputusan tersimpan.');}catch(e){showError(e.message);}};
+            const actions=el('div','ax-quota-actions');
+            for(const [label,decision] of [['Setujui hari ini','temporary'],['Setujui permanen','permanent'],['Tolak','deny']]){const btn=action(label,decision==='deny'?'ax-secondary':'ax-send');btn.onclick=()=>decide(decision);actions.append(btn);}
+            review.append(actions,el('p','ax-note','Persetujuan menambah kuota akun, bukan menaikkan batas total secara otomatis.'));
+          }
+          accountBody.append(review);
+        }
+      }
+      updatePicker();renderAccount();
       body.append(panel);
     }
     try{const result=await visualFetch('policy',role,token);if(d.open)render(result);}
