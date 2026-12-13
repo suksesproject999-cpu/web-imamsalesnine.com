@@ -1,4 +1,4 @@
-import {chatDashboard,saveChatPolicy,ChatQuotaError,chatQuotaMessage} from './_shared/ainex-chat-policy.mjs';
+import {chatDashboard,saveChatPolicy,vipChatPolicy,ChatQuotaError,chatQuotaMessage} from './_shared/ainex-chat-policy.mjs';
 import {authenticate,validId,reply,fail,VisualError,dependencies,validateDetails,imageMime,ownedJob,reserve,finish,jobView,quotaDashboard,saveQuotaPolicy,saveVipQuota,requestQuota,decideQuota,JOBS,LIMIT,modelName,masterEnabled} from './_shared/ainex-visual.mjs';
 
 export function makeVisualHandler(deps=dependencies){
@@ -6,6 +6,14 @@ export function makeVisualHandler(deps=dependencies){
   try{
    const url=new URL(request.url),action=url.searchParams.get('action')||'status',role=url.searchParams.get('audience')||'',identity=authenticate(request,role);
    const {db,store}=await deps();
+   if(action==='chat-vip'){
+    if(identity.role!=='admin')throw new VisualError('FORBIDDEN',403);
+    const folder=url.searchParams.get('id')||'';
+    if(request.method==='GET')return reply(await vipChatPolicy(db,identity,folder));
+    if(request.method!=='POST')throw new VisualError('INPUT',405);
+    const raw=await request.text();if(raw.length>2048)throw new VisualError('QUOTA_INPUT',413);
+    return reply(await vipChatPolicy(db,identity,folder,JSON.parse(raw)));
+   }
    if(action==='chat-policy'){
     if(request.method==='GET')return reply(await chatDashboard(db,identity));
     if(request.method!=='POST'||identity.role!=='admin')throw new VisualError('FORBIDDEN',403);

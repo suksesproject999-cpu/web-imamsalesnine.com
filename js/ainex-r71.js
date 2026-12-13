@@ -38,7 +38,9 @@
     const abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
     try{
       const commerce=form.get('audience')==='commerce';
-      const res=await fetch(commerce?'https://imamsales.com/.netlify/functions/chat':'/.netlify/functions/chat',{method:'POST',body:form,headers:!commerce&&token?{Authorization:'Bearer '+token}:{},credentials:commerce?'omit':'same-origin',signal:controller.signal,cache:'no-store'});
+      let credential=token;
+      if(commerce&&/\b(pesanan|order|pembelian|transaksi)\b/i.test(String(form.get('message')||''))){try{const user=window.firebase?.auth?.()?.currentUser;if(user&&!user.isAnonymous)credential=await user.getIdToken();}catch{credential=null;}}
+      const res=await fetch(commerce?'https://imamsales.com/.netlify/functions/chat':'/.netlify/functions/chat',{method:'POST',body:form,headers:credential?{Authorization:'Bearer '+credential}:{}, credentials:commerce?'omit':'same-origin',signal:controller.signal,cache:'no-store'});
       let data;try{data=await res.json();}catch{throw new Error('Respons layanan belum tersedia.');}
       if(!res.ok&&data.route==='quota'&&typeof data.reply==='string')throw new Error(data.reply);
       if(!res.ok)throw new Error(res.status===401?'Sesi berakhir. Silakan masuk kembali.':res.status===413?'Pesan atau gambar terlalu besar.':res.status===429?'Terlalu banyak permintaan. Coba lagi sebentar.':'Layanan belum tersedia. Silakan coba lagi.');
@@ -262,6 +264,17 @@
         if(x.limit>policy.globalDaily)accountBody.append(el('p','ax-quota-warning','Kuota mitra di atas batas total harian.'));
         const accountSave=action('Simpan kuota mitra','ax-send');accountSave.onclick=()=>{try{const p={folder:x.folder,day:data.day,enabled:enabled.checked,daily:number(daily,'Kuota khusus',true),bonus:number(bonus,'Tambahan hari ini'),expected:x.config};if(!confirm('Simpan kuota '+x.name+'?'))return;perform(()=>post('quota-account',p),'Kuota mitra tersimpan.');}catch(e){showError(e.message);}};
         accountBody.append(accountSave);
+        const chatBox=el('section','ax-quota-section');accountBody.append(chatBox);
+        chatBox.append(el('h4','','Kuota percakapan mitra'),el('p','ax-note','Memuat…'));
+        void (async()=>{try{
+          const cfg=await visualFetch('chat-vip',role,token,{},x.folder);
+          if(!chatBox.isConnected||selected!==x.folder)return;
+          chatBox.replaceChildren(el('h4','','Kuota percakapan mitra'));
+          const active=field(chatBox,'Aktifkan percakapan mitra','checkbox',cfg.enabled),limit=field(chatBox,'Kuota khusus chat/hari','number',cfg.daily,true);
+          limit.max='100000';const save=action('Simpan kuota chat','ax-send'),note=el('p','ax-note','Kosongkan untuk mengikuti default VIP.');
+          save.onclick=async()=>{try{save.disabled=true;await visualFetch('chat-vip',role,token,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:active.checked,daily:number(limit,'Kuota chat',true),expected:cfg})},x.folder);renderAccount();}catch(e){note.textContent=e.message;}finally{save.disabled=false;}};
+          chatBox.append(note,save);
+        }catch(e){if(chatBox.isConnected)chatBox.append(el('p','ax-note',e.message));}})();
         const req=x.request;
         if(req){
           const review=el('div','ax-quota-review');review.append(el('h4','','Permintaan tambahan'));
@@ -293,9 +306,11 @@
           fields[key+'Enabled']=field(chatSection,'Aktifkan '+label,'checkbox',p[key+'Enabled']);
           fields[key+'Daily']=field(chatSection,(key==='vip'?'Per mitra ':key==='admin'?'Per admin ':'Total kanal ')+label+' / hari','number',p[key+'Daily']);
         }
-        for(const [key,label] of [['visitorDaily','Per pengunjung publik / hari'],['globalDaily','Total percakapan harian'],['providerDaily','Total panggilan model harian'],['rounds','Maks. panggilan model / pesan (1–6)']])fields[key]=field(chatSection,label,'number',p[key]);
-        for(const [key,input] of Object.entries(fields))if(input.type==='number'){input.max=key==='rounds'?'6':'100000';if(key==='rounds')input.min='1';}
-        chatSection.append(el('p','ax-note','Kuota percakapan terpisah dari gambar. Batas panggilan model mengendalikan pemakaian, bukan estimasi biaya rupiah.'));
+        for(const [key,label] of [['visitorDaily','Per pengunjung publik / hari'],['globalDaily','Total percakapan harian'],['providerDaily','Total panggilan model harian'],['rounds','Maks. panggilan model / pesan (1–6)'],['adminReserve','Cadangan panggilan untuk Admin'],['vipReserve','Cadangan panggilan untuk VIP'],['tokenDaily','Batas estimasi token harian (0 = nonaktif)'],['costMicrosDaily','Batas estimasi biaya harian (mikro USD; 0 = nonaktif)'],['rateMicrosPerMillion','Tarif asumsi mikro USD per sejuta token']])fields[key]=field(chatSection,label,'number',p[key]);
+        for(const [key,input] of Object.entries(fields))if(input.type==='number'){input.max=key==='rounds'?'6':['tokenDaily','costMicrosDaily','rateMicrosPerMillion'].includes(key)?'1000000000':'100000';if(key==='rounds')input.min='1';}
+        chatSection.append(el('p','ax-note','Token dilaporkan: '+format(data.stats?.token_actual||0)+' · Estimasi reservasi token: '+format(data.stats?.token_reserved||0)+' · Estimasi reservasi biaya: USD '+((data.stats?.cost_reserved||0)/1000000).toFixed(4)));
+        for(const key of ['public','commerce','admin','vip'])chatSection.append(el('p','ax-note',key+': '+format(data.stats?.['provider_'+key]||0)+' panggilan, '+format(data.stats?.['token_actual_'+key]||0)+' token dilaporkan · '+format(data.stats?.['unresolved_'+key]||0)+' belum terselesaikan / '+format(data.stats?.['outcome_'+key]||0)+' tercatat'));
+        chatSection.append(el('p','ax-note','Cadangan hanya berlaku untuk panggilan model yang belum terpakai. 1 USD = 1.000.000 mikro USD. Tarif diisi admin berdasarkan tarif tertinggi model yang digunakan. Estimasi reservasi bukan tagihan aktual dan tidak mencakup biaya gambar, web tool, Netlify atau Firebase.'));
         const status=el('p','ax-quota-notice'),save=action('Simpan kuota percakapan','ax-send');status.setAttribute('role','status');
         save.onclick=async()=>{try{const policy={};for(const [key,input] of Object.entries(fields))policy[key]=input.type==='checkbox'?input.checked:number(input,key);if(!confirm('Simpan pengaturan percakapan semua kanal?'))return;save.disabled=true;await post('chat-policy',{policy,expected:p});await renderChatPolicy();if(d.open)chatSection.append(el('p','ax-quota-notice','Pengaturan percakapan tersimpan.'));}catch(e){status.textContent=e.message;status.dataset.error='1';}finally{save.disabled=false;}};
         chatSection.append(status,save);
@@ -310,10 +325,15 @@
     if(!root)return;
     const commerce=role==='commerce';
     let token;try{token=tokenProvider();}catch{}
-    const key=role+':'+(token||'');
+    const storeUid=commerce?window.firebase?.auth?.()?.currentUser?.uid||'guest':'';
+    const key=role+':'+(commerce?storeUid:(token||''));
     // One memory per current authenticated session; no localStorage, no cross-account context.
     if(!histories.has(key)){histories.clear();histories.set(key,{rows:[],products:[],messages:[],busy:false,lastVisual:null});}
     const state=histories.get(key);
+    if(commerce){
+      root.__ainexAuthOff?.();
+      root.__ainexAuthOff=window.firebase?.auth?.()?.onAuthStateChanged?.(user=>{if((user?.uid||'guest')!==storeUid){state.controller?.abort();histories.delete(key);root.replaceChildren();root.closest('dialog')?.close();root.__ainexAuthOff?.();root.__ainexAuthOff=null;}});
+    }
     if(state.controller)state.controller.abort();state.controller=null;state.busy=false;state.layoutObserver?.disconnect();
     root.replaceChildren();root.classList.add('ainex-workspace');root.dataset.axRole=role;
     const header=el('div','ax-header'), identity=el('div','ax-identity'), title=el('strong','','AINEX'), sub=el('small','',commerce?'Asisten belanja ImamStore':role==='admin'?'Asisten operasional':'Asisten mitra VIP');
@@ -321,7 +341,7 @@
     const feed=el('div','ax-feed');feed.setAttribute('role','log');feed.setAttribute('aria-live','polite');
     const quick=el('div','ax-quick'), welcome=el('div','ax-welcome');
     welcome.append(el('h3','','Apa yang bisa AINEX bantu?'),el('p','',commerce?'Ceritakan kendaraan dan kebutuhan Anda. Temukan pilihan produk, spesifikasi dan harga katalog yang terverifikasi.':role==='admin'?'Tinjau ringkasan katalog dan dokumen operasional, atau konsultasikan produk dan kendaraan.':'Lihat ringkasan dokumen akun Anda atau konsultasikan produk dan kendaraan.'));
-    const suggestions=commerce?['Rekomendasi lampu Honda Vario 125','Harga produk Z2','Bandingkan R9 dan R10']:role==='admin'?['Ringkasan katalog','Ringkasan dokumen','Rekomendasi lampu Honda Vario 125']:['Ringkasan dokumen saya','Spesifikasi produk Z2','Rekomendasi lampu Honda Vario 125'];
+    const suggestions=commerce?['Rekomendasi lampu Honda Vario 125','Voucher apa yang tersedia?','Status pesanan saya','Bandingkan R9 dan R10']:role==='admin'?['Ringkasan katalog','Omzet bulan ini','Stok hampir habis','Penggunaan AI hari ini']:['Ringkasan dokumen saya','Pesanan saya bulan ini','Klaim saya yang belum selesai'];
     const visualTools=el('div','ax-visual-tools'),mode=el('select','ax-visual-select'),size=el('select','ax-visual-select'),refNote=el('div','ax-visual-ref');
     mode.setAttribute('aria-label','Mode AINEX');size.setAttribute('aria-label','Ukuran gambar');
     for(const [v,t] of [['','Chat otomatis'],['generate','Buat gambar'],['edit','Edit gambar']]){const o=el('option','',t);o.value=v;mode.append(o);}
@@ -363,6 +383,9 @@
         else{
           const form=new FormData();form.set('audience',role);form.set('message',q);form.set('memory',JSON.stringify(memory(state.rows)));form.set('productMemory',JSON.stringify(state.products.slice(-6)));form.set('clientTime',new Date().toISOString());form.set('clientTimezone',Intl.DateTimeFormat().resolvedOptions().timeZone||'');if(photo)form.set('image',photo);
           form.set('visualMode',attempt.mode||'');form.set('visualSize',attempt.size||'square');if(attempt.sku)form.set('referenceSku',attempt.sku);if(attempt.source)form.set('sourceJob',attempt.source);
+          if(role==='admin'&&!photo&&/\b(laba|profit|keuntungan|margin|modal produk)\b/i.test(q)){
+            try{const user=window.firebase?.auth?.()?.currentUser;if(user&&!user.isAnonymous)form.set('workspaceProof',await user.getIdToken());}catch{}
+          }
           result=await request(form,options);
         }
         if(state.controller!==controller)return;

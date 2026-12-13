@@ -1,9 +1,9 @@
 import {createHash} from "node:crypto";
 import {search as storeSearch,discoveryQuery,decodeObservation,photoCandidates,photoAssetMatches} from './_shared/ainex-store-search.mjs';
-import {reserveChat,withChatBudget,chatProviderFetch,ChatQuotaError,chatQuotaMessage} from './_shared/ainex-chat-policy.mjs';
+import {reserveChat,withChatBudget,chatProviderFetch,ChatQuotaError,chatQuotaMessage,chatUsageReply,recordChatOutcome} from './_shared/ainex-chat-policy.mjs';
 import {visualIntent} from './_shared/ainex-visual-intent.mjs';
 import {mergeCatalog,projectCatalog,variantLabels,specsView,photoUrl,productKey,priceLabel,availabilityLabel,rupiahLabel} from './_shared/ainex-catalog.mjs';
-import {authorizeAudience,firestore,visible,safePublic,deadline,workspaceIntent,workspaceSummary} from './_shared/ainex-workspace.mjs';
+import {authorizeAudience,firestore,visible,safePublic,deadline,workspaceIntent,workspaceSummary,customerIdentity} from './_shared/ainex-workspace.mjs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 import { fileURLToPath } from 'node:url';
@@ -1771,7 +1771,7 @@ async function callAI({products,message,route,state,memory,image,explicitProduct
     input=[...input,...(data.output||[])];
     for(const call of calls){let args={};try{args=JSON.parse(call.arguments||"{}");}catch{}const result=call.name==="search_nine_products"?{products:searchCatalogTool(snapshot,args.query||"",Math.max(1,Math.min(8,Number(args.limit)||5))).map(productPayload)}:{error:"tool_unknown"};input.push({type:"function_call_output",call_id:call.call_id,output:JSON.stringify(result)});}
   }
-  let reply=extractText(data)||"Maaf, jawaban belum berhasil dibuat.";if(useWeb&&src.length)reply+="\n\nSumber web:\n"+src.map((x,i)=>`${i+1}. ${x.title} — ${x.url}`).join("\n");
+  let reply=extractText(data)||"Maaf, jawaban belum berhasil dibuat.";if(route.type==="current_web"&&!src.length)reply="Informasi aktual belum dapat diverifikasi dari sumber web. Silakan coba lagi atau sebutkan informasi yang lebih spesifik.";if(useWeb&&src.length)reply+="\n\nSumber web:\n"+src.map((x,i)=>`${i+1}. ${x.title} — ${x.url}`).join("\n");
   return{reply,usedWeb:useWeb&&src.length>0,sources:src};
 }
 
@@ -1812,7 +1812,7 @@ function response(statusCode,body){const normalizedBody=normalizeResponseBody(bo
 const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMethod||"",path:event?.path||""},async()=>{
  try{
   const liveProducts=await loadProducts();
-  const products=unifiedProducts(liveProducts);
+  const products=event.audience==="commerce"?liveProducts:unifiedProducts(liveProducts);
   if(event.httpMethod==="GET"&&String(event.queryStringParameters?.selftest||"")==="1"){
     const report=ainexSystem.runSelfTests({
       products,
@@ -1858,7 +1858,7 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
     },checks:Object.fromEntries(["R9","R10","V9PRO","MS3-SLIM","Q6-PRO","H6-LH2"].map(code=>[code,resolveProducts(products,code,1)[0]?pSku(resolveProducts(products,code,1)[0]):null]))});
   const{fields,files}=await parseMultipartEvent(event),rawMessage=String(fieldValue(fields,"message","")).trim(),memory=boundedMemory(fieldValue(fields,"memory","[]")),productMemory=boundedProducts(fieldValue(fields,"productMemory","[]")),img=imageData(files);
   const snapshot=storeSearchSnapshot(liveProducts);
-  if(img&&["commerce","public"].includes(event.audience)){
+  if(img&&(["commerce","public"].includes(event.audience)||/\b(identifikasi|produk|sku|kode|model|tipe|type|ada|katalog)\b/i.test(rawMessage))){
     if(!snapshot.ready)return response(200,storeSearchResult(snapshot,"",{matches:[],usedAI:false}));
     // Exact public asset bytes can be verified without asking a model to guess.
     const asset=photoAssetMatches(snapshot,files.image?.sha256||"",photoIndex,img);
@@ -1876,12 +1876,28 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
     const ai=await callAI({products:liveProducts,message:rawMessage||"Jelaskan foto ini.",route:{type:"general"},state:{},memory:[],image:img,explicitProducts:[],audience:event.audience,snapshot});
     return response(200,{reply:ai.reply,route:"photo_analysis",usedAI:true,usedWeb:false,state:{activeProduct:null,vehicle:null}});
   }
+  // Budget guidance uses the same catalogue matcher and verified live offer prices.
+  if(event.audience==="commerce"&&!img&&/\b(budget|anggaran|di bawah|dibawah|maksimal|maksimum)\b/i.test(rawMessage)){
+    const match=rawMessage.match(/(?:budget|anggaran|di bawah|dibawah|maksimal|maksimum)\s*(?:rp\s*)?(\d[\d.,]*)\s*(ribu|rb|juta|jt)?/i);
+    if(match&&snapshot.ready){
+      const raw=match[1],suffix=(match[2]||"").toLowerCase(),n=suffix?Number(raw.replace(",","."))* (/^(ribu|rb)$/.test(suffix)?1000:1000000):Number(raw.replace(/[.,]/g,""));
+      let term=rawMessage.replace(match[0],"").replace(/\b(?:gue|saya|aku|punya|cari|carikan|tolong|ada|apa|aja|dengan|harga|yang|buat|untuk|beli|rekomendasi)\b/gi," ").replace(/\s+/g," ").trim();
+      if(Number.isSafeInteger(n)&&n>0&&term&&!currentTurnVehicleHint(rawMessage)){
+        const rows=storeSearch.find(snapshot.rows,snapshot.categories,term).filter(r=>snapshot.publicRows.get(String(r.id))?.__ainexCatalog?.commercial?.offers?.some(o=>o.price<=n&&o.availability!=="out_of_stock"));
+        const result=storeSearchResult(snapshot,term,{matches:rows,query:term,method:"budget",usedAI:false});
+        const entries=rows.slice(0,10).map(r=>{const product=snapshot.publicRows.get(String(r.id));const offers=product.__ainexCatalog.commercial.offers.filter(o=>o.price<=n&&o.availability!=="out_of_stock");return "- "+pName(product)+": "+offers.map(o=>(o.label?o.label+" — ":"")+rupiahLabel(o.price)).join(", ");});
+        return response(200,{...result,search:null,route:"store_budget",reply:"Pilihan dengan harga katalog hingga "+rupiahLabel(n)+":\n"+(entries.join("\n")||"Belum ditemukan harga yang dapat diverifikasi untuk kata kunci tersebut.")+"\nKonfirmasi varian, promo, ketersediaan dan gudang di ImamStore.",usedAI:false});
+      }
+    }
+  }
   const discovery=currentTurnVehicleHint(rawMessage)?null:discoveryQuery(rawMessage,snapshot.categories);
   if(discovery)return response(200,storeSearchResult(snapshot,discovery));
   const message=ainexSystem.normalizeAliases(rawMessage);
   ainexSystem.updateRequestMeta({message:"",normalized_message:""});
   if(!message&&!img)return response(400,{reply:"Pesan kosong.",image:null});
   const explicit=resolvePositiveProductsGlobal(products,message,4),route=classify(message,explicit.length>0);
+  if(!explicit.length&&/\b(harga emas|kurs|cuaca|berita|presiden|wakil presiden|menteri|gubernur|bupati|walikota|jadwal pertandingan|harga saham)\b/.test(normalize(message)))route.type="current_web";
+  if(route.type==="current_web"){const ai=await callAI({products,message,route,state:{},memory,image:null,explicitProducts:[],audience:event.audience,snapshot});return response(200,{reply:ai.reply,route:"current_web",usedAI:true,usedWeb:ai.usedWeb,sources:ai.sources});}
   if(route.type==="business_profile"){const r=businessReply(message);if(r)return response(200,{reply:r,image:null,route:"business_profile",usedAI:false,usedWeb:false});}
   if(route.type==="brand_knowledge"){const r=brandReply(message,products);if(r)return response(200,{reply:r,image:null,route:"brand_knowledge",usedAI:false,usedWeb:false});}
   if(route.type==="smalltalk")return response(200,{reply:smalltalk(message),image:null,route:"smalltalk",usedAI:false,usedWeb:false});
@@ -2140,7 +2156,7 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
   }
 
   let agentResult=null;
-  if(agentModule&&agentControl.enabled===true){
+  if(agentModule&&agentControl.enabled===true&&route.type!=="current_web"&&(agentComplexRecommendation||route.type==="fitment"||universalCtx.intent==="recommendation")&&(currentVehicle||universalCtx.vehicle||state.vehicle||asksVehicleCompatibility(message))){
     try{agentResult=await agentModule.runAinexAgent({
       products,message,route,state,memory,runtimeResult,providerFetch:chatProviderFetch,
       conversationContext:{
@@ -2187,6 +2203,16 @@ function webResponse(reply) {
   });
 }
 
+// Preserve the existing Profit Intelligence dual-auth boundary; no decryption in chat.
+async function verifiedProfitSummary(question,proof,session){
+ if(typeof proof!=="string"||proof.length>8192||!/^\S+$/.test(proof)||!/^Bearer\s+\S+$/i.test(session||""))return "Masuk dengan akun Firebase Admin yang terverifikasi untuk melihat laporan laba.";
+ const q=normalize(question),period=/bulan lalu/.test(q)?"last_month":/tahun ini/.test(q)?"year":/minggu ini/.test(q)?"week":/hari ini/.test(q)?"today":"month";
+ try{
+  const r=await fetch("https://store.imamsales.com/.netlify/functions/profit-intelligence",{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(18000),headers:{Authorization:"Bearer "+proof,"X-Imam-Admin-Session":session.replace(/^Bearer\s+/i,""),"Content-Type":"application/json"},body:JSON.stringify({action:"summary",period})});
+  const b=await r.json();if(!r.ok||!b.success||!Number.isSafeInteger(b.data?.total)||!Number.isSafeInteger(b.data?.recorded))throw Error("UNAVAILABLE");
+  return "**Laba tercatat — "+({today:"hari ini",week:"minggu ini",month:"bulan ini",last_month:"bulan lalu",year:"tahun ini"}[period])+"**\n- Laporan tercatat: "+b.data.recorded+"\n- Total laba: Rp"+b.data.total.toLocaleString("id-ID")+"\nSumber: Profit Intelligence, berdasarkan waktu pencatatan laporan. Tidak mencakup pesanan yang belum memiliki laporan laba; bukan laporan kas.";
+ }catch{return "Laporan laba belum dapat diverifikasi. Pastikan kedua sesi Admin aktif atau buka Profit Intelligence. Untuk laporan sangat besar, pilih periode lebih pendek.";}
+}
 async function handle(request,context) {
   const url=new URL(request.url);
   const method=request.method.toUpperCase();
@@ -2206,11 +2232,15 @@ async function handle(request,context) {
       return webResponse(response(415,{reply:"Gunakan FormData untuk mengirim pesan AI.",error:"UNSUPPORTED_CONTENT_TYPE",route:"request_error"}));
     }
     try{
-      const form=await request.formData();
+      const reader=request.body?.getReader();if(!reader)return webResponse(response(400,{reply:"Pesan kosong.",route:"request_error"}));
+      let total=0;const chunks=[];
+      try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>6*1024*1024){await reader.cancel();return webResponse(response(413,{reply:"Ukuran permintaan terlalu besar.",route:"request_error"}));}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
+      const form=await new Response(Buffer.concat(chunks),{headers:{"Content-Type":mime}}).formData();
+      if([...form.keys()].length>20)return webResponse(response(400,{reply:"Format permintaan tidak sesuai.",route:"request_error"}));
       const fields=Object.create(null),files=Object.create(null);
       for(const [key,value] of form.entries()){
         if(typeof value==="string"){
-          if(!["message","memory","productMemory","audience","clientTime","clientTimezone","imamMode","visualMode"].includes(key))continue;
+          if(!["message","memory","productMemory","audience","clientTime","clientTimezone","imamMode","visualMode","workspaceProof"].includes(key))continue;
           if(value.length>(key==="message"?4000:50000))return webResponse(response(413,{reply:"Pesan atau riwayat terlalu panjang.",route:"request_error"}));
           if(fields[key]!==undefined)return webResponse(response(400,{reply:"Format permintaan tidak sesuai.",route:"request_error"}));
           fields[key]=value;
@@ -2252,20 +2282,31 @@ async function handle(request,context) {
         return webResponse(response(200,{reply:allowed?"Siap menyiapkan gambar.":"Pembuatan dan pengeditan gambar tersedia untuk mitra VIP dan admin. Foto katalog tetap dapat ditampilkan.",route:allowed?"visual_request":"visual_locked",visualAction:allowed?visual:null,referenceSku,usedAI:false,usedWeb:false}));
       }
       if(!String(fields.message||"").trim()&&!files.image)return webResponse(response(400,{reply:"Pesan kosong.",route:"request_error"}));
-      let budget;
+      const started=Date.now();let budget;
       try{budget=await reserveChat(firestore(),identity,context?.ip);}
       catch(e){return webResponse(response(e instanceof ChatQuotaError?e.status:503,{reply:chatQuotaMessage(e.code),route:"quota",error:e.code||"CHAT_UNAVAILABLE",usedAI:false}));}
       const intent=files.image?null:workspaceIntent(fields.message,identity.role);
       if(intent){
-        try{return webResponse(response(200,{reply:await workspaceSummary(identity,intent),route:"workspace:"+intent,usedAI:false,usedWeb:false}));}
-        catch{return webResponse(response(503,{reply:"Ringkasan belum dapat dimuat. Silakan coba kembali.",route:"workspace:unavailable"}));}
+        try{
+          let verified=identity;
+          if(intent==="customer_orders"){verified=await customerIdentity((request.headers.get("authorization")||"").replace(/^Bearer\s+/i,""))||identity;}
+          const reply=intent==="ai_usage"?await chatUsageReply(identity):intent==="profit"?await verifiedProfitSummary(fields.message,fields.workspaceProof,request.headers.get("authorization")):await workspaceSummary(verified,intent,firestore,fields.message);
+          const value={reply,route:"workspace:"+intent,usedAI:false,usedWeb:false};await recordChatOutcome(firestore(),identity.role,value,started);return webResponse(response(200,value));
+        }
+        catch(e){return webResponse(response(200,{reply:e?.message==="WORKSPACE_TOO_MANY"?"Data terlalu banyak untuk ringkasan aman. Gunakan laporan resmi Admin atau riwayat pesanan untuk hasil lengkap.":"Data belum dapat diverifikasi. Silakan coba lagi atau buka menu terkait.",route:"workspace:unavailable",usedAI:false}));}
       }
-      event.audience=identity.role;event.parsedForm={fields,files};
-      return webResponse(await withChatBudget(budget,()=>legacyHandler(event)));
+      delete fields.workspaceProof;event.audience=identity.role;event.parsedForm={fields,files};
+      const result=await withChatBudget(budget,()=>legacyHandler(event));try{await recordChatOutcome(firestore(),identity.role,JSON.parse(result.body),started);}catch{}return webResponse(result);
     }catch(e){
       console.error("AINEX FormData parse error:",e?.message||e);
       return webResponse(response(400,{reply:"Pesan atau gambar tidak berhasil dibaca. Coba ulangi.",error:"FORMDATA_PARSE_FAILED",route:"request_error"}));
     }
+  }
+  if(method==="GET"){
+    const diagnostic=authorizeAudience("admin",request.headers.get("authorization"));
+    if(url.searchParams.get("selftest")==="1"&&!diagnostic)return webResponse(response(401,{reply:"Akses diagnostik membutuhkan sesi Admin.",route:"request_error"}));
+    if(url.searchParams.get("health")==="1"&&!diagnostic)return webResponse(response(200,{status:"ok",version:"R74"}));
+    if(!["health","selftest"].some(k=>url.searchParams.get(k)==="1"))return webResponse(response(405,{reply:"Metode tidak tersedia.",route:"request_error"}));
   }
   const result=await legacyHandler(event);
   return webResponse(result);
@@ -2276,7 +2317,7 @@ async function handle(request,context) {
 export default async function handler(request,context){
  const origin=request.headers.get("origin"),store=origin==="https://store.imamsales.com";
  if(origin&&!store&&origin!==new URL(request.url).origin)return new Response(JSON.stringify({reply:"Kanal tidak tersedia.",route:"request_error"}),{status:403,headers:{"Content-Type":"application/json","Cache-Control":"no-store","Vary":"Origin"}});
- if(request.method==="OPTIONS")return new Response(null,{status:store?204:403,headers:store?{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Vary":"Origin"}:{"Vary":"Origin"}});
+ if(request.method==="OPTIONS")return new Response(null,{status:store?204:403,headers:store?{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Vary":"Origin"}:{"Vary":"Origin"}});
  const result=await handle(request,context);
  if(store){result.headers.set("Access-Control-Allow-Origin",origin);result.headers.append("Vary","Origin");}
  return result;

@@ -7241,7 +7241,7 @@ body{background:var(--pb-bg);color:var(--pb-ink)}
 @media(max-width:420px){.pb-video-nav>button span{display:none}.pb-video-nav>button{min-width:44px}.pb-video-picks button{min-width:32px}.pb-video-card{padding:11px}.header .navbar{padding:0 12px}.header .menu a{padding:0 5px}.pb-hero h1{font-size:2.25rem}.pb-hero .pb-lead{font-size:.95rem}.pb-hero .pb-actions{gap:8px}.pb-hero .pb-actions .pb-btn{flex:1 1 130px;padding:10px 8px;font-size:.82rem;white-space:nowrap}.pb-section h2{font-size:1.5rem}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.header *, .pb-hero *, .pb-section *{transition:none;scroll-behavior:auto}}
 </style>
-<link rel="stylesheet" href="/css/ainex-r71.css?v=732"><script src="/js/ainex-r71.js?v=732"></script></head>
+<link rel="stylesheet" href="/css/ainex-r71.css?v=732"><script src="/js/ainex-r71.js?v=740"></script></head>
 <body>
 <a class="skip-link" href="#about">Lewati ke konten utama</a>
 <!-- =========================================================
@@ -9594,123 +9594,6 @@ function syncNexaiState(data){
 // RENDER RESPONSE HYBRID
 // ==========================================
 
-function renderNexaiPhoto(data){
-
-    const active =
-        data?.state?.activeProduct ||
-        nexaiHybridState?.activeProduct ||
-        null;
-
-    const local =
-        findAIProductLocal(active);
-
-    const name =
-        active?.nama ||
-        local?.nama ||
-        "Produk Nine";
-
-    const image =
-        active?.gambar ||
-        local?.gambar ||
-        "";
-
-    const safeName =
-        escapeAIHtml(name);
-
-    const safeImage =
-        escapeAIHtml(image);
-
-    let html = `
-        <div class="ai-product-card">
-
-            <div class="ai-product-title">
-                ${safeName}
-            </div>
-    `;
-
-    if(safeImage){
-
-        html += `
-            <div class="ai-product-image-wrap">
-                <img
-                    src="${safeImage}"
-                    class="ai-product-image"
-                    alt="${safeName}"
-                    loading="lazy"
-                >
-            </div>
-        `;
-
-    }else{
-
-        html += `
-            <div class="ai-description">
-                Foto resmi belum tersedia pada data produk saat ini.
-            </div>
-        `;
-
-    }
-
-    html += `
-        </div>
-    `;
-
-    return html;
-
-}
-
-
-function renderNexaiActiveProductCard(data){
-
-    const active =
-        data?.state?.activeProduct ||
-        nexaiHybridState?.activeProduct ||
-        null;
-
-    const local =
-        findAIProductLocal(active);
-
-    if(!local){
-        return null;
-    }
-
-    const product = {
-        "Nama Produk":
-            local.nama || active?.nama || "",
-
-        "Brand":
-            local.brand || "",
-
-        "Kategori":
-            local.kategori || "",
-
-        "SKU":
-            local.sku || active?.sku || "",
-
-        "Gambar":
-            local.gambar || active?.gambar || "",
-
-        "Varian":
-            Array.isArray(local.varian)
-                ? local.varian.join(", ")
-                : (local.varian || ""),
-
-        "Harga":
-            "Cek harga aktual di ImamStore",
-
-        "Deskripsi":
-            local.deskripsi || "",
-
-        "Whatsapp":
-            local.whatsapp ||
-            "https://wa.me/6282210109369"
-    };
-
-    return renderProductCard(product);
-
-}
-
-
 function renderNexaiReply(data){
 
     const reply =
@@ -9723,30 +9606,16 @@ function renderNexaiReply(data){
     const searchResult=window.AinexR71.renderSearchAnswer?.(data);
     if(searchResult)return searchResult.outerHTML;
 
-    // Foto produk resmi: render langsung dari state/database,
-    // tidak lagi menebak URL dari teks AI.
-    if(route === "product_photo"){
-        return renderNexaiPhoto(data);
-    }
-
-    // Detail produk exact bisa memakai card native website.
-    if(route === "product_detail"){
-
-        const card =
-            renderNexaiActiveProductCard(data);
-
-        if(card){
-            return card;
-        }
-
-    }
+    // One canonical renderer, identical to ImamStore, VIP and Admin.
+    const catalogResult=window.AinexR71.renderCatalogAnswer?.(data);
+    if(catalogResult)return catalogResult.outerHTML;
 
     // Untuk route lain, gunakan renderer lama sebagai fallback.
     // Ini mempertahankan kompatibilitas response Markdown lama.
-    return renderNexaiStructuredText(
+    return window.AinexR71.cleanHTML(renderNexaiStructuredText(
         reply,
         route
-    );
+    ));
 
 }
 
