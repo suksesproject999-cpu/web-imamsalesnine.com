@@ -9484,6 +9484,12 @@ function syncNexaiState(data){
         };
     }
 
+    if(data.state && Object.prototype.hasOwnProperty.call(data.state,"activeProduct") && data.state.activeProduct === null){
+        aiProductMemory=[];
+        nexaiHybridState.activeProduct=null;
+        return;
+    }
+
     const active =
         data?.state?.activeProduct ||
         nexaiHybridState?.activeProduct ||

@@ -79,6 +79,7 @@
         const result=await request(form,{token:current,signal:controller.signal});if(state.controller!==controller)return;
         // Never send private operational summary back to the model as conversation context.
         if(!String(result.route||'').startsWith('workspace:'))state.rows=memory([...state.rows,{role:'user',content:q},{role:'assistant',content:result.reply}]);
+        if(result.state&&Object.prototype.hasOwnProperty.call(result.state,"activeProduct")&&result.state.activeProduct===null)state.products=[];
         const active=result.state?.activeProduct;if(active)state.products=[...state.products,{sku:clipped(active.sku,120),name:clipped(active.name||active.nama,180)}].slice(-6);
         const msg={role:"assistant",text:result.reply,image:result.image||(result.route==="product_photo"?(active?.gambar||active?.image||null):null)};
         state.messages.push(msg);retry=null;pending.remove();show(msg);

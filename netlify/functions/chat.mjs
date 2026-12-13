@@ -291,15 +291,14 @@ function unifiedProducts(liveProducts){
     const sku = compact(k?.identity?.sku || "");
     const name = compact(k?.identity?.name || "");
 
-    return live.find(p=>{
-      const ps = compact(pSku(p));
-      const pn = compact(pName(p));
-
-      return (
-        (sku && ps && sku === ps) ||
-        (name && pn && name === pn)
-      );
-    }) || null;
+    // SKU is authoritative. Shared display names must never make two
+    // catalog entries point to the same live product.
+    if(sku){
+      const exact=live.find(p=>compact(pSku(p))===sku);
+      if(exact)return exact;
+    }
+    const named=live.filter(p=>name&&compact(pName(p))===name&&(!sku||!compact(pSku(p))));
+    return named.length===1?named[0]:null;
   }
 
   // Product Knowledge Center is the permanent identity backbone.
@@ -1042,15 +1041,68 @@ function taskSafetyGuard(ctx){
   }
   return{ok:true};
 }
+// Product information and vehicle fitment are different intents. The exact
+// current product must be resolved before a vehicle heuristic can answer.
+const DIRECT_PRODUCT_ROUTES=new Set(["product_price","product_stock","product_photo","product_gallery","product_photo_spec","product_spec","product_features","product_description","product_variant","catalog_page","product_detail","product_full"]);
+function productInformationFollowup(message){
+  const q=normalize(message).replace(/[.!?]+$/,"").trim();
+  if(referential(q))return true;
+  return /^(?:(?:berapa|apa|apakah|bagaimana|gimana|bisa|boleh|tolong|coba|minta|lihat|tampilkan|jelaskan|ada)\s+)*(?:harga(?:nya)?|stok(?:nya)?|spesifikasi(?:nya)?|spek(?:nya)?|foto(?:nya)?|gambar(?:nya)?|varian(?:nya)?|fitur(?:nya)?|deskripsi(?:nya)?|warna(?:nya)?|watt|volt|lumen|daya(?:nya)?|tegangan(?:nya)?|soket(?:nya)?|socket(?:nya)?|detail(?: lengkap)?)(?:\s+(?:berapa|apa|saja|dong|ya|dari produk tadi|produk ini|produknya|produk tadi|yang tadi|yang ini|yang itu|putih|kuning|white|yellow|dan|atau|merah|biru|tersedia|ada))*$/.test(q)
+    || /^(?:apakah\s+)?(?:tersedia|ada)\s+(?:varian|warna)\s+(?:putih|kuning|white|yellow|merah|biru)(?:\s+(?:dan|atau|putih|kuning|white|yellow|merah|biru))*$/.test(q);
+}
+function productInfoCandidate(products,message){
+  const ranked=resolveExplicitMentionProducts(products,message,8);
+  // Multiple equally strong identities are ambiguous, not an invitation to
+  // arbitrarily choose the first catalog row (e.g. short code shared by H4/H6).
+  if(ranked.length){
+    const top=explicitProductMentionScore(ranked[0],message);
+    const tied=ranked.filter(p=>explicitProductMentionScore(p,message)===top);
+    return {product:tied.length===1?tied[0]:null,ambiguous:tied.length>1};
+  }
+  const loose=resolvePositiveProductsGlobal(products,message,8);
+  if(!loose.length)return {product:null,ambiguous:false};
+  const best=mentionScore(loose[0],message);
+  const tied=loose.filter(p=>mentionScore(p,message)===best);
+  return {product:tied.length===1?tied[0]:null,ambiguous:tied.length>1};
+}
+function productInfoResponse(product,type){
+  const lifecycle=lifecycleForProduct(product);
+  if(lifecycle.status==="hidden")return {reply:"Produk yang dimaksud tidak tersedia untuk ditampilkan.",image:null,route:"product_hidden",usedAI:false,usedWeb:false,state:{activeProduct:null}};
+  return {reply:withLifecycleNotice(direct(type,product),product),image:null,route:type,usedAI:false,usedWeb:false,product:{...productPayload(product),lifecycle},state:{activeProduct:{name:pName(product),nama:pName(product),sku:pSku(product),gambar:pImage(product)},vehicle:null}};
+}
+function productMemoryForTurn(products,memory,active){
+  // Older productMemory is useful only if the last topic was that product.
+  // Never revive it after a new vehicle, comparison or unrecognized request.
+  for(const turn of [...memory].reverse()){
+    if(turn?.role!=="user")continue;
+    const prior=ainexSystem.normalizeAliases(turn.content);
+    if(productInformationFollowup(prior))continue;
+    const candidate=productInfoCandidate(products,prior);
+    const intent=universalIntent(prior);
+    if(candidate.product&&!["comparison","recommendation","fitment"].includes(intent)&&!asksVehicleCompatibility(prior)){
+      return candidate.product;
+    }
+    return null;
+  }
+  return active;
+}
+function motorRouteAllowed(message,ctx,route,currentProduct){
+  if(isCreativeTaskIntent(ctx.intent)||ctx.intent==="comparison")return false;
+  if(DIRECT_PRODUCT_ROUTES.has(route.type)&&ctx.currentIntent!=="recommendation"&&ctx.currentIntent!=="fitment")return false;
+  if(currentProduct&&!["recommendation","fitment"].includes(ctx.currentIntent)&&!asksVehicleCompatibility(message))return false;
+  // A genuine vehicle model or an explicit automotive request is necessary;
+  // the detector itself also requires a model anchor, not a generic adjective.
+  return !!(ctx.vehicle?.model||["recommendation","fitment"].includes(ctx.currentIntent)||asksVehicleCompatibility(message)||automotiveFollowupPosition(message)||/\b(motor|lampu|headlamp)\b/i.test(message));
+}
 function classify(message,hasProduct){
   const m=normalize(message),f={
     smalltalk:/^(bro|broo+|halo|hai|hi|hello|gas|gaskeun|sip|siap|oke|ok|makasih|terima kasih|thanks)[.!?\s]*$/.test(m),
-    price:/\b(harga|price|harganya)\b/.test(m),stock:/\b(stok|stock|ready|tersedia|availability)\b/.test(m)||(hasProduct&&/\b(ada|ready)\b/.test(m)),
-    photo:/\b(foto|gambar|lihat|tampilkan|tunjukkan)\b/.test(m),gallery:/\b(semua foto|galeri|foto tambahan|foto lainnya)\b/.test(m),catalog:/\b(halaman katalog|foto katalog|full page|katalog)\b/.test(m),
-    spec:/\b(spek|spec|spesifikasi|watt|daya|volt|tegangan|lumen|material|kelvin|suhu|pendingin|chip|ampere|arus)\b/.test(m),
-    variant:/\b(varian|warna|variant|color)\b/.test(m),features:/\b(fitur|keunggulan|kelebihan)\b/.test(m),
-    description:/\b(deskripsi|jelaskan produk|produk ini apa|itu apa)\b/.test(m),full:/\b(detail lengkap|lengkap dong|semua informasi|full detail|semua detail)\b/.test(m),compare:/\b(vs|versus|beda|perbedaan|bandingkan|bandingin)\b/.test(m),
-    fitment:/\b(cocok|fitment|socket|soket|wiring|plug.?and.?play|pakai apa|buat .*20\d{2})\b/.test(m),
+    price:/\b(harga|price|harganya)\b/.test(m),stock:/\b(stok(?:nya)?|stock|ready|tersedia|availability)\b/.test(m)||(hasProduct&&/\b(ada|ready)\b/.test(m)),
+    photo:/\b(foto(?:nya)?|gambar(?:nya)?|lihat|tampilkan|tunjukkan)\b/.test(m),gallery:/\b(semua foto|galeri|foto tambahan|foto lainnya)\b/.test(m),catalog:/\b(halaman katalog|foto katalog|full page|katalog)\b/.test(m),
+    spec:/\b(spek(?:nya)?|spec|spesifikasi(?:nya)?|watt|daya|volt|tegangan|lumen|material|kelvin|suhu|pendingin|chip|ampere|arus)\b/.test(m),
+    variant:/\b(varian(?:nya)?|warna(?:nya)?|variant|color)\b/.test(m),features:/\b(fitur(?:nya)?|keunggulan|kelebihan)\b/.test(m),
+    description:/\b(deskripsi(?:nya)?|jelaskan produk|produk ini apa|itu apa)\b/.test(m),full:/\b(detail lengkap|lengkap dong|semua informasi|full detail|semua detail)\b/.test(m),compare:/\b(vs|versus|beda|perbedaan|bandingkan|bandingin)\b/.test(m),
+    fitment:/\b(cocok|fitment|socket(?:nya)?|soket(?:nya)?|wiring|plug.?and.?play|pakai apa|buat .*20\d{2})\b/.test(m),
     creative:/\b(buat|bikin|generate|render|ciptakan)\b.*\b(foto|gambar|image|poster|banner|visual|ilustrasi)\b/.test(m)
   };
   let type="general";
@@ -1059,7 +1111,7 @@ function classify(message,hasProduct){
   else if(["landing_page","storyboard","video_prompt","image_prompt","copywriting","caption"].includes(ui))type=ui;
   else if(isTime(message))type="local_time";else if(f.creative)type="creative_image";else if(f.fitment)type="fitment";else if(f.compare)type="compare";
   else if(f.catalog)type="catalog_page";else if(f.gallery)type="product_gallery";else if(f.photo&&f.spec)type="product_photo_spec";else if(f.photo)type="product_photo";else if(f.price)type="product_price";
-  else if(f.stock)type="product_stock";else if(f.spec)type="product_spec";else if(f.features)type="product_features";else if(f.description)type="product_description";
+  else if(f.variant&&!/\b(stok(?:nya)?|stock|ready)\b/.test(m))type="product_variant";else if(f.stock)type="product_stock";else if(f.spec)type="product_spec";else if(f.features)type="product_features";else if(f.description)type="product_description";
   else if(f.variant)type="product_variant";else if(f.full&&hasProduct)type="product_full";else if(isCurrent(message))type="current_web";else if(hasProduct)type="product_detail";
   return{type,flags:f};
 }
@@ -1111,7 +1163,7 @@ function direct(type,p){
   if(type==="product_spec")return specText(x);
   if(type==="product_features")return[x.name,"Fitur resmi:",...(x.features?.length?x.features.map(v=>`- ${v}`):["- Fitur belum tersedia pada katalog resmi."])].join("\n");
   if(type==="product_description")return`${x.name}\n${x.description||"Deskripsi resmi belum tersedia pada katalog."}`;
-  if(type==="product_variant")return`${x.name}\nVarian:\n${x.variants?.length?x.variants.map(v=>`- ${v}`).join("\n"):"Belum tersedia"}`;
+  if(type==="product_variant")return [x.name,"Varian resmi:",x.variants?.length?x.variants.map(v=>`- ${v}`).join("\n"):"Belum tersedia",x.specifications?.Warna?`Warna: ${x.specifications.Warna}`:"","Ketersediaan aktual: https://store.imamsales.com/"].filter(Boolean).join("\n");
   if(type==="catalog_page")return`${x.name}\n${x.visual.full_page?`Halaman katalog: ${x.visual.full_page}`:`Halaman katalog: ${x.catalog_page||"Belum tersedia"}`}`;
   if(type==="product_detail"||type==="product_full"){const r=[x.name];if(x.description)r.push(`Deskripsi: ${x.description}`);if(x.master_brand)r.push(`Master brand: ${x.master_brand}`);if(x.subbrand)r.push(`Subbrand: ${x.subbrand}`);if(x.category)r.push(`Kategori: ${x.category}`);if(x.features?.length){r.push("Fitur:",...x.features.slice(0,type==="product_full"?24:10).map(v=>`- ${v}`));}const specs=Object.entries(x.specifications||{});if(specs.length)r.push("Spesifikasi:",...specs.slice(0,type==="product_full"?50:14).map(([k,v])=>`- ${k}: ${v}`));if(x.function)r.push(`Fungsi: ${x.function}`);if(x.application)r.push(`Aplikasi: ${x.application}`);if(x.socket)r.push(`Socket: ${x.socket}`);if(x.variants?.length)r.push(`Varian: ${x.variants.join(", ")}`);if(x.price)r.push(`Harga: ${x.price}`);if(x.stock!=="")r.push(`Stok: ${x.stock}`);return r.join("\n");}
   return null;
@@ -1541,14 +1593,17 @@ function detectMotorcycleGroups(message){
       }
 
       // Brandless model matching for natural phrases such as "kalau motor vixion".
-      const toks=normalizedVehicleTokens(ne).filter(t=>
-        !["honda","yamaha","suzuki","kawasaki","vespa","benelli","fi","esp"].includes(t) &&
+      const tokens=normalizedVehicleTokens(ne).filter(t=>
+        !["honda","yamaha","suzuki","kawasaki","vespa","benelli","fi","esp","new","all","premium","techno","lightning","version","versi","absolute","young","star","titan","soul","force","rr","gt","rc","at"].includes(t) &&
         !/^\d+$/.test(t)
       );
-      const meaningful=toks.filter(t=>t.length>=3);
+      // Match the model anchor itself (e.g. Vixion, Vario, Scoopy).
+      // A generic word such as "New" or "Version" is never a vehicle.
+      const anchor=tokens[0];
+      if(!anchor||anchor.length<3)continue;
       const queryTokens=normalizedTokenSet(q);
-      const matchedTokens=meaningful.filter(t=>queryTokens.has(t));
-      if(matchedTokens.length){
+      if(queryTokens.has(anchor)){
+        const matchedTokens=tokens.filter(t=>queryTokens.has(t));
         const sc=1000+matchedTokens.reduce((n,t)=>n+t.length,0);
         if(sc>best){best=sc;matched=[ex];}
       }
@@ -1596,7 +1651,7 @@ function motorcycleRecommendationReply(message,products){
 
   if(!out.length)return "Belum ada produk Nine yang terklasifikasi untuk kelompok motor tersebut.";
 
-  const groupLabel=[...allowedGroups].join(", ");
+  const groupLabel=[...allowedGroups].map(x=>x==="motorcycle_h4_group"?"H4":x==="motorcycle_h6_group"?"H6":x).join(", ");
   const lines=[`Rekomendasi produk Nine berdasarkan kelompok aplikasi motor ${groupLabel}:`];
   for(const r of out.slice(0,16)){
     const note=r.application_note?` (${r.application_note})`:"";
@@ -1731,6 +1786,27 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
   if(route.type==="local_time"){const r=localTime(fieldValue(fields,"clientTime",""),fieldValue(fields,"clientTimezone",""));if(r)return response(200,{reply:r,image:null,route:"local_time",usedAI:false,usedWeb:false});}
 
   const state=buildState(memory,productMemory),active=activeProduct(products,state);
+  const info=productInfoCandidate(products,message);
+  const currentIntent=universalIntent(message);
+  const currentVehicle=explicitVehicleEntity(message)||currentTurnVehicleHint(message);
+  const infoFollowup=productInformationFollowup(message);
+  const semanticVehicleRequest=["recommendation","fitment"].includes(currentIntent)||asksVehicleCompatibility(message);
+  // "Socket Z2" asks for a property, unlike "Z2 cocok untuk Vario?".
+  if(route.type==="fitment"&&!currentVehicle&&!asksVehicleCompatibility(message)&&/\b(soket(?:nya)?|socket(?:nya)?)\b/i.test(message)&&! /\b(cocok|fitment|wiring|plug.?and.?play)\b/i.test(message)&&(info.product||infoFollowup)){
+    route.type="product_spec";
+  }
+  if(!img&&DIRECT_PRODUCT_ROUTES.has(route.type)&&!isCreativeTaskIntent(currentIntent)&&currentIntent!=="comparison"&&
+      (!semanticVehicleRequest||((route.type==="product_spec"||route.type==="product_variant")&&!currentVehicle&&!asksVehicleCompatibility(message)))){
+    // Explicit identity wins. Only a genuinely referential question may use
+    // recent memory; an unknown explicit SKU must never reuse the last SKU.
+    if(info.ambiguous)return response(200,{reply:"Nama atau kode tersebut sesuai dengan lebih dari satu produk. Sebutkan SKU lengkap (termasuk tipe H4/H6 jika relevan) agar spesifikasi tidak tertukar.",route:"product_ambiguous",image:null,usedAI:false,usedWeb:false,state:{activeProduct:null,vehicle:null}});
+    const selected=info.product||(infoFollowup&&!currentVehicle?productMemoryForTurn(products,memory,active):null);
+    if(selected)return response(200,productInfoResponse(selected,route.type));
+    if(!currentVehicle&&!(automotiveFollowupPosition(message)&&!infoFollowup)){
+      return response(200,{reply:"Produk Nine yang dimaksud belum berhasil saya identifikasi. Sebutkan nama atau SKU lengkap produknya.",route:"product_not_identified",image:null,usedAI:false,usedWeb:false,state:{activeProduct:null,vehicle:null}});
+    }
+  }
+
   const universalCtx=resolveRequestContext({message,memory,products,state});
   const currentExplicitTaskProduct=explicitProductRequested(message,products);
   if(currentExplicitTaskProduct&&universalCtx.intent!=="comparison")universalCtx.products=[currentExplicitTaskProduct];
@@ -1781,11 +1857,11 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
 
   // MOTORCYCLE AUTHORITY: known motorcycle applications must never be swallowed
   // by the generic vehicle hard-gate.
-  const preMotorcycleReply=(!isCreativeTaskIntent(universalCtx.intent)&&universalCtx.intent!=="comparison")
+  const preMotorcycleReply=motorRouteAllowed(message,universalCtx,route,info.product)
     ?motorcycleRecommendationReply(message,products)
     :null;
   if(preMotorcycleReply&&/\b(rekomendasi|lampu|headlamp|cocok|pakai|pake|produk)\b/i.test(message)){
-    return response(200,{reply:preMotorcycleReply,image:null,route:"motorcycle_group_recommendation",usedAI:false,usedWeb:false,runtime:true,state:{activeProduct:state.activeProduct,vehicle:universalCtx.vehicle||state.vehicle}});
+    return response(200,{reply:preMotorcycleReply,image:null,route:"motorcycle_group_recommendation",usedAI:false,usedWeb:false,runtime:true,state:{activeProduct:null,vehicle:universalCtx.vehicle||state.vehicle}});
   }
 
   // HARD GATE: recognized car requests never fall through to generic AI.
@@ -1829,7 +1905,7 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
   const runtimeProductId=runtimeResult?.entities?.products?.[0]||null;
   const runtimeProduct=runtimeProductFromId(products,runtimeProductId);
   const positiveRuntimeProduct=(runtimeProduct&&!isExcludedProduct(runtimeProduct,message))?runtimeProduct:null;
-  const product=shouldUseUniversalTaskRoute(universalCtx)?(universalCtx.products?.[0]||explicit[0]||null):(positiveRuntimeProduct||explicit[0]||(referential(message)?active:null));
+  const product=shouldUseUniversalTaskRoute(universalCtx)?(universalCtx.products?.[0]||explicit[0]||null):(info.product||positiveRuntimeProduct||explicit[0]||(infoFollowup?productMemoryForTurn(products,memory,active):null));
 
   const productLifecycle=product?lifecycleForProduct(product):lifecycleForProductId(runtimeProductId||"");
   if(productLifecycle.status==="hidden"&&!agentVehicleRecommendationRequest){
@@ -1906,9 +1982,9 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
 
   // Vehicle Resolver is authoritative for current car queries.
   // A resolved Kamar-4 car must never be reclassified by motorcycle text matching.
-  const motorcycleRecommendation=(currentVehicleIsCar||agentVehicleRecommendationRequest)?null:motorcycleRecommendationReply(message,products);
+  const motorcycleRecommendation=(currentVehicleIsCar||agentVehicleRecommendationRequest||!motorRouteAllowed(message,universalCtx,route,info.product))?null:motorcycleRecommendationReply(message,products);
   if(motorcycleRecommendation){
-    return response(200,{reply:motorcycleRecommendation,image:null,route:"motorcycle_group_recommendation",usedAI:false,usedWeb:false,runtime:true});
+    return response(200,{reply:motorcycleRecommendation,image:null,route:"motorcycle_group_recommendation",usedAI:false,usedWeb:false,runtime:true,state:{activeProduct:null,vehicle:universalCtx.vehicle||state.vehicle}});
   }
 
   const agentComplexRecommendation=agentVehicleRecommendationRequest||(/\b(rekomendasi|cocok|pilih|carikan)\b/i.test(message)&&(
@@ -1946,9 +2022,8 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
     return response(200,{reply:compare(compared),image:null,route:"compare",usedAI:false,usedWeb:false,products:compared.map(productPayload),state:{activeProduct:state.activeProduct,vehicle:universalCtx.vehicle||state.vehicle,activeTask:{intent:"comparison",sourceText:universalCtx.sourceText}}});
   }
 
-  const directRoutes=new Set(["product_price","product_stock","product_photo","product_gallery","product_photo_spec","product_spec","product_features","product_description","product_variant","catalog_page","product_detail","product_full"]);
-  if(directRoutes.has(route.type)&&product&&!agentVehicleRecommendationRequest&&!mustUseDeterministicAutomotive(universalCtx))return response(200,{reply:withLifecycleNotice(direct(route.type,product),product),image:null,route:route.type,usedAI:false,usedWeb:false,product:{...productPayload(product),lifecycle:productLifecycle},state:{activeProduct:{name:pName(product),nama:pName(product),sku:pSku(product),gambar:pImage(product)},vehicle:state.vehicle}});
-  if(directRoutes.has(route.type)&&!product&&!agentVehicleRecommendationRequest&&!mustUseDeterministicAutomotive(universalCtx))return response(200,{reply:"Produk Nine yang dimaksud belum berhasil saya identifikasi. Sebutkan nama atau SKU produknya.",image:null,route:"product_not_identified",usedAI:false,usedWeb:false});
+  if(DIRECT_PRODUCT_ROUTES.has(route.type)&&product&&!agentVehicleRecommendationRequest&&!mustUseDeterministicAutomotive(universalCtx))return response(200,productInfoResponse(product,route.type));
+  if(DIRECT_PRODUCT_ROUTES.has(route.type)&&!product&&!agentVehicleRecommendationRequest&&!mustUseDeterministicAutomotive(universalCtx))return response(200,{reply:"Produk Nine yang dimaksud belum berhasil saya identifikasi. Sebutkan nama atau SKU produknya.",image:null,route:"product_not_identified",usedAI:false,usedWeb:false,state:{activeProduct:null,vehicle:null}});
 
   if(route.type==="fitment"&&(runtimeProductId||runtimeResult?.entities?.vehicles?.length)&&!agentComplexRecommendation){
     return response(200,{reply:"Data fitment terverifikasi belum cukup untuk rekomendasi tambahan. Sebutkan produk, kendaraan, dan tahun yang lebih spesifik.",image:null,route:"fitment_no_ai_fallback",usedAI:false,usedWeb:false,runtime:true});
