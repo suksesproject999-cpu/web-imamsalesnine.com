@@ -82,3 +82,39 @@
 .ax-quota-actions{display:flex;flex-wrap:wrap;gap:8px}.ax-quota-actions button{flex:1 1 128px;min-height:42px;margin:0}
 .ax-policy-dialog button{min-height:42px}.ax-policy-dialog .ax-quota-section .ax-send{width:100%}
 @media(max-width:400px){.ax-quota-stat{padding:7px}.ax-policy-dialog .ax-policy-row{font-size:13px;gap:8px}}
+
+/* R73: public welcome card; no geometry or motion rules on the main sheet. */
+.ax-public-welcome{display:grid;gap:10px;line-height:1.55;padding:18px;border:1px solid var(--pb-line,#dce5da);border-radius:16px;background:var(--pb-panel,#f7faf5);color:var(--pb-ink,#25372a);box-shadow:0 5px 18px #213d1510}
+.ax-public-welcome strong{font-size:1.25em;font-weight:750;letter-spacing:-.02em}
+.ax-public-welcome p{margin:0}
+.ax-public-welcome small{font-size:.82em;opacity:.82;border-top:1px solid currentColor;padding-top:10px}
+.ax-chat-policy{margin-bottom:14px}
+
+/* Commerce content inherits the active Store palette, typography and radius.
+   The V42 shared touch handler owns swiping; dialog owns native backdrop/Escape. */
+#imamstoreAinexDialog{box-sizing:border-box;position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,660px);max-width:100%;height:min(85dvh,780px);max-height:95dvh;padding:0;border:1px solid var(--ist-border);border-radius:calc(18px * var(--ist-radius-scale,1)) calc(18px * var(--ist-radius-scale,1)) 0 0;background:var(--ist-sheet);color:var(--ist-text);overflow:hidden;box-shadow:0 -12px 50px color-mix(in srgb,var(--ist-scrim) calc(24% * var(--ist-shadow-scale,1)),transparent)}
+#imamstoreAinexDialog::backdrop{background:color-mix(in srgb,var(--ist-scrim,#121714) 65%,transparent)}
+html:has(#imamstoreAinexDialog[open]){overflow:hidden}
+#imamstoreAinexDialog[open]{display:flex;flex-direction:column}
+.ax-commerce-grab{flex:none;height:22px;display:grid;place-items:center}
+.ax-commerce-grab::before{content:'';width:36px;height:4px;border-radius:4px;background:var(--ist-muted)}
+#imamstoreAinexWorkspace{--ax-ink:var(--ist-text);--ax-muted:var(--ist-muted);--ax-edge:var(--ist-border);--ax-accent:var(--ist-strong);width:100%;max-width:none;height:auto;flex:1;min-height:0;margin:0;border:0;border-radius:0;background:var(--ist-sheet);box-shadow:none;font-family:inherit;font-size:calc(14px * var(--ist-type-scale,1))}
+#imamstoreAinexWorkspace .ax-header{background:var(--ist-sheet);padding:8px 12px 12px;gap:6px}
+#imamstoreAinexWorkspace .ax-identity{flex:1;min-width:0}
+#imamstoreAinexWorkspace .ax-identity strong{letter-spacing:.03em;font-size:19px}
+#imamstoreAinexWorkspace .ax-feed{background:var(--ist-page);padding:12px;min-height:0}
+#imamstoreAinexWorkspace .ax-message{flex:none;font-size:inherit;border-radius:calc(14px * var(--ist-radius-scale,1))}
+#imamstoreAinexWorkspace .ax-bot{background:var(--ist-surface);color:var(--ist-text);border-color:var(--ist-border)}
+#imamstoreAinexWorkspace .ax-user,#imamstoreAinexWorkspace .ax-send{background:var(--ist-accent);color:var(--ist-ink);border-color:var(--ist-accent)}
+#imamstoreAinexWorkspace .ax-secondary,#imamstoreAinexWorkspace .ax-chip,#imamstoreAinexWorkspace .ax-copy,#imamstoreAinexWorkspace .ax-input{background:var(--ist-surface);color:var(--ist-text);border-color:var(--ist-border);border-radius:calc(10px * var(--ist-radius-scale,1))}
+#imamstoreAinexWorkspace .ax-secondary,#imamstoreAinexWorkspace .ax-send{min-height:42px}
+#imamstoreAinexWorkspace .ax-commerce-close{width:42px;font-size:23px;padding:0}
+#imamstoreAinexWorkspace .ax-catalog-price{color:var(--ist-price)}
+#imamstoreAinexWorkspace .ax-content a{color:var(--ist-strong)}
+#imamstoreAinexWorkspace .ax-catalog-answer + .ax-catalog-answer{margin-top:12px;padding-top:12px;border-top:1px solid var(--ist-border)}
+#imamstoreAinexWorkspace .ax-composer{background:var(--ist-sheet);flex:none;padding:8px}
+#imamstoreAinexWorkspace .ax-input{font-size:16px;resize:none}
+#imamstoreAinexWorkspace .ax-note{padding-bottom:max(8px,env(safe-area-inset-bottom));font-size:11px}
+#imamstoreAinexWorkspace .ax-quick{flex-wrap:wrap;overflow:auto;max-height:105px}
+#imamstoreAinexOpen[hidden]{display:none}
+@media(max-width:360px){#imamstoreAinexWorkspace .ax-header .ax-secondary:not(.ax-commerce-close){font-size:11px;padding:5px}#imamstoreAinexWorkspace .ax-identity small{font-size:10px}}

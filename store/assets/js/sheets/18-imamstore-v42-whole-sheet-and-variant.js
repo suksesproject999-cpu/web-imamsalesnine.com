@@ -4,6 +4,7 @@
 const $=id=>document.getElementById(id),reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 let drag=null;
 const panels=()=>[
+ {panel:document.querySelector("#imamstoreAinexDialog[open]"),close:()=>document.getElementById("imamstoreAinexDialog")?.close()},
  {panel:document.querySelector('#imamstoreLiveOriginalDetail #nineSpecOverlay .nine-spec-sheet'),close:()=>window.nineCloseSpecs?.()},
  {panel:document.querySelector('.ref-modal:not([hidden]) .ref-modal-panel'),close:()=>window.imamstoreReferenceV38?.closeModal?.()},
  {panel:document.querySelector('#imamstoreOriginalPurchase:not([hidden]) .imamstore-purchase-panel'),close:()=>window.imamstoreCommerceSheet?.close?.()},

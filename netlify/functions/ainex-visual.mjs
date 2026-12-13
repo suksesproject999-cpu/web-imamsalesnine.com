@@ -1,3 +1,4 @@
+import {chatDashboard,saveChatPolicy,ChatQuotaError,chatQuotaMessage} from './_shared/ainex-chat-policy.mjs';
 import {authenticate,validId,reply,fail,VisualError,dependencies,validateDetails,imageMime,ownedJob,reserve,finish,jobView,quotaDashboard,saveQuotaPolicy,saveVipQuota,requestQuota,decideQuota,JOBS,LIMIT,modelName,masterEnabled} from './_shared/ainex-visual.mjs';
 
 export function makeVisualHandler(deps=dependencies){
@@ -5,6 +6,13 @@ export function makeVisualHandler(deps=dependencies){
   try{
    const url=new URL(request.url),action=url.searchParams.get('action')||'status',role=url.searchParams.get('audience')||'',identity=authenticate(request,role);
    const {db,store}=await deps();
+   if(action==='chat-policy'){
+    if(request.method==='GET')return reply(await chatDashboard(db,identity));
+    if(request.method!=='POST'||identity.role!=='admin')throw new VisualError('FORBIDDEN',403);
+    const raw=await request.text();if(raw.length>8192)throw new VisualError('QUOTA_INPUT',413);
+    let value;try{value=JSON.parse(raw);}catch{throw new VisualError('QUOTA_INPUT');}
+    await saveChatPolicy(db,identity,value);return reply(await chatDashboard(db,identity));
+   }
    if(['policy','quota-account','quota-request','quota-decision'].includes(action)){
     if(action==='policy'&&request.method==='GET')return reply(await quotaDashboard(db,identity));
     if(request.method!=='POST'||(action==='quota-request'?identity.role!=='vip':identity.role!=='admin'))throw new VisualError('FORBIDDEN',403);
@@ -57,7 +65,7 @@ export function makeVisualHandler(deps=dependencies){
     return new Response(bytes,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':'inline; filename="ainex-'+id+'.jpg"'}});
    }
    throw new VisualError('INPUT');
-  }catch(e){return fail(e);}
+  }catch(e){if(e instanceof ChatQuotaError)return reply({error:e.code,reply:chatQuotaMessage(e.code)},e.status);return fail(e);}
  };
 }
 export default makeVisualHandler();

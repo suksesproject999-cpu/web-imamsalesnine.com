@@ -980,7 +980,7 @@ ${ctx.route?.type||""}`;
 
   try{
     for(let round=0;round<2;round++){
-      const r=await fetch("https://api.openai.com/v1/responses",{
+      const r=await ctx.providerFetch("https://api.openai.com/v1/responses",{
         method:"POST",
         signal:AbortSignal.timeout(18000),
         headers:{"Content-Type":"application/json","Authorization":`Bearer ${process.env.OPENAI_API_KEY}`},
