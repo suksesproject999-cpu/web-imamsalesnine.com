@@ -128,3 +128,26 @@ export function photoAssetMatches(snapshot,digest,index,dataUrl=''){
  }
  return byCode.length?{matches:byCode,exact:false,method:'asset_label',query:names.join(', ').slice(0,100),usedAI:false}:null;
 }
+
+// Parse monetary constraints before any automotive or catalog routing. A
+// decimal comma with multiplier is valid; grouped thousands are not decimals.
+export function budgetQuery(message){
+ const raw=String(message||'').trim();
+ const cue=/\b(?:budget|anggaran|di bawah|dibawah|maksimal|maksimum|sampai|hingga|tidak lebih dari)\b/i;
+ if(!cue.test(raw))return null;
+ const m=raw.match(/\b(budget|anggaran|di bawah|dibawah|maksimal|maksimum|sampai|hingga|tidak lebih dari)\s*(?:harga\s*)?(?:rp\.?\s*)?(\d[\d.,]*)\s*(ribu|rb|juta|jt)?\s*(?:rupiah)?\b/i);
+ if(!m)return {invalid:true};
+ const n=m[2],mult=m[3]?.toLowerCase();
+ let value;
+ if(mult){
+  if(/^\d{1,3}(?:\.\d{3})+$/.test(n))value=Number(n.replace(/\./g,''));
+  else if(/^\d+(?:[.,]\d{1,2})?$/.test(n))value=Number(n.replace(',','.'));
+  else return {invalid:true};
+  value*= /^(rb|ribu)$/.test(mult)?1000:1000000;
+ }else if(/^\d+$/.test(n)||/^\d{1,3}(?:[.,]\d{3})+$/.test(n))value=Number(n.replace(/[.,]/g,''));
+ else return {invalid:true};
+ if(!Number.isSafeInteger(value)||value<=0||value>1e12)return {invalid:true};
+ if(/^(?:di bawah|dibawah)$/i.test(m[1]))value-=1;
+ const rest=(raw.slice(0,m.index)+' '+raw.slice(m.index+m[0].length)).trim();
+ return {max:value,rest};
+}

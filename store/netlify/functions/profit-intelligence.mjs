@@ -34,14 +34,28 @@ export async function perform(db,key,user,b){switch(b?.action){
  case 'scenario':{shape(b,['action','price','cost','voucher','shippingSubsidy','expense','targetBps']);const {action,...data}=b;return scenario(data)}
  case 'order':{shape(b,['action','number']);const id=await resolveOrder(db,b.number),order=await getOrder(db,id);const report=readPrivate(key,await reportRef(db,id).get());const suggestedCosts=await Promise.all(order.lines.map(async l=>l.variantId?readPrivate(key,await costRef(db,l.productId,l.variantId).get())?.cost??null:null));return {order,report,suggestedCosts,digest:keyFor(order)}}
  case 'record':{shape(b,['action','number','unitCosts','actualShipping','expense','confirmed','digest']);if(b.confirmed!==true)fail('CONFIRM_REQUIRED');const id=await resolveOrder(db,b.number);return db.runTransaction(async tx=>{const order=await getOrder(db,id,tx),ref=reportRef(db,id),old=await tx.get(ref);if(old.exists)fail('REPORT_EXISTS',409);if(!order.finished)fail('ORDER_NOT_FINISHED',409);if(keyFor(order)!==b.digest)fail('ORDER_CHANGED',409);const result=calculate(order,b.unitCosts,b.actualShipping,b.expense);const report={order,...result,recordedAt:new Date().toISOString(),recordedBy:user.uid};tx.create(ref,{...seal(key,ref.id,report),createdAt:new Date()});return report})}
- case 'summary':{
-  shape(b,['action','period']);if(!['today','week','month','last_month','year'].includes(b.period))fail('REQUEST_INVALID');
-  const now=Date.now(),local=new Date(now+7*3600000),y=local.getUTCFullYear(),m=local.getUTCMonth(),d=local.getUTCDate(),at=(yy,mm,dd)=>new Date(Date.UTC(yy,mm,dd)-7*3600000);
-  const from=b.period==='today'?at(y,m,d):b.period==='week'?at(y,m,d-(local.getUTCDay()+6)%7):b.period==='last_month'?at(y,m-1,1):b.period==='year'?at(y,0,1):at(y,m,1);
-  const to=b.period==='last_month'?at(y,m,1):new Date(now+1);
+ case 'summary':
+ case 'summary_product':{
+  const product=b.action==='summary_product';
+  shape(b,product?['action','period','productId']:['action','period']);
+  if(!['today','yesterday','week','last_week','month','last_month','year','last_year'].includes(b.period))fail('REQUEST_INVALID');
+  const productId=product?validId(b.productId):null;
+  const now=Date.now(),local=new Date(now+7*3600000),y=local.getUTCFullYear(),m=local.getUTCMonth(),d=local.getUTCDate(),at=(yy,mm,dd)=>new Date(Date.UTC(yy,mm,dd)-7*3600000),w=d-(local.getUTCDay()+6)%7;
+  const ranges={today:[at(y,m,d),new Date(now+1)],yesterday:[at(y,m,d-1),at(y,m,d)],week:[at(y,m,w),new Date(now+1)],last_week:[at(y,m,w-7),at(y,m,w)],month:[at(y,m,1),new Date(now+1)],last_month:[at(y,m-1,1),at(y,m,1)],year:[at(y,0,1),new Date(now+1)],last_year:[at(y-1,0,1),at(y,0,1)]};
+  const [from,to]=ranges[b.period];
   const snap=await db.collection(REPORT).where('createdAt','>=',from).where('createdAt','<',to).limit(501).get();
   if(snap.docs.length>500)fail('REPORT_RANGE_TOO_LARGE',409);
-  let total=0,recorded=0;for(const doc of snap.docs){const report=readPrivate(key,doc);if(!Number.isSafeInteger(report?.profit))fail('PRIVATE_DATA_INVALID',409);total+=report.profit;recorded++;}
+  let total=0,recorded=0,subtotal=0,cost=0,qty=0,missing=0;
+  for(const doc of snap.docs){
+   const report=readPrivate(key,doc);if(!Number.isSafeInteger(report?.profit))fail('PRIVATE_DATA_INVALID',409);
+   if(!product){total+=report.profit;recorded++;continue;}
+   if(!Array.isArray(report.lines)){missing++;continue;}
+   const lines=report.lines.filter(l=>l?.productId===productId);
+   if(!lines.length)continue;
+   recorded++;
+   for(const l of lines){if(!Number.isSafeInteger(l.qty)||l.qty<1||!Number.isSafeInteger(l.price)||l.price<0||!Number.isSafeInteger(l.cost)||l.cost<0)fail('PRIVATE_DATA_INVALID',409);subtotal+=l.qty*l.price;cost+=l.cost;qty+=l.qty;}
+  }
+  if(product){if(![subtotal,cost,qty].every(Number.isSafeInteger))fail('AMOUNT_INVALID');return {recorded,qty,subtotal,cost,gross:subtotal-cost,missing,from:from.toISOString(),to:to.toISOString()};}
   if(!Number.isSafeInteger(total))fail('AMOUNT_INVALID');
   return {recorded,total,from:from.toISOString(),to:to.toISOString()};
  }
