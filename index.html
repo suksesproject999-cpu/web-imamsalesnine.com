@@ -128,9 +128,9 @@ html[data-imam-handoff="leaving"] dialog[open]::backdrop {
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" rel="stylesheet"/>
 <meta content="strict-origin-when-cross-origin" name="referrer"/>
 <meta content="light dark" name="color-scheme"/>
-<meta content="#25D366" name="theme-color"/>
+<meta content="#101713" name="theme-color"/>
 <meta content="2026.09-final" name="nexai-hybrid-version"/>
-<meta content="2026.10-production-v17" name="nexai-ui-version"/>
+<meta content="R75.1-main" name="nexai-ui-version"/>
 <link href="favicon.png" rel="icon"/>
 <!-- NINE TAGLINE JS 01 | Bahasa | Structured data / SEO -->
 <!-- NINE TAGLINE CSS BLOCK 01 | Header / navigasi | style-1 -->
@@ -145,38 +145,6 @@ background:#f7f7f7;
 color:#222;
 }
 
-
-
-
-
-
-
-
-
-@media(min-width:769px){
-
-
-}
-@media(max-width:768px){
-
-
-}
-
-@media(max-width:768px){
-
-
-
-
-
-
-
-
-
-
-
-
-
-}
 
 
 .overlay{
@@ -695,11 +663,9 @@ font-weight:700;
 text-shadow:
 0 2px 6px rgba(0,0,0,.6);
 }
-#btnAI{
-color:#8CC63F;
-filter:drop-shadow(
-0 0 6px rgba(140,198,63,.45)
-);
+#btnAI {
+color:#416421;
+filter:none;
 }
 .social-btn{
 display:flex;
@@ -917,21 +883,6 @@ box-shadow:0 0 25px rgba(140,198,63,.35);
 transform:scale(1);
 }
 }
-@media(max-width:768px){
-
-
-
-
-
-
-
-
-
-
-
-
-}
-
 
 @keyframes menuLine{
 from{
@@ -943,13 +894,6 @@ transform:scaleX(1);
 }
 html{
 scroll-behavior:smooth;
-}
-@media(max-width:768px){
-
-
-
-
-
 }
 
 .ai-modal{
@@ -1046,7 +990,7 @@ white-space:pre;
 .ai-message.user{
 align-self:flex-end;
 background:#8CC63F;
-color:#fff;
+color:#142014;
 border-bottom-right-radius:8px;
 max-width:78%;
 }
@@ -1080,7 +1024,7 @@ height:48px;
 border:none;
 border-radius:999px;
 background:#8CC63F;
-color:#fff;
+color:#142014;
 font-size:15px;
 font-weight:700;
 cursor:pointer;
@@ -2919,7 +2863,7 @@ body.dark-mode .ai-message.bot{
 }
 body.dark-mode .ai-message.user{
     background:#8CC63F;
-    color:#fff;
+    color:#142014;
 }
 body.dark-mode .ai-footer{
     background:#151a20;
@@ -3184,7 +3128,8 @@ body video{
     align-items:center;
     justify-content:center;
     background:#0b0b0b;
-    pointer-events:auto;
+    pointer-events:none;
+    animation:pb-intro-failsafe 1s step-end forwards;
 }
 .loader-curtain{
     position:absolute;
@@ -3194,7 +3139,7 @@ body video{
     background:#0b0b0b;
     z-index:1;
     transition:
-        transform 1.15s
+        transform .36s
         cubic-bezier(.76,0,.24,1);
     will-change:transform;
 }
@@ -3250,9 +3195,9 @@ body video{
         translateY(25px);
     animation:
         loaderBrandReveal
-        1.05s
+        .28s
         cubic-bezier(.16,1,.3,1)
-        .35s
+        0s
         forwards;
 }
 .loader-brand-line{
@@ -3307,67 +3252,6 @@ body video{
         0 4px;
     color:#8CC63F;
 }
-.loader-progress{
-    position:relative;
-    width:100%;
-    height:3px;
-    overflow:hidden;
-    background:
-        rgba(255,255,255,.10);
-    border-radius:999px;
-    opacity:0;
-    animation:
-        loaderFadeIn
-        .8s
-        ease
-        1.15s
-        forwards;
-}
-#loaderProgressBar{
-    width:0%;
-    height:100%;
-    background:
-        linear-gradient(
-            90deg,
-            #6ea72b,
-            #8CC63F,
-            #b7ef70
-        );
-    border-radius:999px;
-    box-shadow:
-        0 0 14px
-        rgba(140,198,63,.55);
-    transition:
-        width .25s
-        cubic-bezier(.16,1,.3,1);
-}
-.loader-meta{
-    width:100%;
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    margin-top:12px;
-    color:
-        rgba(255,255,255,.38);
-    font-family:
-        "Poppins",
-        sans-serif;
-    font-size:10px;
-    font-weight:600;
-    letter-spacing:1.5px;
-    opacity:0;
-    animation:
-        loaderFadeIn
-        .8s
-        ease
-        1.3s
-        forwards;
-}
-#loaderPercent{
-    color:#8CC63F;
-    font-variant-numeric:
-        tabular-nums;
-}
 .page-loader.loader-opening{
     pointer-events:none;
 }
@@ -3388,8 +3272,8 @@ body video{
         translateY(-8px)
         scale(.98);
     transition:
-        opacity .55s ease,
-        transform .75s
+        opacity .2s ease,
+        transform .3s
         cubic-bezier(.16,1,.3,1);
 }
 @keyframes loaderBrandReveal{
@@ -3404,14 +3288,7 @@ body video{
             translateY(0);
     }
 }
-@keyframes loaderFadeIn{
-    from{
-        opacity:0;
-    }
-    to{
-        opacity:1;
-    }
-}
+
 @media(max-width:768px){
     .loader-content{
         width:82vw;
@@ -3434,10 +3311,6 @@ body video{
         font-size:
             .82rem;
     }
-    .loader-meta{
-        font-size:8px;
-        letter-spacing:1px;
-    }
 }
 @media(max-width:420px){
     .loader-name{
@@ -3453,9 +3326,7 @@ body video{
     }
 }
 @media(prefers-reduced-motion:reduce){
-    .loader-brand,
-    .loader-progress,
-    .loader-meta{
+    .loader-brand{
         animation:none !important;
         opacity:1;
         transform:none;
@@ -3464,6 +3335,9 @@ body video{
         transition:none !important;
     }
 }
+
+@keyframes pb-intro-failsafe{to{visibility:hidden}}
+@media(prefers-reduced-motion:reduce){#pageLoader{display:none}}
 html.imam-sales-loader-seen #pageLoader{
     display:none !important;
 }
@@ -4732,6 +4606,8 @@ body.dark-mode .nexai-chatgpt-secondary:hover{
     background:color-mix(in srgb,var(--pb-green,#8cc63f) 22%,var(--pb-panel,#fff)) !important;
 }
 #aiModal #ainexNewConversation:disabled{opacity:.45;cursor:not-allowed}
+#aiModal .pb-ainex-restore{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:8px 0 0;padding:8px 12px;border-radius:10px;border:1px solid var(--pb-line,#d9e2d7);background:var(--pb-panel,#fff);color:var(--pb-ink,#1e2921);font:inherit;cursor:pointer}
+#aiModal :is(#ainexNewConversation,.ai-close,.pb-ainex-restore,#pb-ainex-send,#nexaiTemplateTrigger):focus-visible{outline:2px solid #6da129;outline-offset:2px}
 #aiModal .nexai-sheet-body{
     position:relative !important;
     flex:1 1 auto !important;
@@ -5870,7 +5746,7 @@ body.dark-mode #aiModal .nexai-fitment-book__note{
 }
 #aiModal .ai-message.user{
     font-family:Poppins,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-    font-size:13px !important;
+    font-size:14px !important;
     line-height:1.55 !important;
     font-weight:500;
     padding:12px 16px !important;
@@ -7067,7 +6943,6 @@ body.dark-mode .v45-media-hint,body.dark-mode .v45-review-media-count{color:#aab
 
 })();
 </script>
-<meta content="2026.10-production-v17" name="nexai-ui-version"/>
 <!-- NINE TAGLINE JS 03 | Katalog / detail produk | /* NEXAI V13 — one-time clean migration (function(){ const schema = "v15.4-manual-input-focus" -->
 <script>
 /* NEXAI V13 — one-time clean migration */
@@ -7202,13 +7077,17 @@ body.nexai-track-open{overflow:hidden}
 <link href="https://imamsales.com/" rel="canonical"/>
 <meta content="Website personal Imam Sales, Sales Representative NINE Autoseries. Konsultasi produk otomotif, hubungan pelanggan, kemitraan, dan akses ImamStore." name="description"/>
 <meta content="Imam Sales" name="author"/>
-<meta content="index,follow" name="robots"/>
+<meta content="index,follow,max-image-preview:large" name="robots"/>
 <meta content="website" property="og:type"/>
 <meta content="Imam Sales" property="og:site_name"/>
 <meta content="Imam Sales | Sales Representative NINE Autoseries" property="og:title"/>
 <meta content="Website personal Imam Sales, Sales Representative NINE Autoseries. Konsultasi produk otomotif, hubungan pelanggan, kemitraan, dan akses ImamStore." property="og:description"/>
 <meta content="https://imamsales.com/" property="og:url"/>
+<meta content="id_ID" property="og:locale"/>
+<meta content="https://imamsales.com/images/logo-nine.png" property="og:image"/>
+<meta content="Logo NINE Autoseries" property="og:image:alt"/>
 <meta content="summary" name="twitter:card"/>
+<meta content="https://imamsales.com/images/logo-nine.png" name="twitter:image"/>
 <meta content="Imam Sales | Sales Representative NINE Autoseries" name="twitter:title"/>
 <meta content="Website personal Imam Sales, Sales Representative NINE Autoseries. Konsultasi produk otomotif, hubungan pelanggan, kemitraan, dan akses ImamStore." name="twitter:description"/>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "ProfilePage", "url": "https://imamsales.com/", "name": "Imam Sales | Sales Representative NINE Autoseries", "inLanguage": "id-ID", "mainEntity": {"@type": "Person", "name": "Imam Sales", "alternateName": "Imam_salesfr", "jobTitle": "Sales Representative NINE Autoseries", "url": "https://imamsales.com/"}}</script>
@@ -7235,7 +7114,7 @@ body{background:var(--pb-bg);color:var(--pb-ink)}
 .header .menu a:hover,.header .menu a.active{color:#aedb78}.header .menu a.active::after{content:"";position:absolute;bottom:3px;left:15%;right:15%;height:2px;border-radius:2px;background:var(--pb-green)}
 .header a:focus-visible,.header button:focus-visible,.pb-hero button:focus-visible,.pb-btn:focus-visible,.pb-photo:focus-visible,.pb-footer a:focus-visible,.pb-footer button:focus-visible{outline:2px solid #8cc63f;outline-offset:3px}
 .pb-hero{background:linear-gradient(140deg,#101713,#17271c);color:#f7faf6;padding:calc(var(--pb-header) + 54px) 24px 48px;overflow:hidden}.pb-hero-inner{max-width:1120px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:44px;align-items:center}.pb-eyebrow,.pb-kicker{font-size:.7rem;font-weight:750;letter-spacing:.11em;line-height:1.5;margin:0 0 10px}.pb-eyebrow{color:#b0db80}.pb-hero h1{font-size:clamp(2.35rem,5vw,4.35rem);line-height:1.08;letter-spacing:-.045em;margin:0 0 10px;color:#fff}.pb-role{font-weight:650;color:#b4df89;font-size:clamp(.84rem,1.6vw,1.02rem);line-height:1.5}.pb-lead{font-size:clamp(.96rem,1.5vw,1.12rem);line-height:1.72;color:#d1dcd2;max-width:540px;margin:16px 0 0}.pb-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}.pb-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;border-radius:12px;font-size:.9rem;font-weight:650;text-decoration:none;cursor:pointer;line-height:1.4;border:1px solid transparent;text-align:center}.pb-primary{background:var(--pb-green);color:#15220d}.pb-secondary{background:#26372a;border-color:#496044;color:#eef7e8}.pb-outline{background:transparent;border-color:#819379;color:inherit}.pb-btn:hover{filter:brightness(.96)}.pb-btn:disabled{opacity:.65;cursor:wait}.pb-contact-grid form[aria-busy=true] button::after{content:"";width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:pb-spin .8s linear infinite}@keyframes pb-spin{to{transform:rotate(360deg)}}
-.pb-video-card{min-width:0;background:#19271e;border:1px solid #384f3c;border-radius:20px;padding:14px;overflow:hidden}.pb-media-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 12px}.pb-media-head h2{font-size:1.08rem;line-height:1.25;color:#f1f6ee;letter-spacing:-.02em}.pb-media-count{font-size:.75rem;color:#d0e5bc;white-space:nowrap;font-variant-numeric:tabular-nums}.pb-video-frame{--pb-video-ratio:.5625;--pb-video-height:min(540px,68svh);width:min(100%,calc(var(--pb-video-height) * var(--pb-video-ratio)));aspect-ratio:var(--pb-video-ratio);margin-inline:auto;background:#050806;border-radius:12px;overflow:hidden}.pb-video-frame video{display:block;width:100%;height:100%;object-fit:contain;background:#050806;border-radius:0}.pb-media-tools{display:flex;align-items:center;gap:8px}.pb-play{display:inline-grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid #465a48;border-radius:10px;background:#223527;color:#eef7e8;cursor:pointer}.pb-play svg{width:18px;height:18px}.pb-play [hidden]{display:none}.pb-play:focus-visible,.pb-video-nav button:focus-visible{outline:2px solid #8cc63f;outline-offset:2px}.pb-video-nav{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px}.pb-video-nav button,.pb-media-error button{border:1px solid #465a48;background:#223527;color:#e5efdf;min-width:44px;min-height:44px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:.74rem;cursor:pointer;padding:6px 9px}.pb-video-picks{display:flex;gap:0;flex:1;min-width:0;position:relative;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#718875 transparent;justify-content:safe center}.pb-video-picks button{flex:0 0 32px;min-width:32px;width:32px;border:0;background:transparent;padding:0}.pb-video-picks button::after{content:"";width:7px;height:7px;background:#718875;border-radius:99px}.pb-video-picks button[aria-pressed=true]::after{width:20px;background:#8cc63f}.pb-video-picks button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.pb-video-caption{font-size:.76rem;line-height:1.5;color:#c0cec1;margin:10px 2px 0}.pb-media-error{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#f5d4b6;font-size:.78rem;margin-top:8px}.pb-media-error[hidden],.pb-media-error button[hidden],.pb-video-frame[hidden],.pb-video-nav[hidden],.pb-photo[hidden]{display:none}.pb-video-nav>button{flex:none}.pb-play:disabled,.pb-video-nav button:disabled{opacity:.4;cursor:default}
+.pb-video-card{min-width:0;background:#19271e;border:1px solid #384f3c;border-radius:20px;padding:14px;overflow:hidden}.pb-media-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 12px}.pb-media-head h2{font-size:1.08rem;line-height:1.25;color:#f1f6ee;letter-spacing:-.02em}.pb-media-count{font-size:.75rem;color:#d0e5bc;white-space:nowrap;font-variant-numeric:tabular-nums}.pb-video-frame{--pb-video-ratio:.5625;--pb-video-height:min(540px,68svh);width:min(100%,calc(var(--pb-video-height) * var(--pb-video-ratio)));aspect-ratio:var(--pb-video-ratio);margin-inline:auto;background:#050806;border-radius:12px;overflow:hidden}.pb-video-frame video{display:block;width:100%;height:100%;object-fit:contain;background:#050806;border-radius:0}.pb-video-frame{position:relative}.pb-video-frame video[hidden],.pb-video-cover[hidden],.pb-video-cover [hidden]{display:none}.pb-video-cover{position:absolute;inset:0;width:100%;height:100%;display:grid;place-items:center;border:0;padding:0;background:radial-gradient(ellipse at 50% 30%,#354b35,#121e16 72%);color:#eef7e8;cursor:pointer;overflow:hidden}.pb-video-cover:disabled{cursor:default}.pb-video-cover>img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.pb-video-cover-brand{display:grid;justify-items:center;gap:14px;max-width:90%;padding:18px 8px 64px;text-align:center}.pb-video-cover-brand img{width:116px;height:58px;object-fit:contain}.pb-video-cover-brand strong{font-size:1rem;letter-spacing:.015em}.pb-video-cover-action{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);min-height:44px;padding:8px 15px;display:flex;align-items:center;gap:8px;white-space:nowrap;border-radius:999px;background:#d9f0bf;color:#1b2d19;font-size:.85rem;font-weight:650;box-shadow:0 4px 18px #0005}.pb-video-cover-action svg{width:18px;height:18px}.pb-video-cover:focus-visible{outline:3px solid #8cc63f;outline-offset:-4px}.pb-media-tools{display:flex;align-items:center;gap:8px}.pb-play{display:inline-grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid #465a48;border-radius:10px;background:#223527;color:#eef7e8;cursor:pointer}.pb-play svg{width:18px;height:18px}.pb-play [hidden]{display:none}.pb-play:focus-visible,.pb-video-nav button:focus-visible{outline:2px solid #8cc63f;outline-offset:2px}.pb-video-nav{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px}.pb-video-nav button,.pb-media-error button{border:1px solid #465a48;background:#223527;color:#e5efdf;min-width:44px;min-height:44px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:.74rem;cursor:pointer;padding:6px 9px}.pb-video-picks{display:flex;gap:0;flex:1;min-width:0;position:relative;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#718875 transparent;justify-content:safe center}.pb-video-picks button{flex:0 0 32px;min-width:32px;width:32px;border:0;background:transparent;padding:0}.pb-video-picks button::after{content:"";width:7px;height:7px;background:#718875;border-radius:99px}.pb-video-picks button[aria-pressed=true]::after{width:20px;background:#8cc63f}.pb-video-picks button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.pb-video-caption{font-size:.76rem;line-height:1.5;color:#c0cec1;margin:10px 2px 0}.pb-media-error{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#f5d4b6;font-size:.78rem;margin-top:8px}.pb-media-error[hidden],.pb-media-error button[hidden],.pb-video-frame[hidden],.pb-video-nav[hidden],.pb-photo[hidden]{display:none}.pb-video-nav>button{flex:none}.pb-play:disabled,.pb-video-nav button:disabled{opacity:.4;cursor:default}
 .pb-section{max-width:1168px;padding:46px 24px;margin:auto;scroll-margin-top:calc(var(--pb-header) + 16px);color:var(--pb-ink)}.pb-section h2{font-size:clamp(1.55rem,3vw,2.25rem);line-height:1.2;letter-spacing:-.035em;margin:0 0 16px}.pb-kicker{color:#4e742a}body.dark-mode .pb-kicker{color:#b0db80}.pb-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.pb-card{border:1px solid var(--pb-line);border-radius:16px;padding:20px;background:var(--pb-panel);color:var(--pb-ink);min-width:0}.pb-card i{font-size:1.25rem;color:#567d30}.pb-card h3{font-size:1rem;line-height:1.4;margin:9px 0 8px}.pb-card p,.pb-about-copy p,.pb-section-lead{font-size:.94rem;line-height:1.72;color:var(--pb-muted)}.pb-about-copy{max-width:820px;display:grid;gap:12px}.pb-gallery{scroll-margin-top:calc(var(--pb-header) + 16px);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px}.pb-photo{padding:0;border:1px solid var(--pb-line);border-radius:14px;background:var(--pb-panel);color:var(--pb-ink);overflow:hidden;cursor:zoom-in;display:flex;flex-direction:column;min-width:0;text-align:left;box-shadow:0 3px 12px #00000008}.pb-photo-media{aspect-ratio:1/1;width:100%;display:grid;place-items:center;position:relative;background:#f4f6f3;overflow:hidden}.pb-photo img{width:100%;height:100%;object-fit:contain;display:block}.pb-photo-name{display:block;width:100%;padding:11px 12px 12px;font-family:Manrope,Poppins,system-ui,sans-serif;font-size:clamp(.8rem,1.45vw,.92rem);font-weight:700;letter-spacing:.005em;line-height:1.42;overflow-wrap:anywhere;min-height:3.8em}.pb-photo-fallback{position:absolute;inset:0;display:grid;place-content:center;gap:6px;text-align:center;color:#526454;font-size:.78rem;padding:8px}.pb-photo img[hidden],.pb-preview-stage img[hidden],.pb-photo-fallback[hidden],.pb-pagination[hidden],.pb-preview-missing[hidden]{display:none!important}.pb-gallery-status{color:var(--pb-muted);font-size:.82rem;line-height:1.5;margin:18px 0 0}.pb-pagination,.pb-page-numbers{display:flex;align-items:center;justify-content:center;gap:6px}.pb-pagination{margin-top:18px;flex-wrap:wrap}.pb-page,.pb-preview-control{display:grid;place-items:center;min-width:40px;height:42px;padding:0 10px;border-radius:11px;border:1px solid var(--pb-line);background:var(--pb-panel);color:var(--pb-ink);font:inherit;font-size:.85rem;cursor:pointer}.pb-page[aria-current="page"]{background:#224d2d;color:#fff;border-color:#224d2d;font-weight:700}.pb-page:disabled,.pb-preview-control:disabled{opacity:.4;cursor:default}.pb-page:focus-visible,.pb-preview-control:focus-visible,.pb-preview-store:focus-visible{outline:2px solid #8cc63f;outline-offset:3px}.pb-page-ellipsis{color:var(--pb-muted);font-size:.8rem}.pb-preview{position:fixed;inset:0;margin:auto;width:min(94vw,540px);max-width:none;max-height:94dvh;overflow:auto;padding:14px;border:1px solid #4a6150;border-radius:20px;background:#17231b;color:#f2f6f1;box-shadow:0 24px 90px #0008;box-sizing:border-box}.pb-preview:not([open]){display:none!important}.pb-preview::backdrop{background:#07100bd9}.pb-preview-head,.pb-preview-tools{display:flex;align-items:center;justify-content:space-between;gap:8px}.pb-preview-head>div{min-width:0}.pb-preview-eyebrow{font-size:.66rem;font-weight:700;letter-spacing:.08em;color:#b8dca9;margin:0 0 3px}.pb-preview h3{font-family:Manrope,Poppins,system-ui,sans-serif;font-size:clamp(1rem,2.3vw,1.2rem);font-weight:800;letter-spacing:-.018em;line-height:1.32;overflow-wrap:anywhere;color:#fff;margin:0}.pb-preview-stage{--pb-preview-ratio:1;width:min(100%,calc(440px * var(--pb-preview-ratio)),calc(52vh * var(--pb-preview-ratio)));width:min(100%,calc(440px * var(--pb-preview-ratio)),calc(52dvh * var(--pb-preview-ratio)));aspect-ratio:var(--pb-preview-ratio);position:relative;display:grid;place-items:center;background:#101713;border-radius:12px;overflow:hidden;margin:12px auto;touch-action:none}.pb-preview-stage img{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;transform-origin:center;user-select:none;-webkit-user-drag:none;pointer-events:none;min-height:0;display:block}.pb-preview-missing{position:absolute;color:#bccbc0;font-size:.9rem;padding:12px;text-align:center}.pb-preview-control{color:#f2f6f1;background:#233829;border-color:#47614d;flex:none}.pb-preview-head .pb-preview-control{font-size:1.5rem}.pb-preview-tools{justify-content:center;gap:8px}.pb-preview-tools span{font-size:.8rem;font-variant-numeric:tabular-nums;min-width:54px;text-align:center}.pb-preview-store{display:flex;justify-content:center;align-items:center;gap:10px;background:#8cc63f;color:#142014!important;text-decoration:none!important;border-radius:12px;min-height:48px;font-size:.9rem;font-weight:750;margin-top:12px;padding:8px;line-height:1.3}.pb-preview-store i:last-child{font-size:.75rem}.pb-gallery-dialog-open{overflow:hidden!important}.pb-gallery-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:20px}.pb-faq{display:grid;gap:10px;max-width:850px}.pb-faq details{background:var(--pb-panel);border:1px solid var(--pb-line);box-shadow:none;margin:0;padding:16px;border-radius:12px;color:var(--pb-ink)}.pb-faq summary{font-size:.92rem;line-height:1.5}.pb-faq details p{font-size:.9rem;line-height:1.7;color:var(--pb-muted);margin-top:10px}.pb-faq a,.pb-contact-links a{color:#527c29;text-decoration:underline;text-underline-offset:3px}.pb-contact-grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:14px}.pb-contact-links{display:grid;gap:12px;margin-top:20px}.pb-contact-links a{display:flex;gap:10px;align-items:center;min-height:44px}.pb-contact-grid form{margin:12px 0 0;gap:7px;max-width:none}.pb-contact-grid label{font-size:.83rem;font-weight:650}.pb-contact-grid input,.pb-contact-grid textarea{margin-bottom:8px;width:100%;color:var(--pb-ink);background:var(--pb-panel);border:1px solid var(--pb-line);font-size:16px;line-height:1.5}.pb-contact-grid textarea{resize:vertical}.pb-footer{text-align:left;padding:32px 24px 20px;background:#101713;color:#e7eee6}.pb-footer-inner{max-width:1120px;margin:auto;display:grid;grid-template-columns:1.4fr 1fr;gap:24px}.pb-footer h2{font-size:1.25rem;margin:0 0 6px}.pb-footer p{color:#c0cfc1;font-size:.9rem;line-height:1.65;margin:6px 0}.pb-footer nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 14px;align-content:start}.pb-footer a,.pb-footer button{color:#d2edb8;font-size:.85rem;text-decoration:none;min-height:44px;display:flex;align-items:center;background:none;border:0;padding:0;text-align:left;cursor:pointer}.pb-footer-end{max-width:1120px;margin:20px auto 0;padding-top:14px;border-top:1px solid #344c37;color:#b2bfb4;font-size:.75rem}.lightbox .lightbox-close{border:0;background:transparent;color:white;cursor:pointer}.lightbox button:focus-visible{outline:2px solid #8cc63f;outline-offset:3px}body.dark-mode .pb-card i,body.dark-mode .pb-faq a,body.dark-mode .pb-contact-links a{color:#aedb78}
 @media(max-width:900px){:root{--pb-header:101px}.header .navbar{grid-template-columns:minmax(0,1fr) 44px;grid-template-rows:56px 44px;gap:0;min-height:0;padding:0 16px}.header .logo{grid-column:1;grid-row:1}.header .header-actions{grid-column:2;grid-row:1}.header .menu{grid-column:1/-1;grid-row:2;width:100%;justify-content:space-between;gap:0;border-top:1px solid #304035}.header .menu a{padding:0 7px;font-size:clamp(.67rem,2.9vw,.86rem);min-height:44px}.header .sub-brand{font-size:clamp(.63rem,2.65vw,.76rem)}.pb-hero{padding:calc(var(--pb-header) + 26px) 18px 28px}.pb-hero-inner{grid-template-columns:1fr;gap:22px}.pb-video-card{max-width:640px;width:100%}.pb-section{padding:32px 18px}.pb-grid{grid-template-columns:1fr;gap:10px}.pb-card{padding:17px}.pb-contact-grid{grid-template-columns:1fr}.pb-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.pb-footer-inner{grid-template-columns:1fr;gap:14px}.pb-actions .pb-btn{flex:1 1 142px}.pb-gallery-actions .pb-btn{flex:1 1 140px}}
 @media(max-width:420px){.pb-video-nav>button span{display:none}.pb-video-nav>button{min-width:44px}.pb-video-picks button{min-width:32px}.pb-video-card{padding:11px}.header .navbar{padding:0 12px}.header .menu a{padding:0 5px}.pb-hero h1{font-size:2.25rem}.pb-hero .pb-lead{font-size:.95rem}.pb-hero .pb-actions{gap:8px}.pb-hero .pb-actions .pb-btn{flex:1 1 130px;padding:10px 8px;font-size:.82rem;white-space:nowrap}.pb-section h2{font-size:1.5rem}}
@@ -7243,12 +7122,12 @@ body{background:var(--pb-bg);color:var(--pb-ink)}
 </style>
 <link rel="stylesheet" href="/css/ainex-r71.css?v=732"><script src="/js/ainex-r71.js?v=741"></script></head>
 <body>
-<a class="skip-link" href="#about">Lewati ke konten utama</a>
+<a class="skip-link" href="#home">Lewati ke konten utama</a>
 <!-- =========================================================
      IMAM_SALESFR — CINEMATIC ENTRY GATE
 ========================================================= -->
 <!-- NINE TAGLINE HTML | Tata letak / komponen antarmuka | <div> pageLoader -->
-<div aria-label="Memuat Imam Sales" class="page-loader" id="pageLoader">
+<div aria-hidden="true" class="page-loader" id="pageLoader">
 <!-- Cinematic curtains -->
 <div class="loader-curtain loader-curtain-top"></div>
 <div class="loader-curtain loader-curtain-bottom"></div>
@@ -7266,18 +7145,18 @@ body{background:var(--pb-bg);color:var(--pb-ink)}
         </div>
 </div>
 </div>
-<div class="loader-progress">
-<!-- NINE TAGLINE HTML | Tata letak / komponen antarmuka | <div> loaderProgressBar -->
-<div id="loaderProgressBar"></div>
-</div>
-<div class="loader-meta">
-<span>PREPARING EXPERIENCE</span>
-<span id="loaderPercent">
-        0%
-      </span>
 </div>
 </div>
-</div>
+<script>
+/* First-visit brand intro: non-blocking, never waits for video, CMS or third parties. */
+(()=>{
+ const loader=document.getElementById('pageLoader');if(!loader)return;
+ let seen=false;try{seen=localStorage.getItem('imamSalesIntroSeen')==='true';}catch{}
+ if(seen||matchMedia('(prefers-reduced-motion: reduce)').matches){loader.remove();return;}
+ try{localStorage.setItem('imamSalesIntroSeen','true');}catch{}
+ setTimeout(()=>{loader.classList.add('loader-opening');setTimeout(()=>loader.remove(),400);},320);
+})();
+</script>
 <!-- NINE TAGLINE HTML | Header / navigasi | <header> header -->
 <header class="header">
 <!-- NINE TAGLINE HTML | Menu / navigasi | <nav> navbar -->
@@ -7314,7 +7193,7 @@ Sales Representative • NINE Autoseries
 <div id="topMenu" class="v29-drawer" role="dialog" aria-modal="true" aria-label="Menu navigasi"></div>
 </div>
 <!-- NINE TAGLINE HTML | Hero / banner | <section> hero -->
-<section aria-labelledby="pb-title" class="pb-hero" id="home">
+<main id="pb-main"><section aria-labelledby="pb-title" class="pb-hero" id="home" tabindex="-1">
 <div class="pb-hero-inner"><div class="pb-intro">
 <p class="pb-eyebrow">PROFIL PROFESIONAL</p>
 <h1 id="pb-title">Halo, saya Imam.</h1>
@@ -7322,7 +7201,7 @@ Sales Representative • NINE Autoseries
 <p class="pb-lead">Saya membantu Anda memilih produk otomotif sesuai kebutuhan, dengan informasi yang jelas dan pelayanan personal.</p>
 <div class="pb-actions"><a class="pb-btn pb-primary" href="https://wa.me/6282210109369"><i aria-hidden="true" class="fa-brands fa-whatsapp"></i> <span>Hubungi Saya</span></a><a class="pb-btn pb-secondary" href="https://store.imamsales.com/"><i aria-hidden="true" class="fa-solid fa-arrow-up-right-from-square"></i> <span>Buka ImamStore</span></a></div>
 
-</div><div aria-labelledby="pb-video-title" class="pb-video-card"><div class="pb-media-head"><h2 id="pb-video-title">Video produk</h2><div class="pb-media-tools"><span aria-live="polite" class="pb-media-count" id="pb-video-counter">…</span><button class="pb-play" id="pb-video-play" type="button" disabled aria-label="Putar video"><svg data-pb-play-icon aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><svg data-pb-pause-icon hidden aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg></button></div></div><div class="pb-video-frame"><video aria-label="Video produk" controls="" id="heroVideo" playsinline="" poster="images/hero-cover.jpg" preload="metadata">Browser Anda belum mendukung video.</video></div><div aria-label="Pilih video" class="pb-video-nav" id="pb-video-nav" hidden><button aria-label="Video sebelumnya" id="pb-video-prev" type="button"><svg aria-hidden="true" fill="none" height="16" viewbox="0 0 24 24" width="16"><path d="m15 6-6 6 6 6" stroke="currentColor" stroke-width="2"></path></svg><span>Sebelumnya</span></button><div aria-label="Daftar video" class="pb-video-picks" id="pb-video-picks" role="group"></div><button aria-label="Video selanjutnya" id="pb-video-next" type="button"><span>Selanjutnya</span><svg aria-hidden="true" fill="none" height="16" viewbox="0 0 24 24" width="16"><path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2"></path></svg></button></div><div class="pb-media-error" id="pb-video-error"><p role="status" id="pb-video-error-text">Memuat daftar video…</p><button id="pb-video-retry" type="button" hidden>Coba lagi</button></div><p class="pb-video-caption">Lihat video pengenalan produk dan konsultasikan kebutuhan Anda dengan saya.</p></div></div>
+</div><div aria-labelledby="pb-video-title" class="pb-video-card"><div class="pb-media-head"><h2 id="pb-video-title">Video produk</h2><div class="pb-media-tools"><span aria-live="polite" class="pb-media-count" id="pb-video-counter">…</span><button class="pb-play" id="pb-video-play" type="button" disabled aria-label="Putar video"><svg data-pb-play-icon aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><svg data-pb-pause-icon hidden aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg></button></div></div><div class="pb-video-frame"><video aria-label="Video produk" controls id="heroVideo" playsinline preload="none" hidden>Browser Anda belum mendukung video.</video><button type="button" class="pb-video-cover" id="pb-video-cover" aria-label="Putar video" disabled><img id="pb-video-poster" alt="" decoding="async" hidden><span class="pb-video-cover-brand" id="pb-video-cover-brand"><img src="/images/logo-nine.png" alt="" width="116" height="58" decoding="async"><strong>Video produk</strong></span><span class="pb-video-cover-action"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span id="pb-video-cover-label">Putar video</span></span></button></div><div aria-label="Pilih video" class="pb-video-nav" id="pb-video-nav" hidden><button aria-label="Video sebelumnya" id="pb-video-prev" type="button"><svg aria-hidden="true" fill="none" height="16" viewbox="0 0 24 24" width="16"><path d="m15 6-6 6 6 6" stroke="currentColor" stroke-width="2"></path></svg><span>Sebelumnya</span></button><div aria-label="Daftar video" class="pb-video-picks" id="pb-video-picks" role="group"></div><button aria-label="Video selanjutnya" id="pb-video-next" type="button"><span>Selanjutnya</span><svg aria-hidden="true" fill="none" height="16" viewbox="0 0 24 24" width="16"><path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2"></path></svg></button></div><div class="pb-media-error" id="pb-video-error"><p role="status" id="pb-video-error-text">Memuat daftar video…</p><button id="pb-video-retry" type="button" hidden>Coba lagi</button></div><p class="pb-video-caption">Lihat video pengenalan produk dan konsultasikan kebutuhan Anda dengan saya.</p></div></div>
 </section>
 <!-- PROMO PRODUK OTOMATIS -->
 <!-- NINE TAGLINE HTML | Promo | <section> promoProduk -->
@@ -7330,7 +7209,7 @@ Sales Representative • NINE Autoseries
 <!-- NINE TAGLINE HTML | Tata letak / komponen antarmuka | <section> section -->
 <section aria-labelledby="pb-services" class="pb-section" id="services"><p class="pb-kicker">LAYANAN PERSONAL</p><h2 id="pb-services">Bagaimana saya dapat membantu?</h2><div class="pb-grid"><article class="pb-card"><i aria-hidden="true" class="fa-solid fa-comments"></i><h3>Konsultasi produk</h3><p>Saya membantu memahami pilihan produk berdasarkan kendaraan dan kebutuhan Anda.</p></article><article class="pb-card"><i aria-hidden="true" class="fa-solid fa-handshake"></i><h3>Kemitraan bisnis</h3><p>Diskusikan kebutuhan reseller dan peluang kerja sama secara langsung.</p></article><article class="pb-card"><i aria-hidden="true" class="fa-solid fa-headset"></i><h3>Bantuan pelanggan</h3><p>Hubungi saya untuk mendapatkan arahan sebelum maupun setelah pembelian.</p></article></div><div class="pb-actions"><a class="pb-btn pb-primary" href="#contact">Mulai konsultasi</a><button class="pb-btn pb-outline" id="btnAI" onclick="openAI()" type="button"><i aria-hidden="true" class="fa-solid fa-robot"></i> <span>Tanya AINEX</span></button></div></section>
 <!-- NINE TAGLINE HTML | Tata letak / komponen antarmuka | <section> about -->
-<section aria-labelledby="pb-about" class="pb-section pb-about" id="about"><p class="pb-kicker">PROFIL PROFESIONAL</p><h2 id="pb-about">Tentang Saya</h2><div class="pb-about-copy"><p>Saya Imam, Sales Representative NINE Autoseries. Saya membantu pelanggan, reseller, dan mitra usaha mendapatkan informasi serta rekomendasi produk otomotif sesuai kebutuhan.</p><p>Fokus saya adalah memberikan informasi yang jelas, menjaga komunikasi, dan membangun hubungan baik dengan pelanggan. Untuk katalog, harga, stok, dan transaksi, silakan gunakan ImamStore.</p></div></section>
+<section aria-labelledby="pb-about" class="pb-section pb-about" id="about"><h2 id="pb-about">Tentang Saya</h2><div class="pb-about-copy"><p>Saya Imam, Sales Representative NINE Autoseries. Saya membantu pelanggan, reseller, dan mitra usaha mendapatkan informasi serta rekomendasi produk otomotif sesuai kebutuhan.</p><p>Fokus saya adalah memberikan informasi yang jelas, menjaga komunikasi, dan membangun hubungan baik dengan pelanggan. Untuk katalog, harga, stok, dan transaksi, silakan gunakan ImamStore.</p></div></section>
 <!-- NINE TAGLINE HTML | Pesanan | <section> order-flow -->
 <!-- NINE TAGLINE HTML | Tata letak / komponen antarmuka | <section> shipping -->
 <!-- NINE TAGLINE HTML | Tata letak / komponen antarmuka | <section> section -->
@@ -7360,6 +7239,7 @@ Sales Representative • NINE Autoseries
 <section aria-labelledby="pb-faq" class="pb-section" id="faq"><p class="pb-kicker">INFORMASI</p><h2 id="pb-faq">Pertanyaan Umum</h2><div class="pb-faq"><details><summary>Bagaimana berkonsultasi dengan Imam?</summary><p>Gunakan tombol Hubungi Saya atau formulir kontak. Sampaikan kebutuhan Anda agar konsultasi lebih terarah.</p></details><details><summary>Apa yang perlu disiapkan untuk konsultasi produk?</summary><p>Sebutkan merek, tipe, tahun kendaraan, kebutuhan penggunaan, dan kisaran anggaran. Kesesuaian teknis perlu dikonfirmasi sebelum pemasangan.</p></details><details><summary>Apakah dapat mendiskusikan kerja sama reseller?</summary><p>Silakan hubungi saya untuk mendiskusikan kebutuhan usaha dan ketentuan kerja sama yang berlaku.</p></details><details><summary>Di mana saya bisa melihat harga dan memesan produk?</summary><p>Katalog, harga, stok, promo, dan layanan transaksi tersedia di <a href="https://store.imamsales.com/">ImamStore</a>.</p></details></div></section>
 <!-- NINE TAGLINE HTML | Tata letak / komponen antarmuka | <section> contact -->
 <section aria-labelledby="pb-contact" class="pb-section" id="contact"><p class="pb-kicker">MARI TERHUBUNG</p><h2 id="pb-contact">Hubungi Saya</h2><div class="pb-contact-grid"><div class="pb-card"><h3>Konsultasi langsung</h3><p>Butuh informasi produk atau ingin berdiskusi tentang kebutuhan kendaraan dan kerja sama bisnis? Mari terhubung.</p><div class="pb-contact-links"><a href="https://wa.me/6282210109369"><i aria-hidden="true" class="fa-brands fa-whatsapp"></i> WhatsApp</a><a href="https://instagram.com/sales_official_nineautoseries" rel="noopener noreferrer" target="_blank"><i aria-hidden="true" class="fa-brands fa-instagram"></i> Instagram</a></div></div><div class="pb-card"><h3>Kirim pesan</h3><form action="https://formspree.io/f/xqawzjra" id="contactForm" method="POST"><label for="pb-name">Nama</label><input autocomplete="name" id="pb-name" maxlength="50" name="name" placeholder="Nama" required="" type="text"/><label for="pb-email">Email</label><input autocomplete="email" id="pb-email" name="_replyto" placeholder="Email" required="" type="email"/><label for="pb-message">Pesan</label><textarea id="pb-message" maxlength="500" name="message" placeholder="Pesan" required="" rows="4"></textarea><button class="pb-btn pb-primary" type="submit">Kirim Pesan</button></form></div></div></section>
+</main>
 <!-- NINE TAGLINE JS 04 | Tata letak / komponen antarmuka | https://cdn.jsdelivr.net/npm/fuse.js@7.1.0 -->
 <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.1.0"></script>
 <!-- NINE TAGLINE JS 05 | Firebase / data | https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js -->
@@ -7466,7 +7346,7 @@ AINEX
 </button>
 </div>
 <!-- NINE TAGLINE HTML | Tata letak / komponen antarmuka | <div> aiMessages -->
-<div class="ai-body" id="aiMessages">
+<div class="ai-body" id="aiMessages" role="log" aria-live="polite" aria-relevant="additions text">
 <div class="ai-message bot">
 
                 <div class="ax-public-welcome"><strong>Selamat datang di AINEX</strong><p>Asisten konsultasi produk dan otomotif Imam Sales.</p><p>Ceritakan kendaraan, tahun, dan kebutuhan Anda, atau sebutkan nama produk yang ingin diperbandingkan.</p><small>Informasi harga dan stok aktual mengikuti ImamStore. Pastikan kecocokan sebelum pemasangan.</small></div>
@@ -7537,8 +7417,8 @@ AINEX
 </div>
 </div>
 <div class="ai-input-row">
-<input id="aiInput" maxlength="4000" placeholder="Tulis pertanyaan…" aria-label="Pertanyaan AINEX" type="text">
-<button onclick="sendAI()" type="button" aria-label="Kirim pesan">
+<input id="aiInput" maxlength="4000" placeholder="Tulis pertanyaan…" aria-label="Pertanyaan AINEX" autocomplete="off" enterkeyhint="send" type="text">
+<button onclick="sendAI()" type="button" aria-label="Kirim pesan" id="pb-ainex-send">
             Kirim
         </button>
 </input></div>
@@ -9295,29 +9175,19 @@ function renderAIReply(reply){
 // Sinkron dengan chat_nexai_hybrid_final.js
 // ==========================================
 
-let aiConversationHistory =
-    JSON.parse(
-        sessionStorage.getItem("imamAIHistory") || "[]"
-    );
-
-let aiProductMemory =
-    JSON.parse(
-        sessionStorage.getItem("imamAIProductMemory") || "[]"
-    );
-
-let nexaiHybridState =
-    JSON.parse(
-        sessionStorage.getItem("nexaiHybridState") || "{}"
-    );
-
-let imamMode =
-    sessionStorage.getItem("imamMode") === "1";
-
+function pbReadChatStorage(key,fallback){
+    try{const value=sessionStorage.getItem(key);if(value===null)return fallback;const parsed=JSON.parse(value);return Array.isArray(fallback)?(Array.isArray(parsed)?parsed:fallback):(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:fallback);}catch{return fallback;}
+}
+function pbSaveChatStorage(key,value){try{sessionStorage.setItem(key,JSON.stringify(value));}catch{}}
+let aiConversationHistory=pbReadChatStorage("imamAIHistory",[]);
+let aiProductMemory=pbReadChatStorage("imamAIProductMemory",[]);
+let nexaiHybridState=pbReadChatStorage("nexaiHybridState",{});
+let imamMode=false;try{imamMode=sessionStorage.getItem("imamMode")==="1";}catch{}
 let aiRequestBusy = false;
 const ainexInitialWelcome=document.querySelector("#aiMessages > .ai-message.bot")?.cloneNode(true);
 document.getElementById("aiModal")?.addEventListener("click",event=>{
   if(!event.target.closest("#ainexNewConversation")||aiRequestBusy)return;
-  aiConversationHistory=[];aiProductMemory=[];nexaiHybridState={};imamMode=false;sessionStorage.removeItem("imamMode");saveAIHistory();
+  aiConversationHistory=[];aiProductMemory=[];nexaiHybridState={};imamMode=false;try{sessionStorage.removeItem("imamMode");}catch{}saveAIHistory();
   const box=document.getElementById("aiMessages");
   if(box&&ainexInitialWelcome){box.replaceChildren(ainexInitialWelcome.cloneNode(true));box.scrollTop=0;}
   const input=document.getElementById("aiInput");if(input)input.value="";
@@ -9348,20 +9218,11 @@ function saveAIHistory(){
             .filter(Boolean)
             .slice(-6);
 
-    sessionStorage.setItem(
-        "imamAIHistory",
-        JSON.stringify(aiConversationHistory)
-    );
+    pbSaveChatStorage("imamAIHistory",aiConversationHistory);
 
-    sessionStorage.setItem(
-        "imamAIProductMemory",
-        JSON.stringify(aiProductMemory)
-    );
+    pbSaveChatStorage("imamAIProductMemory",aiProductMemory);
 
-    sessionStorage.setItem(
-        "nexaiHybridState",
-        JSON.stringify(nexaiHybridState || {})
-    );
+    pbSaveChatStorage("nexaiHybridState",nexaiHybridState || {});
 
 }
 
@@ -9645,6 +9506,7 @@ function setAISendBusy(isBusy){
     if(button){
 
         button.disabled = aiRequestBusy;
+        button.setAttribute("aria-label",aiRequestBusy?"Sedang memproses pertanyaan":"Kirim pesan");
 
         button.innerHTML =
             aiRequestBusy
@@ -9745,7 +9607,7 @@ async function sendAI(){
     const text =
         String(input?.value || "").trim();
 
-    if(!text){
+    if(!text || text.length>4000){
         return;
     }
 
@@ -9765,19 +9627,14 @@ async function sendAI(){
 
         imamMode = false;
 
-        sessionStorage.removeItem(
-            "imamMode"
-        );
+        try{sessionStorage.removeItem("imamMode");}catch{}
 
     }
     else if(imamCommand){
 
         imamMode = true;
 
-        sessionStorage.setItem(
-            "imamMode",
-            "1"
-        );
+        try{sessionStorage.setItem("imamMode","1");}catch{}
 
     }
 
@@ -9833,10 +9690,8 @@ async function sendAI(){
 
         // Dipertahankan agar kompatibel dengan backend lama
         // bila sewaktu-waktu rollback.
-        formData.append(
-            "vip",
-            "PUBLIC"
-        );
+        formData.append("vip", "PUBLIC");
+        formData.append("audience", "public");
 
 
         formData.append(
@@ -9966,26 +9821,28 @@ async function sendAI(){
 
 
     }catch(err){
-
-        await revealNexaiAnswer(
-            loading,
-            "❌ Sistem sedang tidak dapat dihubungi. Silakan coba lagi.",
-            nexaiRequestStartedAt
-        );
-
-        console.error(
-            "NEXAI CHAT ERROR:",
-            err
-        );
-
+        // The shared transport has a fixed safe set of user-facing error messages.
+        const known=new Set([
+            "Batas percakapan hari ini sudah tercapai. Coba kembali setelah pukul 00.00 WIB.",
+            "Batas pemrosesan AI tercapai. Pertanyaan katalog yang tersedia tetap dapat dijawab.",
+            "Layanan AINEX untuk kanal ini sedang dinonaktifkan.",
+            "Layanan AINEX belum tersedia. Coba kembali sebentar.",
+            "Terlalu banyak permintaan. Coba lagi sebentar.",
+            "Pesan atau gambar terlalu besar.",
+            "Permintaan dihentikan atau melewati batas waktu.",
+            "Koneksi ke AINEX belum berhasil. Periksa koneksi dan coba lagi.",
+            "Respons layanan belum tersedia.",
+            "Jawaban belum tersedia.",
+            "Layanan belum tersedia. Silakan coba lagi."
+        ]);
+        const msg=known.has(err?.message)?err.message:"AINEX belum dapat menjawab saat ini. Silakan coba kembali.";
+        await revealNexaiAnswer(loading,escapeAIHtml(msg),nexaiRequestStartedAt);
+        const restore=document.createElement("button");restore.type="button";restore.className="pb-ainex-restore";restore.textContent="Pulihkan pertanyaan";
+        restore.addEventListener("click",()=>{if(aiRequestBusy)return;if(input.value.trim()&&input.value.trim()!==text){showToast("Kosongkan pertanyaan saat ini terlebih dahulu.");return;}input.value=text;input.focus({preventScroll:true});});
+        loading.append(restore);
+        // No automatic retry and no raw provider details in the public UI.
     }finally{
-
         setAISendBusy(false);
-
-if(input){
-
-        }
-
     }
 
 }
@@ -10006,7 +9863,7 @@ if(nexaiInput){
 
             if(
                 e.key === "Enter" &&
-                !e.shiftKey
+                !e.shiftKey && !e.isComposing
             ){
 
                 e.preventDefault();
@@ -10035,381 +9892,7 @@ initNexaiBottomSheetGestures();
 PURCHASE SHEET
 ====================================== -->
 <!-- NINE TAGLINE JS 17 | Tata letak / komponen antarmuka | /* ========================================================= ================================== -->
-<script>
-/* =========================================================
-   =========================================================
 
-        IMAM_SALESFR
-        CINEMATIC ENTRY GATE
-        GLOBAL FIRST-VISIT ENGINE
-
-   =========================================================
-   ========================================================= */
-
-(function(){
-
-    'use strict';
-
-
-    /* =====================================================
-       STORAGE KEY
-    ===================================================== */
-
-    const INTRO_KEY =
-        "imamSalesIntroSeen";
-
-
-    /* =====================================================
-       CEK APAKAH INTRO SUDAH PERNAH DITAMPILKAN
-    ===================================================== */
-
-    let alreadySeen = false;
-
-
-    try{
-
-        alreadySeen =
-            localStorage.getItem(
-                INTRO_KEY
-            ) === "true";
-
-    }catch(error){
-
-        /*
-         * Kalau storage tidak tersedia,
-         * loader tetap berjalan normal.
-         */
-
-        alreadySeen = false;
-
-    }
-
-
-    /* =====================================================
-       KALAU SUDAH PERNAH MELIHAT
-       JANGAN JALANKAN LOADER LAGI
-    ===================================================== */
-
-    if(alreadySeen){
-
-        const existingLoader =
-            document.getElementById(
-                "pageLoader"
-            );
-
-
-        if(existingLoader){
-
-            existingLoader.remove();
-
-        }
-
-
-        return;
-
-    }
-
-
-    /* =====================================================
-       ELEMENTS
-    ===================================================== */
-
-    const loader =
-        document.getElementById(
-            'pageLoader'
-        );
-
-    const progressBar =
-        document.getElementById(
-            'loaderProgressBar'
-        );
-
-    const percent =
-        document.getElementById(
-            'loaderPercent'
-        );
-
-
-    if(
-        !loader ||
-        !progressBar ||
-        !percent
-    ){
-
-        return;
-
-    }
-
-
-    /* =====================================================
-       CONFIGURATION
-    ===================================================== */
-
-    const MIN_DISPLAY_TIME =
-        5200;
-
-    const FINAL_HOLD_TIME =
-        650;
-
-    const CURTAIN_DURATION =
-        1150;
-
-
-    /* =====================================================
-       STATE
-    ===================================================== */
-
-    const startTime =
-        performance.now();
-
-    let progress = 0;
-
-    let pageLoaded = false;
-
-    let finishing = false;
-
-
-    /* =====================================================
-       PROGRESS
-    ===================================================== */
-
-    function updateProgress(value){
-
-        progress =
-            Math.min(
-                Math.max(value,0),
-                100
-            );
-
-        progressBar.style.width =
-            progress + '%';
-
-        percent.textContent =
-            Math.round(progress) + '%';
-
-    }
-
-
-    /* =====================================================
-       INITIAL
-    ===================================================== */
-
-    updateProgress(3);
-
-
-    /* =====================================================
-       VISUAL PROGRESS
-    ===================================================== */
-
-    const progressTimer =
-        setInterval(function(){
-
-            if(progress >= 88){
-
-                return;
-
-            }
-
-
-            const remaining =
-                88 - progress;
-
-
-            const step =
-                Math.max(
-                    .7,
-                    remaining * .045
-                );
-
-
-            updateProgress(
-                progress + step
-            );
-
-
-        },180);
-
-
-    /* =====================================================
-       PAGE READY
-    ===================================================== */
-
-    function markPageLoaded(){
-
-        pageLoaded = true;
-
-        tryFinish();
-
-    }
-
-
-    /* =====================================================
-       FINISH CHECK
-    ===================================================== */
-
-    function tryFinish(){
-
-        if(finishing){
-
-            return;
-
-        }
-
-
-        if(!pageLoaded){
-
-            return;
-
-        }
-
-
-        const elapsed =
-            performance.now()
-            - startTime;
-
-
-        const remaining =
-            MIN_DISPLAY_TIME
-            - elapsed;
-
-
-        if(remaining > 0){
-
-            setTimeout(
-                tryFinish,
-                remaining
-            );
-
-            return;
-
-        }
-
-
-        finishLoader();
-
-    }
-
-
-    /* =====================================================
-       FINISH
-    ===================================================== */
-
-    function finishLoader(){
-
-        if(finishing){
-
-            return;
-
-        }
-
-
-        finishing = true;
-
-
-        clearInterval(
-            progressTimer
-        );
-
-
-        updateProgress(100);
-
-
-        /* =================================================
-           TANDAI SEBAGAI SUDAH PERNAH MELIHAT INTRO
-
-           PENTING:
-           Kita simpan sebelum curtain selesai.
-           Jadi browser langsung tahu bahwa intro
-           sudah pernah diberikan.
-        ================================================= */
-
-        try{
-
-            localStorage.setItem(
-                INTRO_KEY,
-                "true"
-            );
-
-        }catch(error){
-
-            console.warn(
-                "Tidak bisa menyimpan status intro:",
-                error
-            );
-
-        }
-
-
-        /* =================================================
-           HOLD
-        ================================================= */
-
-        setTimeout(function(){
-
-            loader.classList.add(
-                'loader-opening'
-            );
-
-
-            /* =============================================
-               CLEANUP
-            ============================================= */
-
-            setTimeout(function(){
-
-                if(loader){
-
-                    loader.remove();
-
-                }
-
-            },CURTAIN_DURATION + 100);
-
-
-        },FINAL_HOLD_TIME);
-
-    }
-
-
-    /* =====================================================
-       PREVIEW-SAFE FALLBACK
-       Jangan biarkan intro macet jika asset eksternal/lokal
-       gagal selesai ketika HTML dipreview sendirian.
-    ===================================================== */
-    setTimeout(function(){
-        if(!finishing){
-            pageLoaded = true;
-            finishLoader();
-        }
-    }, 2200);
-
-
-    /* =====================================================
-       WAIT FOR PAGE
-    ===================================================== */
-
-    if(
-        document.readyState ===
-        'complete'
-    ){
-
-        markPageLoaded();
-
-    }else{
-
-        window.addEventListener(
-            'load',
-            markPageLoaded,
-            {
-                once:true
-            }
-        );
-
-    }
-
-
-})();
-</script>
 <!-- NINE TAGLINE JS 18 | Modal / overlay | // ========================================== // NEXAI HYBRID — OPEN INTERNAL CHAT // ========= -->
 <script>
 
@@ -10758,6 +10241,7 @@ function openNexaiHybrid(event){
             })
             .catch(function(err){
                 console.warn("[NEXAI] vehicle picker:",err);
+                pickerPromise=null; // Permit a later user-initiated retry.
                 return null;
             });
 
@@ -10932,11 +10416,7 @@ function openNexaiHybrid(event){
             });
         }
 
-        if("requestIdleCallback" in window){
-            requestIdleCallback(loadVehiclePicker,{timeout:2200});
-        }else{
-            setTimeout(loadVehiclePicker,1400);
-        }
+        // Vehicle data is fetched on opening Examples or typing, not on arrival.
     }
 
     if(document.readyState==="loading"){
@@ -11894,7 +11374,7 @@ function applyAttr(el,a){if(!el?.isConnected||!el.__v29Attrs)return;const o=el._
 function registerRoot(root){if(!root)return;if(root.nodeType===3){registerText(root);return}if(root.nodeType!==1&&root!==document.body)return;if(root.nodeType===1&&!skip(root)){['placeholder','title','aria-label'].forEach(a=>{if(root.hasAttribute(a))registerAttr(root,a)})}const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode())registerText(n);root.querySelectorAll?.('[placeholder],[title],[aria-label]').forEach(el=>['placeholder','title','aria-label'].forEach(a=>{if(el.hasAttribute(a))registerAttr(el,a)}))}
 let docIndexJob=null;function indexDocumentIncremental(root=document.body){if(!root||docIndexJob)return;const tw=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),ew=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT);let phase=0,done=false;const schedule=fn=>'requestIdleCallback'in window?requestIdleCallback(fn,{timeout:90}):setTimeout(()=>fn({timeRemaining:()=>5,didTimeout:true}),0);function run(deadline){let budget=0;while(budget<180&&(deadline.didTimeout||deadline.timeRemaining()>1)){if(phase===0){const n=tw.nextNode();if(n)registerText(n);else phase=1}else{const e=ew.nextNode();if(e){if(!skip(e))['placeholder','title','aria-label'].forEach(a=>{if(e.hasAttribute(a))registerAttr(e,a)})}else{done=true;break}}budget++}if(done){docIndexJob=null;applyAll()}else docIndexJob=schedule(run)}docIndexJob=schedule(run)}
 function applyAll(){const token=++switchToken;let i=0,j=0;texts=texts.filter(n=>n?.isConnected);attrs=attrs.filter(([e])=>e?.isConnected);function step(){if(token!==switchToken)return;let budget=220;while(i<texts.length&&budget-->0)applyText(texts[i++]);while(i>=texts.length&&j<attrs.length&&budget-->0){const [e,a]=attrs[j++];applyAttr(e,a)}if(i<texts.length||j<attrs.length)requestAnimationFrame(step)}requestAnimationFrame(step);document.documentElement.lang=currentLang()==='en'?'en':'id'}
-function tuneImages(root=document){const list=root?.matches?.('img')?[root]:[...(root?.querySelectorAll?.('img')||[])];for(const img of list){img.decoding='async';if(!img.closest('.hero,.gallery-main,.header,.logo,.mall-brand')){if(!img.hasAttribute('loading'))img.loading='lazy';try{img.fetchPriority='low'}catch(_e){}}}}
+function tuneImages(root=document){const list=root?.matches?.('img')?[root]:[...(root?.querySelectorAll?.('img')||[])];for(const img of list){img.decoding='async';if(!img.closest('.hero,.pb-hero,.gallery-main,.header,.logo,.mall-brand')){if(!img.hasAttribute('loading'))img.loading='lazy';try{img.fetchPriority='low'}catch(_e){}}}}
 function wrapAfter(name,getRoot){const f=window[name];if(typeof f!=='function'||f.__v29)return;const w=function(){const out=f.apply(this,arguments);const done=()=>{const r=getRoot?.();if(r){registerRoot(r);tuneImages(r)}};if(out&&typeof out.then==='function')return out.then(v=>{requestAnimationFrame(done);return v});requestAnimationFrame(done);return out};w.__v29=1;window[name]=w;try{eval(name+'=w')}catch(_e){}}
 function installRenderHooks(){wrapAfter('showPage',()=>document.querySelector('main'));wrapAfter('openAI',()=>$('#aiModal'));wrapAfter('openNexaiHybrid',()=>$('#aiModal'))}
 let menuMotion=null;
@@ -12219,14 +11699,15 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 /* W1.4 — dynamic video manifest, built from the root videos folder. */
 (()=>{'use strict';
  const $=id=>document.getElementById(id),v=$('heroVideo'),counter=$('pb-video-counter'),error=$('pb-video-error'),message=$('pb-video-error-text'),retry=$('pb-video-retry');
+ const cover=$('pb-video-cover'),poster=$('pb-video-poster'),coverBrand=$('pb-video-cover-brand'),coverLabel=$('pb-video-cover-label');
  const frame=v.closest('.pb-video-frame'),toggle=$('pb-video-play'),picksBox=$('pb-video-picks'),nav=$('pb-video-nav'),prev=$('pb-video-prev'),next=$('pb-video-next');
  const tr=(id,en)=>document.documentElement.lang==='en'?en:id;
- let files=[],picks=[],index=-1,seq=0,requestId=0,phase='loading',failed=false;
+ let files=[],picks=[],index=-1,seq=0,requestId=0,phase='loading',failed=false,started=false;
  function fit(){if(v.videoWidth>0&&v.videoHeight>0)frame.style.setProperty('--pb-video-ratio',String(v.videoWidth/v.videoHeight));}
  function syncPlay(){const playing=!v.paused&&!v.ended;toggle.querySelector('[data-pb-play-icon]').toggleAttribute('hidden',playing);toggle.querySelector('[data-pb-pause-icon]').toggleAttribute('hidden',!playing);const id=playing?'Jeda video':'Putar video';if(toggle.__v29Attrs)toggle.__v29Attrs['aria-label']=id;toggle.setAttribute('aria-label',tr(id,playing?'Pause video':'Play video'));}
  function status(){
   counter.textContent=phase==='loading'?'…':files.length?(index+1)+' / '+files.length:'0 / 0';
-  toggle.disabled=phase!=='ready';nav.hidden=files.length<=1;prev.disabled=next.disabled=files.length<=1;
+  toggle.disabled=cover.disabled=phase!=='ready';nav.hidden=files.length<=1;prev.disabled=next.disabled=files.length<=1;
   frame.hidden=phase==='empty';
   error.hidden=phase==='ready'&&!failed;
   retry.hidden=phase==='loading'||phase==='empty';
@@ -12244,16 +11725,28 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  }
  function localize(){
   picks.forEach((b,i)=>{const id='Video '+(i+1);if(b.__v29Attrs)b.__v29Attrs['aria-label']=id;b.setAttribute('aria-label',id);});
-  status();syncPlay();
+  coverLabel.textContent=tr('Putar video','Play video');cover.setAttribute('aria-label',coverLabel.textContent);status();syncPlay();
  }
- function showError(){if(phase==='ready'&&index>=0){failed=true;status();}}
- function start(token=seq){if(phase!=='ready'||index<0)return;v.play().catch(e=>{if(token===seq&&e.name!=='AbortError'&&e.name!=='NotAllowedError')showError();syncPlay();});}
+ function resetPoster(){
+  const item=files[index];poster.hidden=true;coverBrand.hidden=false;poster.removeAttribute('src');
+  frame.style.removeProperty('--pb-video-ratio');
+  if(item?.poster)poster.src=item.poster;
+  v.hidden=true;cover.hidden=false;
+ }
+ poster.addEventListener('load',()=>{if(poster.naturalWidth>0&&poster.src.endsWith(files[index]?.poster||'__none__')){poster.hidden=false;coverBrand.hidden=true;}});
+ poster.addEventListener('error',()=>{poster.hidden=true;coverBrand.hidden=false;});
+ function showError(){if(phase==='ready'&&index>=0&&started){failed=true;started=false;resetPoster();status();}}
+ function start(token=seq){
+  if(phase!=='ready'||index<0)return;
+  failed=false;status();
+  if(!started){started=true;v.src=files[index].url;v.hidden=false;cover.hidden=true;v.load();}
+  v.play().catch(e=>{if(token!==seq)return;if(e.name==='NotAllowedError'){started=false;v.pause();v.removeAttribute('src');v.load();resetPoster();status();}else if(e.name!=='AbortError')showError();syncPlay();});
+ }
  function select(n,play=false,force=false){
   if(phase!=='ready'||!files.length)return;
   n=(n%files.length+files.length)%files.length;if(n===index&&!force)return;
-  const token=++seq;index=n;v.pause();failed=false;
-  if(n!==0||force)v.removeAttribute('poster');
-  v.src=files[index];status();mark();v.load();if(play)start(token);syncPlay();
+  const token=++seq;started=false;index=n;v.pause();v.removeAttribute('src');v.load();failed=false;
+  resetPoster();status();mark();if(play)start(token);syncPlay();
  }
  function go(n){select(n,!v.paused&&!v.ended);}
  function buildPicks(){picks=files.map((_,i)=>{
@@ -12262,7 +11755,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  });picksBox.replaceChildren(...picks);}
  function parse(data){
   if(data?.version!==1||!Array.isArray(data.files))throw Error('Invalid video catalog');
-  return [...new Set(data.files.filter(n=>typeof n==='string'&&n.length>0&&!n.startsWith('.')&&!/[\/\\\u0000-\u001f\u007f]/.test(n)&&/\.(mp4|webm)$/i.test(n)))].map(n=>'/videos/'+encodeURIComponent(n));
+  return [...new Set(data.files.filter(n=>typeof n==='string'&&n.length>0&&!n.startsWith('.')&&!/[\/\\\u0000-\u001f\u007f]/.test(n)&&/\.(mp4|webm)$/i.test(n)))] .map(n=>({url:'/videos/'+encodeURIComponent(n),poster:typeof data.posters?.[n]==='string'&&/^posters-r75\/[a-f0-9]{24}\.jpg$/.test(data.posters[n])?'/videos/'+data.posters[n]:''}));
  }
  async function loadCatalog(){
   const token=++requestId;phase='loading';failed=false;status();const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
@@ -12275,6 +11768,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   }catch(e){if(token!==requestId)return;phase='catalog-error';files=[];index=-1;buildPicks();status();syncPlay();}
   finally{clearTimeout(timer);}
  }
+ cover.addEventListener('click',()=>toggle.click());
  toggle.addEventListener('click',()=>{if(phase!=='ready')return;if(!v.paused&&!v.ended)v.pause();else if(failed)select(index,true,true);else start();});
  prev.addEventListener('click',()=>go(index-1));next.addEventListener('click',()=>go(index+1));
  retry.addEventListener('click',()=>{if(phase==='catalog-error')loadCatalog();else if(phase==='ready'&&failed)select(index,true,true);});
@@ -12282,10 +11776,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  v.addEventListener('loadedmetadata',fit);
  v.addEventListener('ended',()=>{if(!document.hidden&&files.length>1)select(index+1,true);});
  v.addEventListener('error',showError);
- v.addEventListener('loadeddata',()=>{if(phase==='ready'){failed=false;status();v.removeAttribute('poster');fit();}});
+ v.addEventListener('loadeddata',()=>{if(phase==='ready'){failed=false;status();fit();}});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)v.pause();});
  document.addEventListener('nine:languagechange',localize);
- status();syncPlay();loadCatalog();
+ localize();loadCatalog();
  // Existing AINEX lightbox keyboard behavior stays separate from the player.
  document.addEventListener('keydown',e=>{const box=document.getElementById('lightbox');if(!box.classList.contains('show'))return;if(e.key==='ArrowRight'){e.preventDefault();nextImage();}else if(e.key==='ArrowLeft'){e.preventDefault();prevImage();}else if(e.key==='Tab'){const buttons=[...box.querySelectorAll('button:not([disabled])')];if(!buttons.length)return;const i=buttons.indexOf(document.activeElement);if((e.shiftKey&&i<=0)||(!e.shiftKey&&i===buttons.length-1)){e.preventDefault();buttons[e.shiftKey?buttons.length-1:0].focus();}}});
 })();
@@ -12351,7 +11845,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
    if(focused&&!dialog.open)(grid.querySelector('[data-product-id="'+focused+'"]')||$('pb-gallery-store-label').closest('a')).focus({preventScroll:true});
   }
   grid.setAttribute('aria-busy',String(phase==='loading'));
-  status.textContent=phase==='loading'?tr('Memuat foto produk…','Loading product photos…'):phase==='cache'?tr('Menunggu koneksi CMS. Foto akan tampil setelah sinkronisasi.','Waiting for CMS connection. Photos will appear after syncing.'):phase==='error'?tr('Galeri belum dapat dimuat. Anda tetap bisa membuka ImamStore.','Gallery unavailable. You can still visit ImamStore.'):!items.length?tr('Belum ada foto produk aktif.','No active product photos yet.'):tr('Menampilkan ','Showing ')+(from+1)+'–'+Math.min(from+size,items.length)+tr(' dari ',' of ')+items.length+tr(' produk',' products');
+  status.textContent=phase==='loading'?tr('Memuat foto produk…','Loading product photos…'):phase==='cache'?items.length?tr('Koneksi CMS belum stabil. Menampilkan foto terakhir tersinkron.','CMS connection pending. Showing the last synced photos.'):tr('Menunggu koneksi CMS. Foto akan tampil setelah sinkronisasi.','Waiting for CMS connection. Photos will appear after syncing.'):phase==='error'?items.length?tr('Sinkronisasi belum tersedia. Menampilkan foto terakhir tersinkron.','Sync unavailable. Showing the last synced photos.'):tr('Galeri belum dapat dimuat. Anda tetap bisa membuka ImamStore.','Gallery unavailable. You can still visit ImamStore.'):!items.length?tr('Belum ada foto produk aktif.','No active product photos yet.'):tr('Menampilkan ','Showing ')+(from+1)+'–'+Math.min(from+size,items.length)+tr(' dari ',' of ')+items.length+tr(' produk',' products');
   $('pb-pagination').hidden=pages()<=1;
   $('pb-page-prev').disabled=page===1;$('pb-page-next').disabled=page===pages();
   const nums=$('pb-page-numbers'), focusedPage=document.activeElement?.dataset.page;
@@ -12407,7 +11901,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  stage.addEventListener('touchend',e=>{if(e.touches.length)return;const g=gesture;gesture=null;const t=e.changedTouches[0];if(g&&!g.pinch&&!g.zoom&&t&&Math.abs(t.clientX-g.x)>50&&Math.abs(t.clientX-g.x)>Math.abs(t.clientY-g.y)*1.2)step(t.clientX<g.x?1:-1);},{passive:true});
  stage.addEventListener('touchcancel',()=>{gesture=null;},{passive:true});
  function receive(){
-  clearTimeout(timeout);const feed=pbGalleryFeed;phase=feed.phase;items=phase==='ready'?normalize(feed.docs):[];
+  clearTimeout(timeout);const feed=pbGalleryFeed;phase=feed.phase;if(phase==='ready')items=normalize(feed.docs);
   render();if(dialog.open)updatePreview();
   if(phase==='loading'||phase==='cache')timeout=setTimeout(()=>{phase='error';render();},12000);
  }
