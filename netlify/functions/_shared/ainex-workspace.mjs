@@ -1,3 +1,4 @@
+import {productContactMessage} from "./imam-contact.mjs";
 /* R71: verified audiences and deterministic, read-only summaries. Never forward private documents to an AI model. */
 import jwt from 'jsonwebtoken';
 import {initializeApp,getApps,cert as firebaseCert} from 'firebase-admin/app';
@@ -37,9 +38,10 @@ export function firestore(){
 }
 export function visible(p){return p&&p.active!==false&&p.aktif!==false&&p.deleted!==true&&p.hidden!==true&&p.public!==false&&!['nonaktif','draft','private','unpublished','deleted','archived','hidden','inactive','pending'].includes(String(p.status||'').trim().toLowerCase())&&!['private','hidden','draft','unpublished'].includes(String(p.visibility||'').trim().toLowerCase());}
 export function safePublic(p){
-  const out={};for(const k of ['id','sku','kode','nama','name','brand','subbrand','kategori','category','alias','aliases','varian','variants','deskripsi','description','keunggulan','features','spesifikasi','visual','gambar','image','foto','foto_utama','full_page','catalog_page','whatsapp','harga','price','harga_normal','regular_price','harga_promo','promo_price','stok','stock','availability']){
+  const out={};for(const k of ['id','sku','kode','nama','name','brand','subbrand','kategori','category','alias','aliases','varian','variants','deskripsi','description','keunggulan','features','spesifikasi','visual','gambar','image','foto','foto_utama','full_page','catalog_page','harga','price','harga_normal','regular_price','harga_promo','promo_price','stok','stock','availability']){
     if(p[k]!==undefined)out[k]=p[k];
   }
+  const contactMessage=productContactMessage(p);if(contactMessage)out.contactMessage=contactMessage;
   // Commercial values may differ by warehouse, variant, promotion or membership.
   // Do not send raw stock tables, wholesale pricing, supplier or internal metadata.
   for(const key of ['harga','price','harga_normal','regular_price','harga_promo','promo_price','stok','stock','availability'])delete out[key];

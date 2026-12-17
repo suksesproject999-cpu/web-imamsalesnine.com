@@ -172,7 +172,7 @@
    try{await a.signOut();syncAccount();window.imamstoreToast?.('Anda berhasil keluar dari akun','success')}catch(e){console.warn('Logout ImamStore gagal',String(e?.code||'unknown'));alert('Belum berhasil keluar. Silakan coba lagi.')}
    return;
   }
-  if(action==='chat'){window.open('https://wa.me/6282210109369','_blank','noopener,noreferrer');return}
+  if(action==='chat'){window.open('https://imamsales.com/contact.html#wa','_blank','noopener,noreferrer');return}
   if(action==='website'){if(!window.imamSiteNavigate?.('https://imamsales.com/'))location.href='https://imamsales.com/'}
  }));
  function closeTrack(){

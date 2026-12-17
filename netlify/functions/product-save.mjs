@@ -1,3 +1,4 @@
+import {productContactMessage} from "./_shared/imam-contact.mjs";
 import { requestAsLegacyEvent, legacyResponseAsWeb } from './_shared/legacy-adapter.mjs';
 import authUtils from './utils/auth.js';
 import admin from 'firebase-admin';
@@ -73,6 +74,9 @@ const legacyHandler = async (event) => {
       nama: String(product.nama).trim(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
+
+    const contactMessage=productContactMessage(cleanProduct);if(contactMessage)cleanProduct.contactMessage=contactMessage;
+    delete cleanProduct.whatsapp; delete cleanProduct.Whatsapp;
 
     await db
       .collection("cms_products")

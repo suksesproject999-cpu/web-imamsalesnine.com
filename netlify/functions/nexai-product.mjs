@@ -1,3 +1,4 @@
+import {productContactURL} from "./_shared/imam-contact.mjs";
 import { requestAsLegacyEvent, legacyResponseAsWeb } from './_shared/legacy-adapter.mjs';
 import products from '../../produk.json' with { type: 'json' };
 import visualMap from '../../product-visual-map.json' with { type: 'json' };
@@ -16,7 +17,7 @@ function enrich(p){
     id:p.id??null, brand:p.brand??"", kategori:p.kategori??"", nama:p.nama??"", sku:p.sku??"",
     harga:p.harga??null, stok:p.stok??null, varian:p.varian??[], keunggulan:p.keunggulan??[],
     aplikasi:p.aplikasi??null, spesifikasi:p.spesifikasi??null, garansi:p.garansi??null,
-    isi_paket:p.isi_paket??[], deskripsi:p.deskripsi??"", tags:p.tags??[], whatsapp:p.whatsapp??"",
+    isi_paket:p.isi_paket??[], deskripsi:p.deskripsi??"", tags:p.tags??[], whatsapp:productContactURL(p),
     visual:{
       foto_utama,
       foto_tambahan,

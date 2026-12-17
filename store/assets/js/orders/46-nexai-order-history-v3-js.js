@@ -73,14 +73,11 @@ function safeOrderContact(d,support=false){
  try{
   const raw=window.imamstoreOrderWhatsAppURL?.({...d,orderId:d.orderNumber||d.orderId});
   if(typeof raw!=='string')return '';
-  const u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||u.port)return '';
-  const wa=u.hostname==='wa.me'&&/^\/\d{8,16}\/?$/.test(u.pathname);
-  const api=u.hostname==='api.whatsapp.com'&&u.pathname==='/send'&&/^\d{8,16}$/.test(u.searchParams.get('phone')||'');
-  if(!wa&&!api)return '';
+  const u=new URL(raw);
+  if(u.origin!=='https://imamsales.com'||u.pathname!=='/contact.html'||u.search||u.username||u.password||!u.hash.startsWith('#wa='))return '';
   if(!support)return u.href;
   const id=String(d.orderNumber||d.orderId||'');if(!/^[A-Za-z0-9_-]{1,100}$/.test(id))return '';
-  const target=new URL(wa?u.origin+u.pathname:u.origin+u.pathname+'?phone='+u.searchParams.get('phone'));
-  target.searchParams.set('text','Halo ImamStore, saya membutuhkan bantuan terkait pesanan '+id+'.');return target.href;
+  return 'https://imamsales.com/contact.html#wa='+encodeURIComponent('Halo ImamStore, saya membutuhkan bantuan terkait pesanan '+id+'.');
  }catch{}return '';
 }
 function ownsVisibleOrder(d){

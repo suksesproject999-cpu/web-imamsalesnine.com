@@ -119,7 +119,7 @@ window.addEventListener('imamstore:checkout-variant-updated',()=>{refreshCheckou
 const cartObserver=new MutationObserver(()=>{if($('s5Cart').classList.contains('open'))refreshCart()});cartObserver.observe($('s5CartItems'),{childList:true});
 const draftObserver=new MutationObserver(()=>{if($('s5Draft').classList.contains('open'))refreshCheckout()});draftObserver.observe($('s5DraftItems'),{childList:true});
 /* Cart edit controlled by unified cart controller v54. */
-$('refCartChat').onclick=()=>{const message='Halo Imam Sales Nine, saya ingin bertanya tentang produk di keranjang.';window.open('https://wa.me/?text='+encodeURIComponent(message),'_blank','noopener,noreferrer')};
+$('refCartChat').onclick=()=>{const message='Halo Imam Sales Nine, saya ingin bertanya tentang produk di keranjang.';window.open('https://imamsales.com/contact.html#wa='+encodeURIComponent(message),'_blank','noopener,noreferrer')};
 // Select-all behavior is owned by the selection controller.
 // Voucher sheet and rules are owned by the selection/pricing controller.
 // Voucher buttons are owned by the v43 voucher controller only.

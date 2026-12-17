@@ -13,7 +13,7 @@ function esc(s){ return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"); }
 function hasPhrase(q,a){ return new RegExp(`(^|\\s)${esc(a)}(?=\\s|$)`,"i").test(q); }
 
 export class NexaiRuntimeEngine {
-  constructor(root="."){
+  constructor(root=".",contact={}){
     const j=n=>readJson(path.join(root,n));
     this.products=j("product_knowledge_center_v3_machine_ready.json");
     this.vehicles=j("vehicle_intelligence_kamar4_v3_normalized.json");
@@ -23,6 +23,7 @@ export class NexaiRuntimeEngine {
     this.composer=j("response_composer_v1_runtime.json");
     this.orchestrator=j("nexai_runtime_orchestrator_v1.json");
     this.imam=j("imam_intelligence_runtime_v1.json");
+    this.imam.facts={...this.imam.facts,phone:contact.phone||"",whatsapp:contact.whatsapp||""};
     this.brand=j("brand_intelligence_runtime_v1.json");
 
     this.pById=Object.fromEntries(this.products.products.map(x=>[x.product_id,x]));

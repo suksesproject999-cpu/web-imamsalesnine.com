@@ -1,3 +1,4 @@
+import {officialPhone,officialContactURL,officialContactReply,officialContactQuestion,productContactURL} from "./_shared/imam-contact.mjs";
 import {createHash} from "node:crypto";
 import {search as storeSearch,discoveryQuery,budgetQuery,decodeObservation,photoCandidates,photoAssetMatches} from './_shared/ainex-store-search.mjs';
 import {reserveChat,withChatBudget,chatProviderFetch,ChatQuotaError,chatQuotaMessage,chatUsageReply,recordChatOutcome} from './_shared/ainex-chat-policy.mjs';
@@ -51,7 +52,7 @@ const MODEL_SMART=process.env.NEXAI_MODEL_SMART||process.env.NEXAI_MODEL||"gpt-4
 function readJSON(file,fallback){try{return JSON.parse(fs.readFileSync(file,"utf8"));}catch{return fallback;}}
 const photoIndex=readJSON(assetFile("data","ainex_photo_index.json"),{version:1,hashes:{}});
 const knowledgeDB=readJSON(assetFile("data","product_knowledge_center.json"),{products:[]});
-const businessDB=readJSON(assetFile("data","business_knowledge.json"),{});
+const businessDB={...readJSON(assetFile("data","business_knowledge.json"),{}),phone:officialPhone,whatsapp:officialContactURL};
 const brandDB=readJSON(assetFile("data","brand_knowledge.json"),{});
 const vehicleClassDB=readJSON(assetFile("data","product_vehicle_classification_v1.json"),{groups:{}});
 const productLifecycleDB=readJSON(assetFile("data","product_lifecycle_v1.json"),{policy:{default_status:"active",status_rules:{}},products:{}});
@@ -87,7 +88,7 @@ async function getNexaiRuntime(){
       if(!fs.existsSync(RUNTIME_ENGINE_FILE))return null;
       const mod=await import(pathToFileURL(RUNTIME_ENGINE_FILE).href);
       if(!mod?.NexaiRuntimeEngine)return null;
-      return new mod.NexaiRuntimeEngine(RUNTIME_DATA_ROOT);
+      return new mod.NexaiRuntimeEngine(RUNTIME_DATA_ROOT,{phone:officialPhone,whatsapp:officialContactURL});
     }catch(e){
       console.warn("NEXAI runtime warning:",e.message);
       return null;
@@ -257,7 +258,7 @@ function pStock(p){return availabilityLabel(p?.__ainexCatalog?.commercial);}
 function pImage(p){return p?.visual?.foto_utama||p?.visual?.main||p?.gambar||p?.image||p?.foto||p?.foto_utama||"";}
 function pFullPage(p){return p?.visual?.full_page||p?.full_page||"";}
 function pCatalogPage(p){return p?.visual?.catalog_page||p?.catalog_page||"";}
-function pWhatsapp(p){return p?.whatsapp||"";}
+function pWhatsapp(p){return productContactURL(p);}
 
 function aliases(p){
   const values=[pSku(p),pName(p),...arr(p?.alias),...arr(p?.aliases)].filter(Boolean);
@@ -475,7 +476,7 @@ function isBusiness(message){return/\b(imam siapa|siapa imam|imam sales nine|ima
 function businessReply(message){
   const m=normalize(message);
   if(/\b(imam siapa|siapa imam|imam sales nine|imamsalesnine)\b/.test(m))return`Imam adalah ${businessDB.role}. ${businessDB.context} Website Imam Sales Nine dibuat untuk ${String(businessDB.website_purpose||"").toLowerCase()}`;
-  if(/\b(kontak imam|nomor imam|whatsapp imam)\b/.test(m))return`WhatsApp Imam Sales Nine: ${businessDB.whatsapp}`;
+  if(/\b(kontak imam|nomor imam|whatsapp imam)\b/.test(m))return officialContactReply();
   if(/\b(website imam|website)\b/.test(m))return`Website resmi Imam Sales Nine: ${businessDB.website}`;
   return null;
 }
@@ -1857,6 +1858,7 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
       runtimeEngineFound:fs.existsSync(RUNTIME_ENGINE_FILE)
     },checks:Object.fromEntries(["R9","R10","V9PRO","MS3-SLIM","Q6-PRO","H6-LH2"].map(code=>[code,resolveProducts(products,code,1)[0]?pSku(resolveProducts(products,code,1)[0]):null]))});
   const{fields,files}=await parseMultipartEvent(event),rawMessage=String(fieldValue(fields,"message","")).trim(),memory=boundedMemory(fieldValue(fields,"memory","[]")),productMemory=boundedProducts(fieldValue(fields,"productMemory","[]")),img=imageData(files);
+  if(!img&&officialContactQuestion(rawMessage))return response(200,{reply:officialContactReply(),route:"business_profile",usedAI:false,usedWeb:false});
   const snapshot=storeSearchSnapshot(liveProducts);
   if(img&&(["commerce","public"].includes(event.audience)||/\b(identifikasi|produk|sku|kode|model|tipe|type|ada|katalog)\b/i.test(rawMessage))){
     if(!snapshot.ready)return response(200,storeSearchResult(snapshot,"",{matches:[],usedAI:false}));

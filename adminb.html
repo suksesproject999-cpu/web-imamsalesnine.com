@@ -838,6 +838,8 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 
 function normalize(p){
   const x=clone(p||{});
+  if(!x.contactMessage){try{const u=new URL(x.whatsapp||x.Whatsapp);if(u.protocol==="https:"&&u.hostname==="wa.me"&&!u.username&&!u.password&&!u.port){const message=u.searchParams.get("text");if(message)x.contactMessage=message.slice(0,500)}}catch{}}
+  delete x.whatsapp; delete x.Whatsapp;
   if(typeof x.active!=="boolean")x.active=true;
   if(typeof x.deleted!=="boolean")x.deleted=false;
   if(!x.promo||typeof x.promo!=="object")x.promo={active:false,order:9999};
@@ -1004,7 +1006,6 @@ function createProduct(){
     sku:"",
     brand:"Nine Autoseries",
     kategori:"",
-    whatsapp:"",
     gambar:"",
     deskripsi:"",
     active:true,
@@ -1117,7 +1118,7 @@ function renderEditor(){
           <div class="field"><label>BRAND</label><input value="${esc(p.brand||"")}" oninput="setPath('brand',this.value)"></div>
           <div class="field"><label>KATEGORI</label><input value="${esc(p.kategori||"")}" oninput="setPath('kategori',this.value)"></div>
         </div>
-        <div class="field"><label>WHATSAPP</label><input value="${esc(p.whatsapp||"")}" oninput="setPath('whatsapp',this.value)"></div>
+        <div class="field"><label>WHATSAPP RESMI</label><a href="https://imamsales.com/contact.html#wa" target="_blank" rel="noopener noreferrer">Kontak terpusat · contact.json</a></div>
       </div>
 
       <div class="card">
