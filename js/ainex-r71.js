@@ -105,6 +105,28 @@
   }
   function el(tag,cls,txt){const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;return x;}
   // Both public and commerce use the same safe rendering for canonical search results.
+  function formatContactPhone(phone){
+    return /^\+628\d{8,11}$/.test(phone)?phone.replace(/^(\+62)(\d{3})(\d{4})(\d+)$/,'$1 $2-$3-$4'):phone;
+  }
+  function renderContactAnswer(data){
+    const phone=data?.contact?.phone;
+    if(data?.route!=='business_profile'||data.contact?.kind!=='official'||typeof phone!=='string'||!/^\+[1-9]\d{7,14}$/.test(phone))return null;
+    const card=el('section','ax-contact-card');card.setAttribute('data-allow-copy','');
+    const number=el('strong','ax-contact-phone',formatContactPhone(phone));
+    const actions=el('div','ax-contact-actions');
+    const link=el('a','ax-contact-primary','Buka WhatsApp');link.href='https://imamsales.com/hubungi/';link.target='_blank';link.rel='noopener noreferrer';
+    const copy=el('button','ax-contact-secondary','Salin nomor');copy.type='button';copy.dataset.axCopyPhone=phone;
+    actions.append(link,copy);
+    card.append(el('span','ax-contact-label','WhatsApp resmi ImamSales'),number,actions);
+    return card;
+  }
+  document.addEventListener('click',async e=>{
+    const btn=e.target?.closest?.('button[data-ax-copy-phone]');
+    if(!btn||btn.disabled||!btn.closest('.ax-contact-card'))return;
+    const phone=btn.dataset.axCopyPhone;if(!/^\+[1-9]\d{7,14}$/.test(phone||''))return;
+    try{await navigator.clipboard.writeText(phone);btn.textContent='Nomor tersalin';}
+    catch{btn.textContent='Gagal menyalin';}
+  });
   function renderSearchAnswer(data){
     if(!['store_search','store_photo_search'].includes(data?.route)||!data.search||!Array.isArray(data.products))return null;
     const result=el('section','ax-catalog-answer');
@@ -361,7 +383,7 @@
         feed.scrollTop+=last.getBoundingClientRect().top-feed.getBoundingClientRect().top-10;
       }else feed.scrollTop=feed.scrollHeight;
     }
-    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const searchResult=renderSearchAnswer(msg.search);const rendered=renderCatalogAnswer(msg.catalog);if(searchResult){content.append(searchResult);}else if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(!commerce&&sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else {renderText(content,msg.text);if(commerce&&msg.products)for(const product of msg.products){const card=renderCatalogAnswer({product,route:'product_price'});if(card)content.append(card);}}b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar hasil AI';img.addEventListener('load',()=>{if(role==='admin'&&feed.lastElementChild===b)scroll();},{once:true});b.append(img);if(msg.visualJob){const badge=el('small','ax-visual-label','Gambar AI • bukan foto resmi produk'),actions=el('div','ax-visual-actions');const view=el('button','ax-secondary','Lihat'),download=el('a','ax-secondary','Unduh'),edit=el('button','ax-secondary','Revisi'),variation=el('button','ax-secondary','Buat variasi');view.type=edit.type=variation.type='button';view.onclick=()=>visualPreview(url);download.href=url;download.download='ainex-'+msg.visualJob+'.jpg';edit.onclick=()=>chooseRef('',msg.visualJob,'Gambar AI sebelumnya');variation.onclick=()=>{chooseRef('',msg.visualJob,'Gambar AI sebelumnya');input.value='Buat variasi visual baru dari gambar ini, pertahankan objek utamanya.';};actions.append(view,download,edit,variation);b.append(badge,actions);}}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};if(role!=='admin'||!msg.visualJob||!msg.image)b.append(copy);if(['LIMIT','LOCKED'].includes(msg.visualCode)){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,token);b.append(quota);}}feed.append(b);return b;}
+    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const contactResult=renderContactAnswer(msg.contact);const searchResult=renderSearchAnswer(msg.search);const rendered=renderCatalogAnswer(msg.catalog);if(contactResult){content.append(contactResult);}else if(searchResult){content.append(searchResult);}else if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(!commerce&&sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else {renderText(content,msg.text);if(commerce&&msg.products)for(const product of msg.products){const card=renderCatalogAnswer({product,route:'product_price'});if(card)content.append(card);}}b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar hasil AI';img.addEventListener('load',()=>{if(role==='admin'&&feed.lastElementChild===b)scroll();},{once:true});b.append(img);if(msg.visualJob){const badge=el('small','ax-visual-label','Gambar AI • bukan foto resmi produk'),actions=el('div','ax-visual-actions');const view=el('button','ax-secondary','Lihat'),download=el('a','ax-secondary','Unduh'),edit=el('button','ax-secondary','Revisi'),variation=el('button','ax-secondary','Buat variasi');view.type=edit.type=variation.type='button';view.onclick=()=>visualPreview(url);download.href=url;download.download='ainex-'+msg.visualJob+'.jpg';edit.onclick=()=>chooseRef('',msg.visualJob,'Gambar AI sebelumnya');variation.onclick=()=>{chooseRef('',msg.visualJob,'Gambar AI sebelumnya');input.value='Buat variasi visual baru dari gambar ini, pertahankan objek utamanya.';};actions.append(view,download,edit,variation);b.append(badge,actions);}}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};if(!contactResult&&(role!=='admin'||!msg.visualJob||!msg.image))b.append(copy);if(['LIMIT','LOCKED'].includes(msg.visualCode)){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,token);b.append(quota);}}feed.append(b);return b;}
     function resetFeed(){feed.replaceChildren();if(!state.messages.length)feed.append(welcome);else state.messages.forEach(show);if(role==='admin'||commerce)quick.hidden=state.messages.length>0;scroll();}
     function busy(on){state.busy=on;send.disabled=on;input.disabled=on;add.disabled=on;clear.disabled=on;mode.disabled=on;size.disabled=on;stop.hidden=!on;send.hidden=on;}
     function clearFile(){if(attachmentUrl)window.URL.revokeObjectURL(attachmentUrl);attachmentUrl=null;file=null;attach.value='';preview.replaceChildren();}
@@ -394,7 +416,7 @@
         if(!String(result.route||'').startsWith('workspace:')&&!String(result.route||'').startsWith('visual_'))state.rows=memory([...(String(result.route||'').startsWith('store_photo_')?[]:state.rows),{role:'user',content:photo?'Foto produk baru; pilih kode yang ingin ditanyakan.':q},{role:'assistant',content:result.reply}]);
         if(result.state&&Object.prototype.hasOwnProperty.call(result.state,"activeProduct")&&result.state.activeProduct===null)state.products=[];
         const active=result.state?.activeProduct;if(active)state.products=[...state.products,{sku:clipped(active.sku,120),name:clipped(active.name||active.nama,180)}].slice(-6);
-        const msg={role:"assistant",text:result.reply,search:result.search?{route:result.route,search:result.search,products:result.products}:null,products:commerce&&Array.isArray(result.products)?result.products.slice(0,4):null,catalog:result.product?{product:result.product,route:result.route}:null,image:result.image||null,visualJob:result.visualJob||null,visualCode:result.visualCode||null};
+        const msg={role:"assistant",text:result.reply,contact:result.contact?{route:result.route,contact:result.contact}:null,search:result.search?{route:result.route,search:result.search,products:result.products}:null,products:commerce&&Array.isArray(result.products)?result.products.slice(0,4):null,catalog:result.product?{product:result.product,route:result.route}:null,image:result.image||null,visualJob:result.visualJob||null,visualCode:result.visualCode||null};
         if(msg.visualJob){state.lastVisual=msg.visualJob;const older=state.messages.filter(x=>x.visualJob&&x.image);if(older.length>=4)for(const x of older.slice(0,older.length-3))x.image=null;}
         state.messages.push(msg);retry=null;pending.remove();resetFeed();
       }catch(err){if(state.controller!==controller)return;pending.replaceChildren(el('span','',err.message||'Silakan coba lagi.'));const button=el('button','ax-copy',attempt.job?'Periksa hasil kembali':'Coba lagi');button.type='button';button.onclick=()=>{if(!retry)return;pending.remove();ask(retry.text,retry.photo,true);};pending.append(button);if(err.visualCode==='LIMIT'||err.visualCode==='LOCKED'){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,current);pending.append(quota);}}
@@ -419,5 +441,5 @@
     launch.hidden=false;
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initCommerce,{once:true});else initCommerce();
-  window.AinexR71={request,cleanHTML,memory,mount,safeUrl,renderCatalogAnswer,renderSearchAnswer};
+  window.AinexR71={request,cleanHTML,memory,mount,safeUrl,renderCatalogAnswer,renderSearchAnswer,renderContactAnswer,formatContactPhone};
 })();

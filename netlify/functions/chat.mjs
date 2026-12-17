@@ -1,4 +1,4 @@
-import {officialPhone,officialContactURL,officialContactReply,officialContactQuestion,productContactURL} from "./_shared/imam-contact.mjs";
+import {officialPhone,officialContactURL,officialContactReply,officialContactQuestion,officialContactResponse,productContactURL} from "./_shared/imam-contact.mjs";
 import {createHash} from "node:crypto";
 import {search as storeSearch,discoveryQuery,budgetQuery,decodeObservation,photoCandidates,photoAssetMatches} from './_shared/ainex-store-search.mjs';
 import {reserveChat,withChatBudget,chatProviderFetch,ChatQuotaError,chatQuotaMessage,chatUsageReply,recordChatOutcome} from './_shared/ainex-chat-policy.mjs';
@@ -52,7 +52,7 @@ const MODEL_SMART=process.env.NEXAI_MODEL_SMART||process.env.NEXAI_MODEL||"gpt-4
 function readJSON(file,fallback){try{return JSON.parse(fs.readFileSync(file,"utf8"));}catch{return fallback;}}
 const photoIndex=readJSON(assetFile("data","ainex_photo_index.json"),{version:1,hashes:{}});
 const knowledgeDB=readJSON(assetFile("data","product_knowledge_center.json"),{products:[]});
-const businessDB={...readJSON(assetFile("data","business_knowledge.json"),{}),phone:officialPhone,whatsapp:officialContactURL};
+const businessDB={...readJSON(assetFile("data","business_knowledge.json"),{}),phone:officialPhone,whatsapp:officialPhone};
 const brandDB=readJSON(assetFile("data","brand_knowledge.json"),{});
 const vehicleClassDB=readJSON(assetFile("data","product_vehicle_classification_v1.json"),{groups:{}});
 const productLifecycleDB=readJSON(assetFile("data","product_lifecycle_v1.json"),{policy:{default_status:"active",status_rules:{}},products:{}});
@@ -88,7 +88,7 @@ async function getNexaiRuntime(){
       if(!fs.existsSync(RUNTIME_ENGINE_FILE))return null;
       const mod=await import(pathToFileURL(RUNTIME_ENGINE_FILE).href);
       if(!mod?.NexaiRuntimeEngine)return null;
-      return new mod.NexaiRuntimeEngine(RUNTIME_DATA_ROOT,{phone:officialPhone,whatsapp:officialContactURL});
+      return new mod.NexaiRuntimeEngine(RUNTIME_DATA_ROOT,{phone:officialPhone,whatsapp:officialPhone});
     }catch(e){
       console.warn("NEXAI runtime warning:",e.message);
       return null;
@@ -1858,7 +1858,6 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
       runtimeEngineFound:fs.existsSync(RUNTIME_ENGINE_FILE)
     },checks:Object.fromEntries(["R9","R10","V9PRO","MS3-SLIM","Q6-PRO","H6-LH2"].map(code=>[code,resolveProducts(products,code,1)[0]?pSku(resolveProducts(products,code,1)[0]):null]))});
   const{fields,files}=await parseMultipartEvent(event),rawMessage=String(fieldValue(fields,"message","")).trim(),memory=boundedMemory(fieldValue(fields,"memory","[]")),productMemory=boundedProducts(fieldValue(fields,"productMemory","[]")),img=imageData(files);
-  if(!img&&officialContactQuestion(rawMessage))return response(200,{reply:officialContactReply(),route:"business_profile",usedAI:false,usedWeb:false});
   const snapshot=storeSearchSnapshot(liveProducts);
   if(img&&(["commerce","public"].includes(event.audience)||/\b(identifikasi|produk|sku|kode|model|tipe|type|ada|katalog)\b/i.test(rawMessage))){
     if(!snapshot.ready)return response(200,storeSearchResult(snapshot,"",{matches:[],usedAI:false}));
@@ -2346,6 +2345,11 @@ async function handle(request,context) {
       const started=Date.now();let budget;
       try{budget=await reserveChat(firestore(),identity,context?.ip);}
       catch(e){return webResponse(response(e instanceof ChatQuotaError?e.status:503,{reply:chatQuotaMessage(e.code),route:"quota",error:e.code||"CHAT_UNAVAILABLE",usedAI:false}));}
+      if(!files.image&&officialContactQuestion(fields.message)){
+        const value=officialContactResponse();
+        try{await recordChatOutcome(firestore(),identity.role,value,started);}catch{}
+        return webResponse(response(200,value));
+      }
       const workspaceText=workspaceQuestion(fields.message,fields.workspacePrevious,identity.role);
       const intent=files.image?null:workspaceIntent(workspaceText,identity.role);
       if(!files.image&&!intent&&["admin","vip","commerce"].includes(identity.role)&&/^(?:yang )?terakhir(?: bagaimana| gimana| statusnya| berapa){0,3}[?!. ]*$/i.test(String(fields.message||"").trim())){

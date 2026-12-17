@@ -123,3 +123,18 @@ html:has(#imamstoreAinexDialog[open]){overflow:hidden}
 #imamstoreAinexWorkspace .ax-quick{flex-wrap:wrap;overflow:auto;max-height:105px}
 #imamstoreAinexOpen[hidden]{display:none}
 @media(max-width:360px){#imamstoreAinexWorkspace .ax-header .ax-secondary:not(.ax-commerce-close){font-size:11px;padding:5px}#imamstoreAinexWorkspace .ax-identity small{font-size:10px}}
+
+/* R75.2.1 — one shared contact card, scoped to contact elements. */
+.ax-contact-card{display:grid;gap:12px;min-width:0;box-sizing:border-box;color:inherit}
+.ax-contact-label{font-size:.88rem;line-height:1.4;font-weight:600;color:inherit;opacity:.82}
+.ax-contact-phone{display:block;font-size:clamp(1.08rem,4.5vw,1.5rem);line-height:1.4;font-weight:700;letter-spacing:.01em;overflow-wrap:anywhere;user-select:text}
+.ax-contact-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ax-contact-actions .ax-contact-primary,.ax-contact-actions .ax-contact-secondary{box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:44px;padding:10px 12px;border-radius:12px;text-align:center;font:inherit;font-size:.9rem;font-weight:650;line-height:1.25;text-decoration:none;cursor:pointer;white-space:normal}
+.ax-contact-actions .ax-contact-primary,#imamstoreAinexWorkspace .ax-contact-actions .ax-contact-primary{background:var(--ist-accent,var(--ax-accent,#8cc63f));color:#142709;border:1px solid transparent}
+.ax-contact-actions .ax-contact-secondary{background:transparent;color:inherit;border:1px solid var(--ist-border,var(--ax-edge,#d1d9d1))}
+.ax-contact-actions .ax-contact-secondary:disabled{opacity:.48;cursor:not-allowed}
+#page-business-contact .ax-admin-contact-card{max-width:540px;box-sizing:border-box;margin:12px auto 24px;padding:22px;border:1px solid var(--admin-border,#dce3e8);border-radius:20px;background:var(--admin-surface,#fff);color:var(--admin-text,#14202c);box-shadow:0 4px 18px #14202c0b}
+.ax-contact-help{margin-top:4px;font-size:.82rem;line-height:1.5;opacity:.85}
+.ax-contact-help summary{cursor:pointer;font-weight:600}
+.ax-contact-help p{margin:8px 0 0}
+@media(max-width:340px){.ax-contact-actions{grid-template-columns:1fr}}

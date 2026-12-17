@@ -922,7 +922,7 @@ window.imamstoreOrderWhatsAppURL=function(order){
   wa:String(c.wa||''),email:String(c.email||''),provinsi:String(c.provinsi||''),
   kota:String(c.kota||''),kodepos:String(c.kodepos||''),alamat:String(c.alamat||''),
   ekspedisi:String(order.ekspedisi||''),warehouseName:String(order.shipping?.warehouseName||''),catatan:String(order.catatan||'')};
- return 'https://imamsales.com/contact.html#wa='+encodeURIComponent(message(d,lines,order.totals||{},order.vouchers||{}));
+ return 'https://imamsales.com/hubungi/#wa='+encodeURIComponent(message(d,lines,order.totals||{},order.vouchers||{}));
 };
 /* Untuk tes regresi format, tidak untuk dipakai sebagai klaim pesan sudah terkirim. */
 window.imamstoreWhatsAppFormatR13=message;
@@ -1154,7 +1154,7 @@ button.textContent='Pesanan tercatat';
 /* R13: proses aman = commit orders -> bersihkan item terpesan ->
    tampilkan dialog WA wajib -> buka chat hanya dari klik, tidak submit ulang. */
 const waItems=serverReceipt?.items||items,waTotals=serverReceipt?.totals||summary,waVouchers=serverReceipt?.vouchers||order.vouchers;
-const waUrl='https://imamsales.com/contact.html#wa='+encodeURIComponent(message({...d,warehouseName:serverReceipt?.shipping?.warehouseName||'',orderId:serverReceipt?.orderNumber||d.orderId,createdAt:new Date()},waItems,waTotals,waVouchers));
+const waUrl='https://imamsales.com/hubungi/#wa='+encodeURIComponent(message({...d,warehouseName:serverReceipt?.shipping?.warehouseName||'',orderId:serverReceipt?.orderNumber||d.orderId,createdAt:new Date()},waItems,waTotals,waVouchers));
 /* Keranjang dikonsolidasikan segera setelah server mengonfirmasi commit.
    Menutup tab saat dialog WA aktif tidak mengembalikan item yang sudah dipesan. */
 try{

@@ -828,7 +828,7 @@ function openPurchase(mode){
 function closePurchase(){if(window.imamstoreCommerceSheet?.getState?.()?.kind)window.imamstoreCommerceSheet.close(false);const p=document.getElementById('imamstoreOriginalPurchase');if(p){p.classList.remove('open');p.hidden=true}}
 window.openCartSheet=()=>openPurchase('cart');
 window.openBuySheet=()=>openPurchase('buy');
-window.openStickyWhatsApp=()=>{const p=activeProduct();if(!p)return;const msg='Halo, saya ingin bertanya tentang '+p.nama;const url='https://imamsales.com/contact.html#wa='+encodeURIComponent(msg);window.open(url,'_blank','noopener,noreferrer')};
+window.openStickyWhatsApp=()=>{const p=activeProduct();if(!p)return;const msg='Halo, saya ingin bertanya tentang '+p.nama;const url='https://imamsales.com/hubungi/#wa='+encodeURIComponent(msg);window.open(url,'_blank','noopener,noreferrer')};
 window.closePurchaseSheet=closePurchase;
 window.closeStickyCheckout=()=>{const el=host.querySelector('#stickyCheckout');if(el)el.style.display='none'};
 window.stickyQtyMinus=()=>{selectedQty=Math.max(1,selectedQty-1);host.querySelectorAll('#stickyQty').forEach(x=>x.textContent=selectedQty);updateOriginalSticky()};

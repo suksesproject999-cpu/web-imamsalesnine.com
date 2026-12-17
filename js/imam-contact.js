@@ -36,9 +36,12 @@
   async function showPhones() {
     const elements = Array.from(document.querySelectorAll('[data-imam-contact-phone]'));
     if (!elements.length) return;
+    const copies=Array.from(document.querySelectorAll('[data-imam-contact-copy]'));
+    for(const btn of copies){btn.disabled=true;delete btn.dataset.axCopyPhone;btn.textContent='Salin nomor';}
     try {
       const {phone} = await readContact();
-      for (const el of elements) el.textContent = phone;
+      for (const el of elements) el.textContent = window.AinexR71?.formatContactPhone?.(phone)||phone;
+      for(const btn of copies){btn.dataset.axCopyPhone=phone;btn.disabled=false;}
     } catch {
       for (const el of elements) el.textContent = 'Kontak belum tersedia';
     }
@@ -92,6 +95,7 @@
     if (document.getElementById('imam-contact-resolver')) resolver();
     else {
       showPhones();
+      document.addEventListener('imam:contact-refresh',showPhones);
       window.addEventListener('pageshow', e => { if (e.persisted) showPhones(); });
     }
   }

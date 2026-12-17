@@ -2,20 +2,25 @@
 import source from '../../../contact.json' with {type:'json'};
 const valid = typeof source?.phone === 'string' && /^\+[1-9][0-9]{7,14}$/.test(source.phone);
 export const officialPhone = valid ? source.phone : '';
-export const officialContactURL = 'https://imamsales.com/contact.html#wa';
+export const officialContactURL = 'https://imamsales.com/hubungi/';
 export const officialWhatsAppURL = officialPhone ? 'https://wa.me/' + officialPhone.slice(1) : '';
 export function officialContactReply() {
-  return officialPhone
-    ? 'Nomor WhatsApp resmi ImamSales: '+officialPhone+'. Hubungi melalui '+officialContactURL
-    : 'Nomor kontak resmi sedang belum tersedia. Coba kembali melalui halaman kontak ImamSales: '+officialContactURL;
+  return officialPhone ? 'Nomor WhatsApp resmi ImamSales: '+officialPhone+'.' : 'Kontak resmi sedang belum tersedia. Silakan coba lagi.';
+}
+export function officialContactResponse() {
+  return {reply:officialContactReply(),route:'business_profile',contact:officialPhone?{kind:'official',phone:officialPhone}:null,usedAI:false,usedWeb:false};
 }
 export function officialContactQuestion(value) {
-  const q = String(value || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim();
-  // Only official seller contact, not a customer's number, a courier or an order.
-  if (/\b(pelanggan|penerima|supplier|kurir|resi|pesanan|rekening|otp|customer|mitra)\b/.test(q)) return false;
-  return /\b(?:nomor(?: telepon| hp| whatsapp| wa)?|no(?: telepon| hp| whatsapp| wa)?|telepon|kontak|whatsapp|wa) (?:resmi )?(?:imam(?: sales(?: nine)?)?|imamsales(?:nine)?|imamstore|toko|admin|penjual)\b/.test(q)
-    || /^\s*(?:kontak|nomor whatsapp|nomor wa|nomor telepon|nomor hp|whatsapp|wa) resmi(?: berapa)?\s*$/.test(q)
-    || /\b(?:hubungi|menghubungi|chat) (?:imam(?: sales(?: nine)?)?|imamsales(?:nine)?|imamstore|toko|admin|penjual)\b/.test(q);
+  const q=String(value||'').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim();
+  if(/\b(pelanggan|penerima|supplier|kurir|resi|pesanan|rekening|otp|customer|mitra|gudang|driver|pengiriman|pembayaran|nomor seri)\b/.test(q))return false;
+  const who='(?:imam(?: sales(?: nine)?)?|imamsales(?:nine)?|imamstore|toko|admin|penjual)';
+  const contact='(?:nomor|nomer|no|telepon|kontak|whatsapp|wa|hp)';
+  const medium='(?:telepon|hp|whatsapp|wa)';
+  const lead='(?:(?:halo|hai|bro|min|kak|tolong|mohon|permisi|boleh|minta|kasih|kirim|info|berapa|apa|bagaimana|gimana|saya|ingin|mau) )*';
+  const tail='(?: (?:nya|resmi|berapa|apa|dong|ya|bro|min|kak|saja|terima kasih))*';
+  return new RegExp('^'+lead+'(?:'+contact+'(?: '+medium+')?(?: nya)?(?: resmi)?(?: '+who+')?|'+who+' '+contact+'(?: '+medium+')?|(?:cara )?(?:hubungi|menghubungi|chat) '+who+')'+tail+'$').test(q)
+    || new RegExp('^'+lead+'(?:nomor|nomer|no) '+who+tail+'$').test(q)
+    || new RegExp('^'+lead+'(?:wa|whatsapp|kontak|nomor|nomer|no)(?:nya)'+tail+'$').test(q);
 }
 // Only a prefilled product message may be migrated from a legacy URL.
 // Its destination or any other query parameter is NEVER reused.
@@ -33,5 +38,5 @@ export function productContactMessage(p) {
 }
 export function productContactURL(p) {
   const msg = productContactMessage(p);
-  return msg ? officialContactURL+'='+encodeURIComponent(msg) : officialContactURL;
+  return msg ? officialContactURL+'#wa='+encodeURIComponent(msg) : officialContactURL;
 }

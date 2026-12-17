@@ -74,10 +74,10 @@ function safeOrderContact(d,support=false){
   const raw=window.imamstoreOrderWhatsAppURL?.({...d,orderId:d.orderNumber||d.orderId});
   if(typeof raw!=='string')return '';
   const u=new URL(raw);
-  if(u.origin!=='https://imamsales.com'||u.pathname!=='/contact.html'||u.search||u.username||u.password||!u.hash.startsWith('#wa='))return '';
+  if(u.origin!=='https://imamsales.com'||u.pathname!=='/hubungi/'||u.search||u.username||u.password||!u.hash.startsWith('#wa='))return '';
   if(!support)return u.href;
   const id=String(d.orderNumber||d.orderId||'');if(!/^[A-Za-z0-9_-]{1,100}$/.test(id))return '';
-  return 'https://imamsales.com/contact.html#wa='+encodeURIComponent('Halo ImamStore, saya membutuhkan bantuan terkait pesanan '+id+'.');
+  return 'https://imamsales.com/hubungi/#wa='+encodeURIComponent('Halo ImamStore, saya membutuhkan bantuan terkait pesanan '+id+'.');
  }catch{}return '';
 }
 function ownsVisibleOrder(d){
