@@ -1861,7 +1861,7 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
   const{fields,files}=await parseMultipartEvent(event),rawMessage=String(fieldValue(fields,"message","")).trim(),memory=boundedMemory(fieldValue(fields,"memory","[]")),productMemory=boundedProducts(fieldValue(fields,"productMemory","[]")),img=imageData(files);
   const snapshot=storeSearchSnapshot(liveProducts);
   if(event.audience==="commerce"&&!img){
-    const plan=commercePlan({message:rawMessage,snapshot,cmsRecords:mergedCache,policy:currentCommercePolicy()});
+    const plan=commercePlan({message:rawMessage,snapshot,cmsRecords:mergedCache,policy:currentCommercePolicy(),memory,vehicleHint:currentTurnVehicleHint(rawMessage),clientVersion:fieldValue(fields,"commerceAgentVersion","")});
     if(plan)return response(200,plan);
   }
   if(img&&(["commerce","public"].includes(event.audience)||/\b(identifikasi|produk|sku|kode|model|tipe|type|ada|katalog)\b/i.test(rawMessage))){
@@ -2305,7 +2305,7 @@ async function handle(request,context) {
       const fields=Object.create(null),files=Object.create(null);
       for(const [key,value] of form.entries()){
         if(typeof value==="string"){
-          if(!["message","memory","productMemory","audience","clientTime","clientTimezone","imamMode","visualMode","workspaceProof","workspacePrevious"].includes(key))continue;
+          if(!["message","memory","productMemory","audience","clientTime","clientTimezone","imamMode","visualMode","workspaceProof","workspacePrevious","commerceAgentVersion"].includes(key))continue;
           if(value.length>(key==="workspacePrevious"?500:key==="message"?4000:50000))return webResponse(response(413,{reply:"Pesan atau riwayat terlalu panjang.",route:"request_error"}));
           if(fields[key]!==undefined)return webResponse(response(400,{reply:"Format permintaan tidak sesuai.",route:"request_error"}));
           fields[key]=value;

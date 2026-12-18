@@ -349,7 +349,7 @@
     catch(e){if(d.open){body.replaceChildren(notice);showError(e.message);const retry=action('Muat ulang');retry.onclick=()=>perform(()=>visualFetch('policy',role,token),'Kuota diperbarui.');body.append(retry);}}
   }
   // R77: renders only structured plans emitted by our deterministic commerce router.
-  function renderCommerceAction(plan,root,storeUid){
+  function renderCommerceAction(plan,root,storeUid,askBundle){
     if(location.hostname!=='store.imamsales.com'||!plan||typeof plan!=='object')return null;
     const card=el('section','ax-catalog-answer'),status=el('p','ax-note');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     const validTime=()=>Number.isFinite(plan.expiresAt)&&plan.expiresAt>Date.now()&&plan.expiresAt<=Date.now()+125000;
@@ -372,31 +372,76 @@
       }
       card.append(button(label,()=>go(kind)),status);return card;
     }
+    if(plan.kind==='bundle_vehicle_choice'){
+      if(typeof askBundle!=='function'||typeof plan.sku!=='string'||!/^[A-Za-z0-9][A-Za-z0-9 ._+/-]{1,80}$/.test(plan.sku)||(plan.budget!==null&&(!Number.isSafeInteger(plan.budget)||plan.budget<=0||plan.budget>1e9)))return null;
+      const actions=el('div','ax-bundle-vehicle-actions');
+      for(const [kind,label] of [['motor','Motor'],['mobil','Mobil']]){
+        const cmd='Paket '+plan.sku+' untuk '+kind+(plan.budget?' budget Rp '+plan.budget.toLocaleString('id-ID'):'');
+        actions.append(button(label,()=>{if(root.contains(card)&&card.isConnected)askBundle(cmd);}));
+      }
+      card.append(actions,status);return card;
+    }
     if(plan.kind!=='cart_proposal'||!Array.isArray(plan.groups)||plan.groups.length<1||plan.groups.length>4)return null;
     const idOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(x);
     const validLine=x=>x&&idOK(x.id)&&idOK(x.variantId)&&typeof x.name==='string'&&typeof x.variant==='string'&&Number.isSafeInteger(x.qty)&&x.qty>=1&&x.qty<=20&&Number.isSafeInteger(x.price)&&x.price>0;
     const groups=plan.groups;if(groups.some(g=>!Array.isArray(g)||!g.length||g.length>24||g.some(x=>!validLine(x)||x.id!==g[0].id))||new Set(groups.map(g=>g[0].id)).size!==groups.length)return null;
     if(plan.budget!==null&&(!Number.isSafeInteger(plan.budget)||plan.budget<=0))return null;
-    const money=n=>'Rp '+n.toLocaleString('id-ID'),selects=[],summary=el('strong','ax-catalog-price'),picker=el('div','ax-cart-picker');
+    const optional=groups.length>1&&plan.bundle?.optional===true, money=n=>'Rp '+n.toLocaleString('id-ID'),controls=[],summary=el('strong','ax-catalog-price'),budgetNote=el('small','ax-cart-budget'),selectionNote=el('small','ax-catalog-note'),picker=el('div','ax-cart-picker');
     const review=el('section','ax-cart-review'),details=el('div','ax-cart-review-lines'),reviewTotal=el('strong','ax-catalog-price');
     const reviewTitle=el('h3','ax-catalog-title','Konfirmasi keranjang');
     reviewTitle.tabIndex=-1;
     review.hidden=true;
     let pending=null,submitting=false;
-    picker.append(el('h3','ax-catalog-title',groups.length>1?'Pilih isi paket':'Pilih produk'));
-    groups.forEach((group,i)=>{
-      const field=el('div','ax-catalog-section'),label=el('label','ax-catalog-label',group[0].name+' · '+group[0].qty+' unit'),select=el('select','ax-secondary ax-cart-variant');
-      select.setAttribute('aria-label','Pilih varian '+group[0].name);
-      for(const [j,o] of group.entries()){const opt=el('option','',o.variant+' — '+money(o.price));opt.value=String(j);select.append(opt);}
-      if(group.length>1){const first=el('option','','Pilih varian');first.value='';first.disabled=true;first.selected=true;select.prepend(first);}
-      else select.value='0';
-      const link=el('a','ax-catalog-link','Lihat detail');link.href='https://store.imamsales.com/?product='+encodeURIComponent(group[0].id);
-      field.append(label,select,link);picker.append(field);selects.push(select);
-    });
-    const chosen=()=>groups.map((g,i)=>selects[i].value===''?null:g[Number(selects[i].value)]);
-    const total=lines=>lines.reduce((n,o)=>n+o.price*o.qty,0);
-    const usable=lines=>lines.every(Boolean)&&Number.isSafeInteger(total(lines))&&(plan.budget===null||total(lines)<=plan.budget);
     const terminal=()=>!!(plan.consumed||plan.uncertain);
+    const variantLabel=x=>x.variantId==='default'&&/^(?:default|standard|standar)$/i.test(x.variant.trim())?'':(/^default$/i.test(x.variant.trim())?'':x.variant);
+    const media=Array.isArray(plan.media)?plan.media.slice(0,4):[];
+    const photoFor=id=>{
+      const raw=media.find(x=>x?.id===id)?.photo;
+      try{const u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||!['imamsales.com','www.imamsales.com','store.imamsales.com'].includes(u.hostname)||(u.port&&u.port!=='443')||u.href.length>4096)return null;
+        const im=el('img','ax-bundle-photo');im.alt='';im.loading='lazy';im.decoding='async';im.referrerPolicy='no-referrer';im.draggable=false;im.onerror=()=>{im.hidden=true;};im.src=u.href;return im;
+      }catch{return null;}
+    };
+    picker.append(el('h3','ax-catalog-title',groups.length>1?'Susun paket Anda':'Pilih produk'));
+    groups.forEach((group,i)=>{
+      const first=group[0],field=el('section','ax-bundle-item'),head=el('div','ax-bundle-item-head'),info=el('div','ax-bundle-item-info'),meta=el('small','ax-cart-review-meta'),label=el('strong','ax-cart-product-name',first.name);
+      if(groups.length>1){
+        if(i===0)info.append(el('small','ax-bundle-role','Produk utama'));
+        else {
+          const app=media.find(x=>x?.id===first.id)?.application;
+          info.append(el('small','ax-bundle-role',app==='motor'?'Pelengkap motor':app==='mobil'?'Pelengkap mobil':'Pelengkap · periksa kecocokan'));
+        }
+      }
+      const itemPhoto=photoFor(first.id);if(itemPhoto)head.append(itemPhoto);
+      meta.textContent=first.qty+' unit';info.append(label,meta);head.append(info);field.append(head);
+      let check=null,select=null;
+      if(optional&&i>0){
+        const ckLabel=el('label','ax-bundle-pick'),ck=el('input');ck.type='checkbox';ck.checked=false;
+        ck.setAttribute('aria-label','Pilih '+first.name);ckLabel.append(ck,el('span','','Pilih pelengkap'));field.append(ckLabel);check=ck;
+      }
+      if(group.length>1){
+        select=el('select','ax-secondary ax-cart-variant');
+        select.setAttribute('aria-label','Pilih varian '+first.name);
+        const placeholder=el('option','','Pilih varian');placeholder.value='';placeholder.disabled=true;placeholder.selected=true;select.append(placeholder);
+        for(const [j,o] of group.entries()){const opt=el('option','',(variantLabel(o)||'Standar')+' — '+money(o.price));opt.value=String(j);select.append(opt);}
+        select.value='';field.append(select);
+      }else{
+        const v=variantLabel(first);if(v)meta.textContent=v+' · '+first.qty+' unit';
+      }
+      const foot=el('div','ax-bundle-item-foot'),price=el('strong','ax-catalog-price');
+      const link=el('a','ax-bundle-detail','Lihat detail');link.href='https://store.imamsales.com/?product='+encodeURIComponent(first.id);
+      foot.append(price,link);field.append(foot);picker.append(field);
+      controls.push({group,check,select,price});
+    });
+    const selected=c=>!c.check||c.check.checked;
+    const chosen=()=>controls.filter(selected).map(c=>c.select?(c.select.value===''?null:c.group[Number(c.select.value)]):c.group[0]);
+    const lockControls=locked=>{
+      for(const c of controls){
+        if(c.check)c.check.disabled=locked;
+        if(c.select)c.select.disabled=locked||!selected(c);
+      }
+    };
+    const total=lines=>lines.reduce((n,o)=>n+o.price*o.qty,0);
+    const usable=lines=>lines.length>=(groups.length>1?2:1)&&lines.every(Boolean)&&Number.isSafeInteger(total(lines))&&(plan.budget===null||total(lines)<=plan.budget);
     const focus=(node)=>{try{node.focus({preventScroll:true});node.scrollIntoView({block:'nearest',inline:'nearest'});}catch{}};
     const ready=()=>{
       const bridge=window.imamstoreCartBridge,cat=window.imamstoreDeepLinkCatalogState;
@@ -406,24 +451,24 @@
     const open=button('Tinjau & tambah ke keranjang',()=>{
       if(terminal()||pending||submitting)return;
       const lines=chosen();
-      if(!usable(lines)){notify('Pilih varian yang sesuai dengan budget terlebih dahulu.');return;}
+      if(!usable(lines)){notify('Lengkapi pilihan produk sesuai anggaran terlebih dahulu.');return;}
       if(!ready())return;
       pending=lines.map(x=>Object.freeze({...x}));
       details.replaceChildren();
       for(const x of pending){
         const item=el('div','ax-cart-review-item'),description=el('div','ax-cart-review-description');
-        description.append(el('strong','ax-cart-product-name',x.name),el('span','ax-cart-review-meta',x.variant+' · '+x.qty+' unit'));
+        description.append(el('strong','ax-cart-product-name',x.name),el('span','ax-cart-review-meta',(variantLabel(x)?variantLabel(x)+' · ':'')+x.qty+' unit'));
         item.append(description,el('strong','ax-cart-line-price',money(x.price*x.qty)));details.append(item);
       }
       reviewTotal.textContent=money(total(pending));
       notify('');picker.hidden=true;review.hidden=false;cartLink.hidden=true;
-      selects.forEach(x=>x.disabled=true);confirm.disabled=false;cancel.disabled=false;
+      lockControls(true);confirm.disabled=false;cancel.disabled=false;
       focus(reviewTitle);
     });
     open.classList.add('ax-cart-open');
     const closeReview=()=>{
       pending=null;review.hidden=true;picker.hidden=false;cartLink.hidden=false;
-      selects.forEach(s=>s.disabled=terminal());refresh();
+      lockControls(terminal());refresh();
     };
     const cancel=el('button','ax-secondary','Batal');cancel.type='button';
     cancel.onclick=e=>{
@@ -435,7 +480,7 @@
       if(!e.isTrusted||confirm.disabled||submitting||!pending||terminal()||review.hidden||!root.contains(card)||!card.isConnected)return;
       if(!sameIdentity()||!validTime()){closeReview();notify('Sesi atau pilihan sudah tidak berlaku. Minta AINEX memeriksa kembali.');return;}
       const lines=pending,now=chosen();
-      if(!usable(lines)||now.some((x,i)=>!x||x.id!==lines[i].id||x.variantId!==lines[i].variantId||x.variant!==lines[i].variant||x.price!==lines[i].price||x.qty!==lines[i].qty)){
+      if(!usable(lines)||now.length!==lines.length||now.some((x,i)=>!x||x.id!==lines[i].id||x.variantId!==lines[i].variantId||x.variant!==lines[i].variant||x.price!==lines[i].price||x.qty!==lines[i].qty)){
         closeReview();notify('Pilihan berubah. Periksa kembali produk.');return;
       }
       const bridge=ready();if(!bridge)return;
@@ -458,9 +503,20 @@
     };
     const refresh=()=>{
       const lines=chosen(),complete=lines.every(Boolean),subtotal=complete?total(lines):null;
-      summary.textContent=complete?'Estimasi subtotal '+money(subtotal):'Pilih varian untuk melihat subtotal';
+      const safe=Number.isSafeInteger(subtotal),within=plan.budget===null||safe&&subtotal<=plan.budget;
+      summary.textContent=complete&&safe?'Estimasi subtotal '+money(subtotal):'Pilih varian untuk melihat subtotal';
+      budgetNote.hidden=plan.budget===null;
+      budgetNote.textContent=plan.budget===null?'':!safe?'Batas anggaran '+money(plan.budget):within?'Sisa anggaran '+money(plan.budget-subtotal):'Melebihi anggaran '+money(subtotal-plan.budget);
+      budgetNote.classList.toggle('ax-cart-budget-over',!within&&safe);
+      selectionNote.textContent=optional&&lines.length<2?'Pilih minimal satu produk pelengkap.':!complete?'Lengkapi varian produk yang dipilih.':!within?'Kurangi pelengkap atau pilih varian lain.':'Harga dan stok akan diperiksa kembali.';
+      for(const c of controls){
+        const x=c.select&&c.select.value!==''?c.group[Number(c.select.value)]:c.group.length===1?c.group[0]:null;
+        const prices=c.group.map(o=>o.price*o.qty),min=Math.min(...prices),max=Math.max(...prices);
+        c.price.textContent=x?money(x.price*x.qty):min===max?money(min):money(min)+' – '+money(max);
+      }
+      lockControls(terminal()||!!pending);
       open.disabled=terminal()||!validTime()||!usable(lines);
-      if(terminal()){open.textContent=plan.consumed?'✓ Ditambahkan':'Periksa keranjang';selects.forEach(s=>s.disabled=true);}
+      if(terminal())open.textContent=plan.consumed?'✓ Ditambahkan':'Periksa keranjang';
     };
     const cartLink=button('Buka keranjang',()=>go('open_cart'));cartLink.classList.add('ax-cart-link');
     // Opening the cart after a completed or uncertain write remains available even if the proposal expires.
@@ -469,8 +525,9 @@
     totals.append(el('span','','Subtotal'),reviewTotal);
     actions.append(cancel,confirm);
     review.append(reviewTitle,details,totals,el('small','ax-catalog-note','Belum termasuk ongkir dan potongan voucher.'),actions);
-    picker.append(summary,el('small','ax-catalog-note','Harga dan stok akan diperiksa kembali.'),open);
-    selects.forEach(s=>s.addEventListener('change',refresh));refresh();
+    picker.append(summary,budgetNote,selectionNote,open);
+    for(const c of controls){if(c.select)c.select.addEventListener('change',refresh);if(c.check)c.check.addEventListener('change',refresh);}
+    refresh();
     card.append(picker,review,status,cartLink);return card;
   }
   function mount(root,role,tokenProvider){
@@ -513,7 +570,7 @@
         feed.scrollTop+=last.getBoundingClientRect().top-feed.getBoundingClientRect().top-10;
       }else feed.scrollTop=feed.scrollHeight;
     }
-    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const contactResult=renderContactAnswer(msg.contact);const searchResult=renderSearchAnswer(msg.search);const rendered=renderCatalogAnswer(msg.catalog);if(contactResult){content.append(contactResult);}else if(searchResult){content.append(searchResult);}else if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(!commerce&&sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else {renderText(content,msg.text);if(commerce&&msg.products)for(const product of msg.products){const card=renderCatalogAnswer({product,route:'product_price'});if(card)content.append(card);}}if(commerce&&msg.commerceAction){const action=renderCommerceAction(msg.commerceAction,root,storeUid);if(action)content.append(action);}
+    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const contactResult=renderContactAnswer(msg.contact);const searchResult=renderSearchAnswer(msg.search);const rendered=renderCatalogAnswer(msg.catalog);if(contactResult){content.append(contactResult);}else if(searchResult){content.append(searchResult);}else if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(!commerce&&sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else {renderText(content,msg.text);if(commerce&&msg.products)for(const product of msg.products){const card=renderCatalogAnswer({product,route:'product_price'});if(card)content.append(card);}}if(commerce&&msg.commerceAction){const action=renderCommerceAction(msg.commerceAction,root,storeUid,q=>{if(!state.busy)ask(q,null);});if(action)content.append(action);}
         if(commerce&&msg.commerceSuggest){
           const candidates=msg.search?.products||msg.products||(msg.catalog?.product?[msg.catalog.product]:[]);
           const codes=[...new Set(candidates.map(p=>p?.sku).filter(s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9 ._+/-]{1,80}$/.test(s)))].slice(0,4);
@@ -539,7 +596,7 @@
         let result;
         if(attempt.job)result=await resumeVisual(role,current,attempt.job,options);
         else{
-          const form=new FormData();form.set('audience',role);form.set('message',q);if(state.workspacePrevious)form.set('workspacePrevious',state.workspacePrevious);form.set('memory',JSON.stringify(memory(state.rows)));form.set('productMemory',JSON.stringify(state.products.slice(-6)));form.set('clientTime',new Date().toISOString());form.set('clientTimezone',Intl.DateTimeFormat().resolvedOptions().timeZone||'');if(photo)form.set('image',photo);
+          const form=new FormData();form.set('audience',role);if(commerce)form.set('commerceAgentVersion','R77.2');form.set('message',q);if(state.workspacePrevious)form.set('workspacePrevious',state.workspacePrevious);form.set('memory',JSON.stringify(memory(state.rows)));form.set('productMemory',JSON.stringify(state.products.slice(-6)));form.set('clientTime',new Date().toISOString());form.set('clientTimezone',Intl.DateTimeFormat().resolvedOptions().timeZone||'');if(photo)form.set('image',photo);
           form.set('visualMode',attempt.mode||'');form.set('visualSize',attempt.size||'square');if(attempt.sku)form.set('referenceSku',attempt.sku);if(attempt.source)form.set('sourceJob',attempt.source);
           if(role==='admin'&&!photo&&/\b(laba|profit|keuntungan|margin|modal produk)\b/i.test(q+' '+(state.workspacePrevious||''))){
             try{const user=window.firebase?.auth?.()?.currentUser;if(user&&!user.isAnonymous)form.set('workspaceProof',await user.getIdToken());}catch{}
