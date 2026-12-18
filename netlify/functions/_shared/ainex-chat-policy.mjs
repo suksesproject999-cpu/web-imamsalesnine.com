@@ -3,10 +3,11 @@
  * No browser counters, PII, prompt content or provider credentials are persisted. */
 import {createHmac,randomUUID} from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
+import {AGENT_FLAGS} from './ainex-commerce-agent.mjs';
 import {firestore,deadline,period,periodQuestions} from './ainex-workspace.mjs';
 import {POLICY,COUNTERS,dayKey} from './ainex-visual.mjs';
 const roles=['public','commerce','admin','vip'];
-export const DEFAULT_CHAT=Object.freeze({publicEnabled:true,commerceEnabled:true,adminEnabled:true,vipEnabled:true,publicDaily:120,commerceDaily:120,adminDaily:100,vipDaily:40,visitorDaily:12,globalDaily:500,providerDaily:300,rounds:6,adminReserve:0,vipReserve:0,adminRequestReserve:0,vipRequestReserve:0,tokenDaily:0,costMicrosDaily:0,rateMicrosPerMillion:0});
+export const DEFAULT_CHAT=Object.freeze({...AGENT_FLAGS,publicEnabled:true,commerceEnabled:true,adminEnabled:true,vipEnabled:true,publicDaily:120,commerceDaily:120,adminDaily:100,vipDaily:40,visitorDaily:12,globalDaily:500,providerDaily:300,rounds:6,adminReserve:0,vipReserve:0,adminRequestReserve:0,vipRequestReserve:0,tokenDaily:0,costMicrosDaily:0,rateMicrosPerMillion:0});
 const numeric=Object.keys(DEFAULT_CHAT).filter(k=>typeof DEFAULT_CHAT[k]==='number');
 const bool=Object.keys(DEFAULT_CHAT).filter(k=>typeof DEFAULT_CHAT[k]==='boolean');
 const valid=(k,v)=>Number.isSafeInteger(v)&&v>=0&&v<=(k==='rounds'?6:['tokenDaily','costMicrosDaily','rateMicrosPerMillion'].includes(k)?1000000000:100000)&& (k!=='rounds'||v>=1);
@@ -36,11 +37,12 @@ export async function reserveChat(db,identity,ip,now=Date.now()){
   const reserved=requestReserve(policy,role,count(ad),count(vi));
   if(an>=userLimit||gn>=Math.max(0,policy.globalDaily-reserved)||cn>=channelLimit)throw new ChatQuotaError('CHAT_LIMIT',429);
   bump(tx,r,account,an,false);bump(tx,r,global,gn);bump(tx,r,channel,cn);
-  return {role,rounds:policy.rounds,calls:0};
+  return {role,rounds:policy.rounds,calls:0,commerceAgent:{audience:role,...Object.fromEntries(Object.keys(AGENT_FLAGS).map(k=>[k,policy[k]]))}};
  }),5000);
 }
 const context=new AsyncLocalStorage();
 export const withChatBudget=(budget,fn)=>context.run(budget,fn);
+export const currentCommercePolicy=()=>context.getStore()?.commerceAgent||null;
 function requestReserve(policy,role,admin,vip){
  const a=policy.adminEnabled?Math.min(policy.adminRequestReserve,policy.globalDaily):0;
  const v=policy.vipEnabled?Math.min(policy.vipRequestReserve,Math.max(0,policy.globalDaily-a)):0;
@@ -89,7 +91,7 @@ export async function chatDashboard(db,identity,now=Date.now()){
  const limit=identity.role==='vip'?vipLimit(policy,read(o)):policy[identity.role+'Daily'],enabled=policy[identity.role+'Enabled']&&read(o).enabled!==false;
  const common={day:r.day,enabled,used,limit,remaining:enabled?Math.max(0,Math.min(limit-used,policy.globalDaily-total-requestReserve(policy,identity.role,count(ad),count(vi)))):0};
  if(identity.role!=='admin')return common;
- const keys=['token_reserved','cost_reserved','token_actual',...roles.flatMap(role=>['provider_'+role,'token_actual_'+role,'usage_reported_'+role,'outcome_'+role,'unresolved_'+role,'latency_'+role])];
+ const keys=['commerce_agent_requests','commerce_agent_proposals','token_reserved','cost_reserved','token_actual',...roles.flatMap(role=>['provider_'+role,'token_actual_'+role,'usage_reported_'+role,'outcome_'+role,'unresolved_'+role,'latency_'+role])];
  const stats=Object.fromEntries((await Promise.all(keys.map(k=>r.counter(k).get()))).map((snap,i)=>[keys[i],count(snap)]));
  return {...common,policy,total,providerUsed:count(provider),channels:Object.fromEntries(rolesToRead.map((role,i)=>[role,count(channels[i])])),stats};
 }
@@ -144,5 +146,6 @@ export async function chatUsageReply(identity,question='',db=firestore(),now=Dat
 export async function recordChatOutcome(db,role,result,started,now=Date.now()){
  if(!roles.includes(role))return;
  const r=refs(db,started),route=String(result?.route||''),bad=!!result?.error||/unavailable|uncertain|not_identified|clarification|guard:|quota|ambiguous|store_search_empty/.test(route),refsToWrite=[r.counter('outcome_'+role),r.counter('unresolved_'+role),r.counter('latency_'+role)];
- try{await deadline(db.runTransaction(async tx=>{const snaps=await Promise.all(refsToWrite.map(x=>tx.get(x)));const values=[1,bad?1:0,Math.max(0,Math.min(120000,now-started))];refsToWrite.forEach((ref,i)=>tx.set(ref,{count:count(snaps[i])+values[i],expiresAt:r.aggregateExpiresAt},{merge:true}));}),2000);}catch{}
+ const agent=role==='commerce'&&route.startsWith('commerce_agent:');if(agent)refsToWrite.push(r.counter('commerce_agent_requests'));if(agent&&result?.commerceAction?.kind==='cart_proposal')refsToWrite.push(r.counter('commerce_agent_proposals'));
+ try{await deadline(db.runTransaction(async tx=>{const snaps=await Promise.all(refsToWrite.map(x=>tx.get(x)));const values=[1,bad?1:0,Math.max(0,Math.min(120000,now-started)),1,1];refsToWrite.forEach((ref,i)=>tx.set(ref,{count:count(snaps[i])+values[i],expiresAt:r.aggregateExpiresAt},{merge:true}));}),2000);}catch{}
 }

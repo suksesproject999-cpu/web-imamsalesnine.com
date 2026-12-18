@@ -1,7 +1,8 @@
 import {officialPhone,officialContactURL,officialContactReply,officialContactQuestion,officialContactResponse,productContactURL} from "./_shared/imam-contact.mjs";
 import {createHash} from "node:crypto";
 import {search as storeSearch,discoveryQuery,budgetQuery,decodeObservation,photoCandidates,photoAssetMatches} from './_shared/ainex-store-search.mjs';
-import {reserveChat,withChatBudget,chatProviderFetch,ChatQuotaError,chatQuotaMessage,chatUsageReply,recordChatOutcome} from './_shared/ainex-chat-policy.mjs';
+import {commercePlan,workspaceNavigation,featureEnabled,isExplicitCartCommand} from './_shared/ainex-commerce-agent.mjs';
+import {currentCommercePolicy,reserveChat,withChatBudget,chatProviderFetch,ChatQuotaError,chatQuotaMessage,chatUsageReply,recordChatOutcome} from './_shared/ainex-chat-policy.mjs';
 import {visualIntent} from './_shared/ainex-visual-intent.mjs';
 import {mergeCatalog,projectCatalog,variantLabels,specsView,photoUrl,productKey,priceLabel,availabilityLabel,rupiahLabel} from './_shared/ainex-catalog.mjs';
 import {authorizeAudience,firestore,visible,safePublic,deadline,workspaceIntent,workspaceQuestion,workspaceSummary,customerIdentity,period,periodQuestions} from './_shared/ainex-workspace.mjs';
@@ -1808,7 +1809,7 @@ function normalizeResponseBody(body){
   if(typeof body.reply!=="string")return body;
   return{...body,reply:normalizeReplyFormatting(body.reply)};
 }
-function response(statusCode,body){const normalizedBody=normalizeResponseBody(body);const contracted=ainexSystem.applyAnswerContract(normalizedBody);ainexSystem.recordResponse(contracted,statusCode);return{statusCode,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-AINEX-Version":ainexSystem.VERSION||"off"},body:JSON.stringify(contracted)};}
+function response(statusCode,body){const normalizedBody=normalizeResponseBody(body);if(currentCommercePolicy()?.audience==="commerce"&&featureEnabled(currentCommercePolicy(),"commerceAgentCartEnabled")&&normalizedBody?.usedAI===false&&/^(?:store_search|store_photo_search|store_budget|compare|product_(?:price|stock|spec|detail|full|variant))$/.test(String(normalizedBody.route))){normalizedBody.commerceSuggest=true;}const contracted=ainexSystem.applyAnswerContract(normalizedBody);ainexSystem.recordResponse(contracted,statusCode);return{statusCode,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-AINEX-Version":ainexSystem.VERSION||"off"},body:JSON.stringify(contracted)};}
 
 const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMethod||"",path:event?.path||""},async()=>{
  try{
@@ -1859,6 +1860,10 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
     },checks:Object.fromEntries(["R9","R10","V9PRO","MS3-SLIM","Q6-PRO","H6-LH2"].map(code=>[code,resolveProducts(products,code,1)[0]?pSku(resolveProducts(products,code,1)[0]):null]))});
   const{fields,files}=await parseMultipartEvent(event),rawMessage=String(fieldValue(fields,"message","")).trim(),memory=boundedMemory(fieldValue(fields,"memory","[]")),productMemory=boundedProducts(fieldValue(fields,"productMemory","[]")),img=imageData(files);
   const snapshot=storeSearchSnapshot(liveProducts);
+  if(event.audience==="commerce"&&!img){
+    const plan=commercePlan({message:rawMessage,snapshot,cmsRecords:mergedCache,policy:currentCommercePolicy()});
+    if(plan)return response(200,plan);
+  }
   if(img&&(["commerce","public"].includes(event.audience)||/\b(identifikasi|produk|sku|kode|model|tipe|type|ada|katalog)\b/i.test(rawMessage))){
     if(!snapshot.ready)return response(200,storeSearchResult(snapshot,"",{matches:[],usedAI:false}));
     // Exact public asset bytes can be verified without asking a model to guess.
@@ -2351,7 +2356,7 @@ async function handle(request,context) {
         return webResponse(response(200,value));
       }
       const workspaceText=workspaceQuestion(fields.message,fields.workspacePrevious,identity.role);
-      const intent=files.image?null:workspaceIntent(workspaceText,identity.role);
+      const intent=files.image||(identity.role==="commerce"&&budget.commerceAgent?.commerceAgentEnabled&&isExplicitCartCommand(fields.message))?null:workspaceIntent(workspaceText,identity.role);
       if(!files.image&&!intent&&["admin","vip","commerce"].includes(identity.role)&&/^(?:yang )?terakhir(?: bagaimana| gimana| statusnya| berapa){0,3}[?!. ]*$/i.test(String(fields.message||"").trim())){
         const value={reply:"Terakhir yang dimaksud pesanan, klaim, invoice, atau laporan apa? Sebutkan jenis data agar tidak tertukar.",route:"workspace:clarification",usedAI:false};await recordChatOutcome(firestore(),identity.role,value,started);return webResponse(response(200,value));
       }
@@ -2369,7 +2374,7 @@ async function handle(request,context) {
             }
           }
           const reply=intent==="ai_usage"?await chatUsageReply(identity,workspaceText):intent==="profit"?await verifiedProfitSummary(workspaceText,fields.workspaceProof,request.headers.get("authorization")):await workspaceSummary(verified,intent,firestore,workspaceText);
-          const value={reply,route:"workspace:"+intent,workspaceQuestion:workspaceText,usedAI:false,usedWeb:false};await recordChatOutcome(firestore(),identity.role,value,started);return webResponse(response(200,value));
+          const value={reply,route:"workspace:"+intent,workspaceQuestion:workspaceText,usedAI:false,usedWeb:false,...(identity.role==="commerce"?{commerceAction:workspaceNavigation(intent,budget.commerceAgent)}:{})};await recordChatOutcome(firestore(),identity.role,value,started);return webResponse(response(200,value));
         }
         catch(e){await recordChatOutcome(firestore(),identity.role,{route:"workspace:unavailable"},started);return webResponse(response(200,{reply:e?.message==="WORKSPACE_TOO_MANY"?"Data terlalu banyak untuk ringkasan aman. Pilih periode lebih pendek atau gunakan laporan resmi untuk hasil lengkap.":e?.message==="WORKSPACE_INDEX_REQUIRED"?"Riwayat terlalu besar untuk dibaca tanpa indeks periode. Gunakan menu riwayat atau minta admin mengaktifkan indeks periode.":"Data belum dapat diverifikasi. Silakan coba lagi atau buka menu terkait.",route:"workspace:unavailable",usedAI:false}));}
       }

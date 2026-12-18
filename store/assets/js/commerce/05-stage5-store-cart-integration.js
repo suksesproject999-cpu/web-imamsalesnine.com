@@ -285,9 +285,10 @@ document.addEventListener('imamstore:catalog-updated',()=>{const before=localSto
 
  // Product detail original -> existing local cart and checkout simulation.
  window.imamstoreCartBridge=Object.freeze({
+  ainexVerifiedCart:true,
   getProduct(id){return liveProduct(id)||null},
   getLines(){return read()},
-  addProduct(id,variant,qty){
+  addProduct(id,variant,qty,expectedPrice,expectedVariantId){
    const p=liveProduct(id);if(!p)return {ok:false,message:'Produk tidak ditemukan'};
    const variants=Array.isArray(p.varian)?p.varian:[];
    const resolved=window.imamstoreVariantIdentity?.resolve(p,variant);
@@ -301,6 +302,7 @@ document.addEventListener('imamstore:catalog-updated',()=>{const before=localSto
    const info=stockInfo(p,{variantId:resolved.variantId},data);
    const stockWarning=cartStockProblem(info,info.inCart+count);if(stockWarning)return {ok:false,message:cartStockMessage(stockWarning)};
    const unit=variantPrice(p,v||null);if(!Number.isFinite(unit)||unit<=0)return {ok:false,message:'Harga produk tidak valid'};
+   if(expectedPrice!==undefined&&(unit!==expectedPrice||resolved.variantId!==expectedVariantId))return {ok:false,message:'Harga atau varian berubah. Minta AINEX memeriksa kembali.'};
    if(old){old.qty+=count;old.harga=unit;}else{
     if(data.length>=200)return {ok:false,message:'Keranjang penuh'};
     data.push({key,id:String(p.id),nama:String(p.nama||''),variantId:resolved.variantId,varian:variant,harga:unit,gambar:variantImage(p,variant),qty:count});
@@ -331,6 +333,7 @@ document.addEventListener('imamstore:catalog-updated',()=>{const before=localSto
     const stockWarning=cartStockProblem(info,info.inCart+qty);if(stockWarning)return {ok:false,message:cartStockMessage(stockWarning)+' '+String(p.nama||p.id)};
     const unit=variantPrice(p,v||null);
     if(!Number.isFinite(unit)||unit<=0)return {ok:false,message:'Harga belum tersedia: '+String(p.nama||p.id)};
+    if(line.expectedPrice!==undefined&&(unit!==line.expectedPrice||resolved.variantId!==line.variantId))return {ok:false,message:'Harga atau varian paket berubah. Minta AINEX memeriksa kembali.'};
     if(old){old.qty=existing+qty;old.harga=unit;}
     else{
      if(next.length>=200)return {ok:false,message:'Keranjang penuh'};

@@ -323,6 +323,11 @@
         const p=data.policy;
         chatSection.append(el('p','ax-note','Total diterima: '+format(data.total)+' / '+format(p.globalDaily)+' · Panggilan AI dicoba: '+format(data.providerUsed)+' / '+format(p.providerDaily)));
         const fields={};
+        chatSection.append(el('h4','','AINEX Commerce Agent'));
+        for(const [key,label] of [['commerceAgentEnabled','Aktifkan fitur agent ImamStore'],['commerceAgentCartEnabled','Izinkan usulan tambah ke keranjang'],['commerceAgentBundleEnabled','Paket kurasi CMS'],['commerceAgentNavigationEnabled','Navigasi dan bantuan transaksi']]){
+          fields[key]=field(chatSection,label,'checkbox',p[key]===true);
+        }
+        chatSection.append(el('p','ax-note','Permintaan agent hari ini: '+format(data.stats?.commerce_agent_requests||0)+' · Usulan keranjang: '+format(data.stats?.commerce_agent_proposals||0)+' (bukan transaksi selesai).'));
         for(const [key,label] of [['public','Web utama'],['commerce','ImamStore'],['admin','Admin'],['vip','VIP']]){
           chatSection.append(el('p','ax-note',label+' · '+format(data.channels[key])+' percakapan hari ini'));
           fields[key+'Enabled']=field(chatSection,'Aktifkan '+label,'checkbox',p[key+'Enabled']);
@@ -342,6 +347,76 @@
     void renderChatPolicy();
     try{const result=await visualFetch('policy',role,token);if(d.open)render(result);}
     catch(e){if(d.open){body.replaceChildren(notice);showError(e.message);const retry=action('Muat ulang');retry.onclick=()=>perform(()=>visualFetch('policy',role,token),'Kuota diperbarui.');body.append(retry);}}
+  }
+  // R77: renders only structured plans emitted by our deterministic commerce router.
+  function renderCommerceAction(plan,root,storeUid){
+    if(location.hostname!=='store.imamsales.com'||!plan||typeof plan!=='object')return null;
+    const card=el('section','ax-catalog-answer'),status=el('p','ax-note');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+    const validTime=()=>Number.isFinite(plan.expiresAt)&&plan.expiresAt>Date.now()&&plan.expiresAt<=Date.now()+125000;
+    const sameIdentity=()=>(window.firebase?.auth?.()?.currentUser?.uid||'guest')===storeUid;
+    const notify=t=>{status.textContent=t;};
+    const button=(label,fn)=>{const b=el('button','ax-secondary',label);b.type='button';b.onclick=e=>{if(!e.isTrusted||b.disabled)return;if(!sameIdentity()){notify('Sesi berubah. Mulai percakapan baru.');return;}if(!validTime()){notify('Pilihan kedaluwarsa. Minta AINEX memeriksa kembali.');return;}fn(b);};return b;};
+    const go=(kind)=>{
+      const next=kind==='open_orders'?window.nexaiOpenOrders:window.imamstoreCartBridge?.openCart;
+      if(typeof next!=='function'){notify('Menu belum siap. Gunakan navigasi ImamStore.');return;}
+      try{root.closest('dialog')?.close();next();if(kind==='open_vouchers')window.imamstoreV43?.openVoucher?.();if(kind==='open_checkout')document.getElementById('s5Checkout')?.click();}catch{notify('Menu belum berhasil dibuka.');}
+    };
+    if(['open_cart','open_orders','open_vouchers','open_checkout'].includes(plan.kind)){
+      const kind=plan.kind,label=kind==='open_orders'?'Buka pesanan':kind==='open_vouchers'?'Buka voucher':kind==='open_checkout'?'Lanjut ke checkout':'Buka keranjang';
+      if(kind!=='open_orders'){
+        try{const lines=window.imamstoreCartBridge?.getLines?.();if(Array.isArray(lines)){
+          card.append(el('p','',lines.length?'Keranjang: '+lines.length+' jenis produk':'Keranjang masih kosong.'));
+          const cart=window.imamstoreV43?.cartTotals?.();
+          if(Number.isSafeInteger(cart?.subtotal)&&cart.subtotal>=0)card.append(el('small','ax-note','Subtotal pilihan saat ini: Rp '+cart.subtotal.toLocaleString('id-ID')+' (belum termasuk ongkir).'));
+        }}catch{}
+      }
+      card.append(button(label,()=>go(kind)),status);return card;
+    }
+    if(plan.kind!=='cart_proposal'||!Array.isArray(plan.groups)||plan.groups.length<1||plan.groups.length>4)return null;
+    const idOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(x);
+    const validLine=x=>x&&idOK(x.id)&&idOK(x.variantId)&&typeof x.name==='string'&&typeof x.variant==='string'&&Number.isSafeInteger(x.qty)&&x.qty>=1&&x.qty<=20&&Number.isSafeInteger(x.price)&&x.price>0;
+    const groups=plan.groups;if(groups.some(g=>!Array.isArray(g)||!g.length||g.length>24||g.some(x=>!validLine(x)||x.id!==g[0].id))||new Set(groups.map(g=>g[0].id)).size!==groups.length)return null;
+    if(plan.budget!==null&&(!Number.isSafeInteger(plan.budget)||plan.budget<=0))return null;
+    const money=n=>'Rp '+n.toLocaleString('id-ID'),selects=[],summary=el('strong','ax-catalog-price');
+    card.append(el('h3','ax-catalog-title',groups.length>1?'Pilih isi paket':'Konfirmasi produk'));
+    groups.forEach((group,i)=>{
+      const field=el('div','ax-catalog-section'),label=el('label','ax-catalog-label',group[0].name+' · '+group[0].qty+' unit'),select=el('select','ax-secondary');
+      select.setAttribute('aria-label','Pilih varian '+group[0].name);
+      for(const [j,o] of group.entries()){const opt=el('option','',o.variant+' — '+money(o.price));opt.value=String(j);select.append(opt);}
+      if(group.length>1){const first=el('option','','Pilih varian');first.value='';first.disabled=true;first.selected=true;select.prepend(first);}
+      else select.value='0';
+      const link=el('a','ax-catalog-link','Lihat detail');link.href='https://store.imamsales.com/?product='+encodeURIComponent(group[0].id);
+      field.append(label,select,link);card.append(field);selects.push(select);
+    });
+    const chosen=()=>groups.map((g,i)=>selects[i].value===''?null:g[Number(selects[i].value)]);
+    const total=lines=>lines.reduce((n,o)=>n+o.price*o.qty,0);
+    const add=button('Konfirmasi & tambah ke keranjang',b=>{
+      if(plan.consumed)return;
+      const lines=chosen();if(lines.some(x=>!x)){notify('Pilih semua varian terlebih dahulu.');return;}
+      const subtotal=total(lines);
+      if(!Number.isSafeInteger(subtotal)||plan.budget!==null&&subtotal>plan.budget){notify('Pilihan melebihi budget. Pilih varian lain.');return;}
+      const bridge=window.imamstoreCartBridge,cat=window.imamstoreDeepLinkCatalogState;
+      if(bridge?.ainexVerifiedCart!==true||cat?.phase!=='cms'||cat.fromCache!==false){notify('Katalog terbaru belum siap. Perbarui halaman sebelum menambah produk.');return;}
+      // Revalidate in native bridge synchronously, before its single cart write.
+      if(!window.confirm('Tambahkan '+lines.map(x=>x.qty+' × '+x.name+' ('+x.variant+')').join(', ')+'? Estimasi '+money(subtotal)+', belum termasuk ongkir/voucher.'))return;
+      if(!sameIdentity()||!validTime()){notify('Sesi atau pilihan berubah. Minta AINEX memeriksa kembali.');return;}
+      b.disabled=true;let result;
+      try{
+        result=lines.length===1?bridge.addProduct(lines[0].id,lines[0].variant,lines[0].qty,lines[0].price,lines[0].variantId):bridge.addProducts(lines.map(x=>({id:x.id,variant:x.variant,variantId:x.variantId,qty:x.qty,expectedPrice:x.price})));
+      }catch{result=null;}
+      if(!result?.ok){notify('Belum ditambahkan. '+(result?.message||'Periksa kembali harga, stok, dan varian.'));b.disabled=false;return;}
+      plan.consumed=true;b.textContent='✓ Ditambahkan';selects.forEach(s=>s.disabled=true);
+      notify('Berhasil masuk keranjang. Pesanan belum dibuat.');
+      try{window.imamstoreRefreshCartBadge?.();window.imamstoreV43?.sync?.();document.dispatchEvent(new Event('nine:cartchange'));}catch{}
+    });
+    const refresh=()=>{
+      const lines=chosen(),complete=lines.every(Boolean),subtotal=complete?total(lines):null;
+      summary.textContent=complete?'Estimasi subtotal '+money(subtotal):'Pilih varian untuk melihat subtotal';
+      add.disabled=!!plan.consumed||!validTime()||!complete||!Number.isSafeInteger(subtotal)||plan.budget!==null&&subtotal>plan.budget;
+      if(plan.consumed){add.textContent='✓ Ditambahkan';selects.forEach(s=>s.disabled=true);}
+    };
+    selects.forEach(s=>s.addEventListener('change',refresh));refresh();
+    card.append(summary,el('small','ax-catalog-note','Harga dan ketersediaan diperiksa ulang oleh keranjang. Bukan total pembayaran.'),add,status,button('Buka keranjang',()=>go('open_cart')));return card;
   }
   function mount(root,role,tokenProvider){
     if(!root)return;
@@ -363,7 +438,7 @@
     const feed=el('div','ax-feed');feed.setAttribute('role','log');feed.setAttribute('aria-live','polite');
     const quick=el('div','ax-quick'), welcome=el('div','ax-welcome');
     welcome.append(el('h3','','Apa yang bisa AINEX bantu?'),el('p','',commerce?'Ceritakan kendaraan dan kebutuhan Anda. Temukan pilihan produk, spesifikasi dan harga katalog yang terverifikasi.':role==='admin'?'Tinjau ringkasan katalog dan dokumen operasional, atau konsultasikan produk dan kendaraan.':'Lihat ringkasan dokumen akun Anda atau konsultasikan produk dan kendaraan.'));
-    const suggestions=commerce?['Rekomendasi lampu Honda Vario 125','Voucher apa yang tersedia?','Status pesanan saya','Bandingkan R9 dan R10']:role==='admin'?['Ringkasan katalog','Omzet bulan ini','Stok hampir habis','Penggunaan AI hari ini']:['Ringkasan dokumen saya','Pesanan saya bulan ini','Klaim saya yang belum selesai'];
+    const suggestions=commerce?['Bantu saya belanja','Carikan lampu biled budget 500 ribu','Bandingkan R9 dan R10','Paket Q5-PRO','Buka keranjang','Status pesanan saya']:role==='admin'?['Ringkasan katalog','Omzet bulan ini','Stok hampir habis','Penggunaan AI hari ini']:['Ringkasan dokumen saya','Pesanan saya bulan ini','Klaim saya yang belum selesai'];
     const visualTools=el('div','ax-visual-tools'),mode=el('select','ax-visual-select'),size=el('select','ax-visual-select'),refNote=el('div','ax-visual-ref');
     mode.setAttribute('aria-label','Mode AINEX');size.setAttribute('aria-label','Ukuran gambar');
     for(const [v,t] of [['','Chat otomatis'],['generate','Buat gambar'],['edit','Edit gambar']]){const o=el('option','',t);o.value=v;mode.append(o);}
@@ -383,7 +458,13 @@
         feed.scrollTop+=last.getBoundingClientRect().top-feed.getBoundingClientRect().top-10;
       }else feed.scrollTop=feed.scrollHeight;
     }
-    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const contactResult=renderContactAnswer(msg.contact);const searchResult=renderSearchAnswer(msg.search);const rendered=renderCatalogAnswer(msg.catalog);if(contactResult){content.append(contactResult);}else if(searchResult){content.append(searchResult);}else if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(!commerce&&sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else {renderText(content,msg.text);if(commerce&&msg.products)for(const product of msg.products){const card=renderCatalogAnswer({product,route:'product_price'});if(card)content.append(card);}}b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar hasil AI';img.addEventListener('load',()=>{if(role==='admin'&&feed.lastElementChild===b)scroll();},{once:true});b.append(img);if(msg.visualJob){const badge=el('small','ax-visual-label','Gambar AI • bukan foto resmi produk'),actions=el('div','ax-visual-actions');const view=el('button','ax-secondary','Lihat'),download=el('a','ax-secondary','Unduh'),edit=el('button','ax-secondary','Revisi'),variation=el('button','ax-secondary','Buat variasi');view.type=edit.type=variation.type='button';view.onclick=()=>visualPreview(url);download.href=url;download.download='ainex-'+msg.visualJob+'.jpg';edit.onclick=()=>chooseRef('',msg.visualJob,'Gambar AI sebelumnya');variation.onclick=()=>{chooseRef('',msg.visualJob,'Gambar AI sebelumnya');input.value='Buat variasi visual baru dari gambar ini, pertahankan objek utamanya.';};actions.append(view,download,edit,variation);b.append(badge,actions);}}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};if(!contactResult&&(role!=='admin'||!msg.visualJob||!msg.image))b.append(copy);if(['LIMIT','LOCKED'].includes(msg.visualCode)){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,token);b.append(quota);}}feed.append(b);return b;}
+    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const contactResult=renderContactAnswer(msg.contact);const searchResult=renderSearchAnswer(msg.search);const rendered=renderCatalogAnswer(msg.catalog);if(contactResult){content.append(contactResult);}else if(searchResult){content.append(searchResult);}else if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(!commerce&&sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else {renderText(content,msg.text);if(commerce&&msg.products)for(const product of msg.products){const card=renderCatalogAnswer({product,route:'product_price'});if(card)content.append(card);}}if(commerce&&msg.commerceAction){const action=renderCommerceAction(msg.commerceAction,root,storeUid);if(action)content.append(action);}
+        if(commerce&&msg.commerceSuggest){
+          const candidates=msg.search?.products||msg.products||(msg.catalog?.product?[msg.catalog.product]:[]);
+          const codes=[...new Set(candidates.map(p=>p?.sku).filter(s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9 ._+/-]{1,80}$/.test(s)))].slice(0,4);
+          for(const sku of codes){const btn=el('button','ax-secondary','Pilih '+sku+' untuk keranjang');btn.type='button';btn.onclick=e=>{if(e.isTrusted&&!state.busy)ask('Tambahkan '+sku+' ke keranjang',null);};content.append(btn);}
+        }
+        b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar hasil AI';img.addEventListener('load',()=>{if(role==='admin'&&feed.lastElementChild===b)scroll();},{once:true});b.append(img);if(msg.visualJob){const badge=el('small','ax-visual-label','Gambar AI • bukan foto resmi produk'),actions=el('div','ax-visual-actions');const view=el('button','ax-secondary','Lihat'),download=el('a','ax-secondary','Unduh'),edit=el('button','ax-secondary','Revisi'),variation=el('button','ax-secondary','Buat variasi');view.type=edit.type=variation.type='button';view.onclick=()=>visualPreview(url);download.href=url;download.download='ainex-'+msg.visualJob+'.jpg';edit.onclick=()=>chooseRef('',msg.visualJob,'Gambar AI sebelumnya');variation.onclick=()=>{chooseRef('',msg.visualJob,'Gambar AI sebelumnya');input.value='Buat variasi visual baru dari gambar ini, pertahankan objek utamanya.';};actions.append(view,download,edit,variation);b.append(badge,actions);}}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};if(!contactResult&&(role!=='admin'||!msg.visualJob||!msg.image))b.append(copy);if(['LIMIT','LOCKED'].includes(msg.visualCode)){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,token);b.append(quota);}}feed.append(b);return b;}
     function resetFeed(){feed.replaceChildren();if(!state.messages.length)feed.append(welcome);else state.messages.forEach(show);if(role==='admin'||commerce)quick.hidden=state.messages.length>0;scroll();}
     function busy(on){state.busy=on;send.disabled=on;input.disabled=on;add.disabled=on;clear.disabled=on;mode.disabled=on;size.disabled=on;stop.hidden=!on;send.hidden=on;}
     function clearFile(){if(attachmentUrl)window.URL.revokeObjectURL(attachmentUrl);attachmentUrl=null;file=null;attach.value='';preview.replaceChildren();}
@@ -416,7 +497,7 @@
         if(!String(result.route||'').startsWith('workspace:')&&!String(result.route||'').startsWith('visual_'))state.rows=memory([...(String(result.route||'').startsWith('store_photo_')?[]:state.rows),{role:'user',content:photo?'Foto produk baru; pilih kode yang ingin ditanyakan.':q},{role:'assistant',content:result.reply}]);
         if(result.state&&Object.prototype.hasOwnProperty.call(result.state,"activeProduct")&&result.state.activeProduct===null)state.products=[];
         const active=result.state?.activeProduct;if(active)state.products=[...state.products,{sku:clipped(active.sku,120),name:clipped(active.name||active.nama,180)}].slice(-6);
-        const msg={role:"assistant",text:result.reply,contact:result.contact?{route:result.route,contact:result.contact}:null,search:result.search?{route:result.route,search:result.search,products:result.products}:null,products:commerce&&Array.isArray(result.products)?result.products.slice(0,4):null,catalog:result.product?{product:result.product,route:result.route}:null,image:result.image||null,visualJob:result.visualJob||null,visualCode:result.visualCode||null};
+        const msg={role:"assistant",text:result.reply,commerceAction:commerce?result.commerceAction:null,commerceSuggest:commerce&&result.commerceSuggest===true,contact:result.contact?{route:result.route,contact:result.contact}:null,search:result.search?{route:result.route,search:result.search,products:result.products}:null,products:commerce&&Array.isArray(result.products)?result.products.slice(0,4):null,catalog:result.product?{product:result.product,route:result.route}:null,image:result.image||null,visualJob:result.visualJob||null,visualCode:result.visualCode||null};
         if(msg.visualJob){state.lastVisual=msg.visualJob;const older=state.messages.filter(x=>x.visualJob&&x.image);if(older.length>=4)for(const x of older.slice(0,older.length-3))x.image=null;}
         state.messages.push(msg);retry=null;pending.remove();resetFeed();
       }catch(err){if(state.controller!==controller)return;pending.replaceChildren(el('span','',err.message||'Silakan coba lagi.'));const button=el('button','ax-copy',attempt.job?'Periksa hasil kembali':'Coba lagi');button.type='button';button.onclick=()=>{if(!retry)return;pending.remove();ask(retry.text,retry.photo,true);};pending.append(button);if(err.visualCode==='LIMIT'||err.visualCode==='LOCKED'){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,current);pending.append(quota);}}
