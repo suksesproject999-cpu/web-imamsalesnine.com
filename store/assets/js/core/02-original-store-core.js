@@ -757,18 +757,199 @@ function render(){
  }
 }
 
-function changeTab(t){
- if(!['toko','produk','kategori','favorit'].includes(t)||t===tab)return;
- const previous=$('panel-'+tab),next=$('panel-'+t);
- // Setiap panel mempertahankan scrollTop sendiri secara native.
- previous.classList.remove('active');
- next.classList.add('active');
- tab=t;
- $('storeFilterDock').hidden=t!=='produk';
- document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===t));
- if(window.storeSyncVerticalHeader)window.storeSyncVerticalHeader();
- window.imamstoreRefreshScrollTop?.();
-}
+// R82: one navigation controller for header taps, programmatic navigation and swipes.
+// Each existing panel remains its own native scroll container.
+const storeTabNavigation=(()=>{
+ const root=$('storeContent'),dock=$('storeFilterDock'),order=['toko','produk','kategori','favorit'];
+ const panels=order.map(t=>$('panel-'+t));
+ const navs=[...document.querySelectorAll('.tabs,.store-compact-tabs')];
+ const indicators=navs.map(n=>n.querySelector('.store-tab-indicator'));
+ const buttons=navs.flatMap(n=>[...n.querySelectorAll('[data-tab]')]);
+ const excluded='input,textarea,select,[contenteditable],.store-vouchers,.chips,.sortbar,[data-horizontal-scroll],#whOriginDropdown';
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ const ease='cubic-bezier(.22,.72,.22,1)';
+ let position=order.indexOf(tab),range='',flight=null,gesture=null,dragFrame=0,ignoreClickUntil=0;
+ const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+ const panelTransform=(i,p)=>`translate3d(${(i-p)*100}%,0,0)`;
+ const indicatorTransform=p=>`translate3d(${p*100}%,0,0)`;
+ function syncSelection(){
+  const current=order.indexOf(tab);
+  buttons.forEach(b=>{
+   const selected=b.dataset.tab===tab;
+   b.classList.toggle('active',selected);
+   b.setAttribute('aria-pressed',String(selected));
+  });
+  panels.forEach((p,i)=>{
+   p.classList.toggle('active',i===current);
+   p.inert=i!==current;
+  });
+  dock.inert=current!==1;
+ }
+ function setActive(index){
+  if(order[index]===tab)return;
+  tab=order[index];
+  syncSelection();
+  window.storeSyncVerticalHeader?.();
+  window.imamstoreRefreshScrollTop?.();
+ }
+ function showRange(a,b){
+  const lo=clamp(Math.floor(Math.min(a,b)),0,order.length-1);
+  const hi=clamp(Math.ceil(Math.max(a,b)),0,order.length-1);
+  const active=order.indexOf(tab),key=lo+':'+hi+':'+active;
+  if(range===key)return;
+  range=key;
+  root.classList.add('swiping');
+  panels.forEach((p,i)=>p.classList.toggle('swipe-peer',i>=lo&&i<=hi&&i!==active));
+  dock.hidden=!(active===1||lo<=1&&hi>=1);
+ }
+ function paint(p){
+  position=clamp(p,0,order.length-1);
+  panels.forEach((el,i)=>{el.style.transform=panelTransform(i,position)});
+  if(!dock.hidden)dock.style.transform=panelTransform(1,position);
+  indicators.forEach(el=>{el.style.transform=indicatorTransform(position)});
+ }
+ function clearDragFrame(){
+  if(dragFrame){cancelAnimationFrame(dragFrame);dragFrame=0}
+ }
+ // Sample the current compositor position only when interrupted, never on each frame.
+ function stopFlight(){
+  if(!flight)return position;
+  const f=flight;flight=null;
+  clearTimeout(f.timer);
+  let p=f.from;
+  try{
+   const matrix=new DOMMatrixReadOnly(getComputedStyle(panels[f.anchor]).transform);
+   if(root.clientWidth)p=f.anchor-matrix.m41/root.clientWidth;
+  }catch{}
+  f.animations.forEach(a=>a.cancel());
+  position=clamp(p,0,order.length-1);
+  paint(position);
+  return position;
+ }
+ function finish(){
+  clearDragFrame();
+  if(flight){const f=flight;flight=null;clearTimeout(f.timer);f.animations.forEach(a=>a.cancel())}
+  position=order.indexOf(tab);
+  range='';
+  panels.forEach(p=>{p.classList.remove('swipe-peer');p.style.transform=''});
+  dock.hidden=tab!=='produk';
+  dock.style.transform='';
+  indicators.forEach(el=>{el.style.transform=indicatorTransform(position)});
+  root.classList.remove('swiping');
+ }
+ function animateTo(destination,duration){
+  const from=stopFlight();
+  if(reduced.matches||!root.clientWidth||Math.abs(destination-from)<.002||typeof root.animate!=='function'){finish();return}
+  showRange(from,destination);
+  paint(from);
+  const animations=[],options={duration,easing:ease,fill:'both'};
+  const anchor=clamp(Math.round(from),0,order.length-1);
+  try{
+   // All animations begin on the same browser timeline; the filter moves in
+   // lockstep with the product panel, not by resizing the header.
+   const add=(el,start,end)=>animations.push(el.animate([{transform:start},{transform:end}],options));
+   panels.forEach((el,i)=>{
+    if(el.classList.contains('active')||el.classList.contains('swipe-peer'))
+     add(el,panelTransform(i,from),panelTransform(i,destination));
+   });
+   if(!dock.hidden)add(dock,panelTransform(1,from),panelTransform(1,destination));
+   indicators.forEach(el=>add(el,indicatorTransform(from),indicatorTransform(destination)));
+   const f={from,anchor,animations,timer:0};
+   flight=f;
+   const complete=()=>{if(flight===f)finish()};
+   f.timer=setTimeout(complete,duration+100);
+   animations[0].finished.then(complete,()=>{});
+  }catch{
+   animations.forEach(a=>a.cancel());finish();
+  }
+ }
+ function go(t){
+  const next=order.indexOf(t);
+  if(next<0||t===tab)return;
+  clearDragFrame();gesture=null;
+  const from=stopFlight();
+  setActive(next);
+  // Serve synchronous callers: active tab is already correct, even during motion.
+  animateTo(next,Math.min(330,240+Math.max(0,Math.abs(next-from)-1)*38));
+ }
+ function cancelGesture(){
+  if(!gesture)return;
+  const g=gesture;gesture=null;clearDragFrame();
+  if(g.axis==='x')animateTo(order.indexOf(tab),160);
+ }
+ root.addEventListener('touchstart',e=>{
+  ignoreClickUntil=0;
+  if(e.touches.length!==1||e.target.closest(excluded)){cancelGesture();return}
+  const t=e.touches[0],now=performance.now();
+  gesture={x:t.clientX,y:t.clientY,lastX:t.clientX,lastTime:now,start:now,
+    axis:null,base:order.indexOf(tab),width:root.clientWidth,startPosition:position,dx:0,velocity:0};
+ },{passive:true});
+ root.addEventListener('touchmove',e=>{
+  const g=gesture;
+  if(!g)return;
+  if(e.touches.length!==1){cancelGesture();return}
+  const t=e.touches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
+  if(!g.axis){
+   if(Math.hypot(dx,dy)<8)return;
+   if(Math.abs(dx)<=Math.abs(dy)*1.12){
+    if(Math.abs(dy)>Math.abs(dx)||Math.hypot(dx,dy)>18)gesture=null;
+    return;
+   }
+   const next=g.base+(dx<0?1:-1);
+   if(next<0||next>=order.length||!g.width){gesture=null;return}
+   if(!e.cancelable){gesture=null;return}
+   g.axis='x';g.startPosition=stopFlight();
+  }
+  if(e.cancelable)e.preventDefault();
+  const now=performance.now(),dt=now-g.lastTime;
+  if(dt>0&&dt<120)g.velocity=(t.clientX-g.lastX)/dt;
+  else g.velocity=0;
+  g.lastX=t.clientX;g.lastTime=now;g.dx=dx;
+  if(!dragFrame)dragFrame=requestAnimationFrame(()=>{
+   dragFrame=0;if(gesture!==g)return;
+   const p=clamp(g.startPosition-g.dx/g.width,Math.min(g.startPosition,Math.max(0,g.base-1)),Math.max(g.startPosition,Math.min(order.length-1,g.base+1)));
+   showRange(p,g.base);paint(p);
+  });
+ },{passive:false});
+ root.addEventListener('touchend',e=>{
+  const g=gesture;gesture=null;
+  if(g?.axis!=='x')return;
+  clearDragFrame();
+  const t=e.changedTouches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
+  const direction=dx<0?1:-1,next=g.base+direction;
+  const distance=Math.abs(dx),speed=performance.now()-g.lastTime<100?-g.velocity*direction:0;
+  const accepted=next>=0&&next<order.length&&distance>Math.abs(dy)*1.12&&
+    (distance>=g.width*.22||(distance>=24&&speed>.38));
+  const target=accepted?next:g.base;
+  const p=clamp(g.startPosition-dx/g.width,Math.min(g.startPosition,Math.max(0,g.base-1)),Math.max(g.startPosition,Math.min(order.length-1,g.base+1)));
+  showRange(p,target);paint(p);
+  ignoreClickUntil=performance.now()+350;
+  setActive(target);
+  animateTo(target,clamp(130+Math.abs(target-p)*120,150,260));
+ },{passive:true});
+ root.addEventListener('touchcancel',cancelGesture,{passive:true});
+ root.addEventListener('click',e=>{
+  if(flight||gesture?.axis==='x'||performance.now()<ignoreClickUntil&&e.detail!==0){
+   e.preventDefault();e.stopImmediatePropagation();
+  }
+ },true);
+ // Arrow navigation is scoped to the actual header controls.
+ navs.forEach(nav=>nav.addEventListener('keydown',e=>{
+  const b=e.target.closest('[data-tab]');if(!b)return;
+  const i=order.indexOf(b.dataset.tab);
+  const next=e.key==='ArrowRight'?Math.min(i+1,3):e.key==='ArrowLeft'?Math.max(i-1,0):e.key==='Home'?0:e.key==='End'?3:-1;
+  if(next<0)return;
+  e.preventDefault();go(order[next]);nav.querySelector('[data-tab="'+order[next]+'"]')?.focus({preventScroll:true});
+ }));
+ function resetMotion(){gesture=null;finish()}
+ window.addEventListener('resize',resetMotion,{passive:true});
+ window.addEventListener('orientationchange',resetMotion,{passive:true});
+ reduced.addEventListener?.('change',resetMotion);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)resetMotion()});
+ syncSelection();finish();
+ return Object.freeze({go});
+})();
+function changeTab(t){storeTabNavigation.go(t)}
 
 function showEveryStoreProduct(){
  window.nineVisitStore?.(); // menutup detail serta membersihkan parameter ?product
@@ -797,98 +978,6 @@ document.addEventListener('click',e=>{
  const brand=e.target.closest('[data-store-brand]');
  if(brand){openStoreFilter('brand',brand.dataset.storeBrand);return}
 });
-// SATU swipe engine: panel punya scroll mandiri, tanpa window.scrollTo atau tinggi sementara.
-(function(){
- const root=$('storeContent'),order=['toko','produk','kategori','favorit'];
- const excluded='input,textarea,select,[contenteditable="true"],.store-vouchers,.chips,.sortbar,[data-horizontal-scroll]';
- const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
- let gesture=null,settling=false,ignoreClickUntil=0;
- const panel=t=>$('panel-'+t);
- const translate=(p,x)=>{p.style.transform=`translate3d(${x}px,0,0)`};
- function clear(g){
-  if(g?.from){g.from.style.transition='';g.from.style.transform='';g.from.style.willChange=''}
-  if(g?.to){g.to.classList.remove('swipe-peer');g.to.style.transition='';g.to.style.transform='';g.to.style.willChange=''}
-  root.classList.remove('swiping');
-  settling=false;
- }
- function begin(g){
-  g.from=panel(order[g.index]);g.to=panel(order[g.next]);
-  g.width=root.clientWidth;
-  if(!g.width||!g.from||!g.to)return false;
-  root.classList.add('swiping');
-  g.to.classList.add('swipe-peer');
-  g.from.style.willChange='transform';g.to.style.willChange='transform';
-  translate(g.to,(g.next>g.index?1:-1)*g.width);
-  return true;
- }
- function drag(g,dx){
-  const x=Math.max(-g.width,Math.min(g.width,dx)),dir=g.next>g.index?1:-1;
-  translate(g.from,x);translate(g.to,x+dir*g.width);
- }
- function finish(commit){
-  const g=gesture;gesture=null;
-  if(!g?.from)return;
-  settling=true;
-  const dir=g.next>g.index?1:-1,duration=reduced?0:commit?230:160;
-  const end=commit?-dir*g.width:0;
-  const offset=commit?0:dir*g.width;
-  const ease='cubic-bezier(.2,.75,.25,1)';
-  const complete=()=>{
-   if(commit){
-    // Tujuan sudah berada di x=0 sebelum indikator berubah.
-    g.from.classList.remove('active');
-    g.to.classList.add('active');
-    tab=order[g.next];
-    $('storeFilterDock').hidden=tab!=='produk';
-    document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab));
-    if(window.storeSyncVerticalHeader)window.storeSyncVerticalHeader();
-   }
-   clear(g);
-  };
-  if(!duration){translate(g.from,end);translate(g.to,offset);complete();return}
-  g.from.style.transition=`transform ${duration}ms ${ease}`;
-  g.to.style.transition=`transform ${duration}ms ${ease}`;
-  requestAnimationFrame(()=>requestAnimationFrame(()=>{
-   translate(g.from,end);translate(g.to,offset);
-  }));
-  setTimeout(complete,duration+35);
- }
- root.addEventListener('touchstart',e=>{
-  if(settling||e.touches.length!==1||e.target.closest(excluded)){gesture=null;return}
-  const t=e.touches[0],now=performance.now();
-  gesture={x:t.clientX,y:t.clientY,lastX:t.clientX,lastTime:now,start:now,
-   axis:null,index:order.indexOf(tab),next:-1,dx:0,velocity:0};
- },{passive:true});
- root.addEventListener('touchmove',e=>{
-  const g=gesture;if(!g||e.touches.length!==1)return;
-  const t=e.touches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
-  if(!g.axis){
-   if(Math.hypot(dx,dy)<7)return;
-   if(Math.abs(dx)<=Math.abs(dy)*1.12){gesture=null;return}
-   g.axis='x';g.next=g.index+(dx<0?1:-1);
-   if(g.next<0||g.next>=order.length||!begin(g)){gesture=null;return}
-  }
-  if(e.cancelable)e.preventDefault();
-  const now=performance.now(),dt=now-g.lastTime;
-  if(dt>0&&dt<120)g.velocity=(t.clientX-g.lastX)/dt;
-  g.lastX=t.clientX;g.lastTime=now;g.dx=dx;
-  drag(g,dx);
- },{passive:false});
- root.addEventListener('touchend',e=>{
-  const g=gesture;if(!g)return;
-  if(g.axis!=='x'){gesture=null;return}
-  const t=e.changedTouches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
-  const toward=g.next>g.index?-1:1;
-  const distance=dx*toward,elapsed=Math.max(1,performance.now()-g.start);
-  const speed=Math.max(g.velocity*toward,distance/elapsed);
-  const commit=Math.abs(dx)>Math.abs(dy)*1.12&&(distance>g.width*.22||(distance>12&&speed>.22));
-  ignoreClickUntil=performance.now()+450;finish(commit);
- },{passive:true});
- root.addEventListener('touchcancel',()=>{if(gesture?.from)finish(false);else gesture=null},{passive:true});
- root.addEventListener('click',e=>{
-  if(performance.now()<ignoreClickUntil){e.preventDefault();e.stopImmediatePropagation()}
- },true);
-})();
 // Delegate so photos added or replaced after a product or SKU change are covered.
 const storeProductPhotoSelector=[
  '.marketplace-image-wrap img',
