@@ -157,7 +157,7 @@ let products=[],sort='populer',query='',tab='toko';
 window.imamstoreV29=Object.freeze({products:()=>products});
 let storeCategories=[],activeStoreCategory='',activeBrand='';
 $('year').textContent=new Date().getFullYear();
-// R82.1: one shared vertical header, with continuous geometry and scroll handoff.
+// R82.2: one shared directional gesture router for all storefront surfaces.
 (function(){
  const root=$('storeContent'),hero=document.querySelector('.hero'),top=document.querySelector('.top');
  const normal=document.querySelector('.tabs'),compact=document.querySelector('.store-compact-tabs');
@@ -166,7 +166,11 @@ $('year').textContent=new Date().getFullYear();
  const panels={toko:$('panel-toko'),produk:$('panel-produk'),kategori:$('panel-kategori'),favorit:$('panel-favorit')};
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
- const excluded='input,textarea,select,[contenteditable],.store-vouchers,.chips,.sortbar,[data-horizontal-scroll],#whOriginDropdown';
+ const rails='.store-vouchers,.chips,.sortbar,[data-horizontal-scroll],.store-category-rail,.flash-sale-rail';
+ const excluded='textarea,select,[contenteditable],#whOriginDropdown,[role="dialog"],[aria-modal="true"],.purchase-sheet,.v38-overlay,.s5-sheet,#imamstoreMenuDrawer';
+ const floating='#s8CartLauncher,#imamstoreBackToTop';
+ let ignoreClickUntil=0;
+ let nativeList=false;
  let offset=0,travel=0,expanded=0,viewport=0,toolbar=60;
  let measureFrame=0,dragFrame=0,motionFrame=0,wheelTimer=0,blurTimer=0;
  let gesture=null,pending=0,pendingPanel=null,searchMode=false,ready=false;
@@ -183,6 +187,13 @@ $('year').textContent=new Date().getFullYear();
   compactSearch.inert=!compactMode||searchMode;
   searchBox.inert=compactMode&&!searchMode;
   clear.inert=compactMode&&!searchMode;
+ }
+ function syncNativeList(){
+  const next=travel>0&&offset>=travel-.01&&panels[tab].scrollTop>2;
+  if(next!==nativeList){
+   nativeList=next;
+   document.body.classList.toggle('store-header-native-list',next);
+  }
  }
  function paint(){
   offset=clamp(offset,0,travel);
@@ -204,6 +215,7 @@ $('year').textContent=new Date().getFullYear();
   if(height!==paintedHeight){root.style.height=height+'px';paintedHeight=height}
   document.body.classList.toggle('store-header-condensed',travel>0&&offset>=travel-.01);
   control(blend>=.5);
+  syncNativeList();
  }
  function measure(){
   measureFrame=0;
@@ -258,6 +270,7 @@ $('year').textContent=new Date().getFullYear();
     offset-=part;paint();moved-=part;
    }
   }
+  syncNativeList();
   return moved;
  }
  function queue(panel,delta){
@@ -265,10 +278,11 @@ $('year').textContent=new Date().getFullYear();
   pendingPanel=panel;pending+=delta;
   if(!dragFrame)dragFrame=requestAnimationFrame(()=>{dragFrame=0;flush()});
  }
- function snap(direction=0){
-  if(offset<=.01||offset>=travel-.01||!travel){offset=offset<=.01?0:travel;paint();return}
+ function snap(direction=0,force=false){
+  if(!force&&(offset<=.01||offset>=travel-.01)||!travel){offset=offset<=.01?0:travel;paint();return}
   const close=direction>0||direction===0&&offset>=travel*.5;
   const initialTarget=close?travel:0;
+  if(Math.abs(initialTarget-offset)<.01)return;
   if(reduced.matches){offset=initialTarget;paint();return}
   const start=offset,started=performance.now(),duration=clamp(150+Math.abs(initialTarget-start)*.35,150,230);
   function frame(now){
@@ -280,8 +294,8 @@ $('year').textContent=new Date().getFullYear();
   }
   motionFrame=requestAnimationFrame(frame);
  }
- function settle(panel,velocity){
-  const direction=Math.abs(velocity)>=.28?Math.sign(velocity):0;
+ function settle(panel,velocity,intent=0){
+  const direction=Math.abs(velocity)>=.28?Math.sign(velocity):intent;
   if(reduced.matches||Math.abs(velocity)<.10){snap(direction);return}
   let last=performance.now(),elapsed=0,v=clamp(velocity,-2.6,2.6);
   function frame(now){
@@ -295,28 +309,39 @@ $('year').textContent=new Date().getFullYear();
   motionFrame=requestAnimationFrame(frame);
  }
  function eligible(target){
-  return (root.contains(target)||hero.contains(target)||normal.contains(target))&&!target.closest(excluded);
+  if(!target?.closest||target.closest(excluded))return false;
+  const input=target.closest('input');
+  if(input&& (input!==search||document.activeElement===search))return false;
+  return root.contains(target)||hero.contains(target)||normal.contains(target)||top.contains(target)||
+    target===host||target===document.body||Boolean(target.closest(floating));
  }
- function canOwn(panel,delta){
-  if(delta>0)return offset<travel-.01;
-  if(delta<0)return offset>.01&&panel.scrollTop<=Math.max(2,-delta);
-  return false;
+ function mustRoute(panel,target){
+  // Horizontal rails and fixed surfaces cannot vertically scroll the active panel
+  // themselves. Only an ordinary, already scrolling compact list stays native.
+  return offset<travel-.01||panel.scrollTop<=2||!panel.contains(target)||Boolean(target.closest(rails));
  }
- host.addEventListener('touchstart',e=>{
-  // Stop only our own animation; native scrolling stays native.
-  if(e.touches.length!==1){const wasOwned=gesture?.owned;flush();gesture=null;if(wasOwned)snap();return}
-  if(!eligible(e.target))return;
+ function nativeCollapse(delta){
+  // A noncancelable event belongs to the browser. Never apply its list delta
+  // again; complete the header independently if the user moved upward.
+  if(delta>0&&offset<travel-.01&&!motionFrame)snap(1,true);
+ }
+ document.addEventListener('touchstart',e=>{
+  ignoreClickUntil=0;
+  if(e.touches.length!==1){
+   const wasOwned=gesture?.owned;flush();gesture=null;if(wasOwned)snap();return;
+  }
+  if(!eligible(e.target)){gesture=null;return}
   flush();stopMotion();gesture=null;
-  const p=e.touches[0],now=performance.now();
-  gesture={panel:panels[tab],x:p.clientX,y:p.clientY,lastY:p.clientY,lastTime:now,velocity:0,axis:null,owned:false};
+  const panel=panels[tab],p=e.touches[0],now=performance.now();
+  gesture={panel,route:mustRoute(panel,e.target),x:p.clientX,y:p.clientY,lastY:p.clientY,lastTime:now,velocity:0,intentDistance:0,axis:null,owned:false};
  },{passive:true,capture:true});
- host.addEventListener('touchmove',e=>{
+ document.addEventListener('touchmove',e=>{
   const g=gesture;
   if(!g)return;
   if(e.touches.length!==1){flush();gesture=null;if(g.owned)snap();return}
   const p=e.touches[0],dx=p.clientX-g.x,dy=p.clientY-g.y,now=performance.now();
   if(!g.axis){
-   if(Math.hypot(dx,dy)<5)return;
+   if(Math.hypot(dx,dy)<8)return;
    if(Math.abs(dx)>Math.abs(dy)*1.12){gesture=null;snap();return}
    if(Math.abs(dy)<=Math.abs(dx)*1.12&&Math.hypot(dx,dy)<18)return;
    if(Math.abs(dy)<=Math.abs(dx)){gesture=null;snap();return}
@@ -324,38 +349,53 @@ $('year').textContent=new Date().getFullYear();
   }
   const delta=g.lastY-p.clientY,dt=now-g.lastTime;
   g.lastY=p.clientY;g.lastTime=now;
+  if(delta)g.intentDistance=Math.sign(delta)===Math.sign(g.intentDistance)?g.intentDistance+delta:delta;
   if(dt>0&&dt<120)g.velocity=.25*g.velocity+.75*clamp(delta/dt,-2.6,2.6);
   else g.velocity=0;
-  // An already-latched native list scroll is never stolen by JS.
-  if(!g.owned&&(!canOwn(g.panel,delta)||!e.cancelable)){gesture=null;snap();return}
-  if(!e.cancelable){flush();gesture=null;if(g.owned)snap();return}
+  if(!g.owned&&!g.route){gesture=null;snap();return}
+  if(!e.cancelable){flush();gesture=null;if(delta>0)nativeCollapse(delta);else if(g.owned)snap();return}
   e.preventDefault();g.owned=true;queue(g.panel,delta);
  },{passive:false,capture:true});
  function end(e,canceled=false){
   const g=gesture;gesture=null;
   if(!g)return;
   if(!g.owned){snap();return}
-  // Account for the final changedTouch position if no final touchmove came in.
+  ignoreClickUntil=performance.now()+350;
+  let finalY=g.lastY;
   if(!canceled&&e.changedTouches?.length===1){
-   const diff=g.lastY-e.changedTouches[0].clientY;
-   if(Math.abs(diff)>.01)queue(g.panel,diff);
+   finalY=e.changedTouches[0].clientY;
+   const diff=g.lastY-finalY;
+   if(Math.abs(diff)>.01){
+    queue(g.panel,diff);
+    g.intentDistance=Math.sign(diff)===Math.sign(g.intentDistance)?g.intentDistance+diff:diff;
+   }
   }
   flush();
+  const net=g.y-finalY,intent=Math.abs(g.intentDistance)>=12?Math.sign(g.intentDistance):Math.abs(net)>=12?Math.sign(net):0;
   if(canceled)snap();
-  else settle(g.panel,performance.now()-g.lastTime<100?g.velocity:0);
+  else settle(g.panel,performance.now()-g.lastTime<100?g.velocity:0,intent);
  }
- host.addEventListener('touchend',e=>end(e),{passive:true,capture:true});
- host.addEventListener('touchcancel',e=>end(e,true),{passive:true,capture:true});
- host.addEventListener('wheel',e=>{
-  if(!eligible(e.target)||Math.abs(e.deltaX)>Math.abs(e.deltaY)||e.ctrlKey)return;
+ document.addEventListener('touchend',e=>end(e),{passive:true,capture:true});
+ document.addEventListener('touchcancel',e=>end(e,true),{passive:true,capture:true});
+ document.addEventListener('click',e=>{
+  if(e.detail!==0&&performance.now()<ignoreClickUntil&&eligible(e.target)){
+   e.preventDefault();e.stopImmediatePropagation();
+  }
+ },true);
+ document.addEventListener('wheel',e=>{
+  if(!eligible(e.target)||Math.abs(e.deltaX)>=Math.abs(e.deltaY)||e.ctrlKey)return;
   const panel=panels[tab],delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?Math.max(1,panel.clientHeight):1);
   const crossesTop=delta<0&&offset>.01&&-delta>=Math.max(0,panel.scrollTop);
-  if(!e.cancelable||!(canOwn(panel,delta)||crossesTop))return;
+  if(!e.cancelable){nativeCollapse(delta);return}
+  if(!(mustRoute(panel,e.target)||crossesTop))return;
   e.preventDefault();stopMotion();consume(panel,delta);
-  wheelTimer=setTimeout(()=>{wheelTimer=0;snap()},110);
+  wheelTimer=setTimeout(()=>{wheelTimer=0;snap(Math.sign(delta))},110);
  },{passive:false,capture:true});
+ Object.values(panels).forEach(panel=>panel.addEventListener('scroll',()=>{
+  if(panel===panels[tab])syncNativeList();
+ },{passive:true}));
  // Switching horizontally keeps the global header and each native scrollTop.
- window.storeSyncVerticalHeader=()=>{flush();gesture=null;stopMotion();snap();scheduleMeasure()};
+ window.storeSyncVerticalHeader=()=>{flush();gesture=null;stopMotion();snap();syncNativeList();scheduleMeasure()};
  window.storeResetVerticalHeader=()=>{flush();gesture=null;stopMotion();offset=0;paint();scheduleMeasure()};
  window.addEventListener('resize',scheduleMeasure,{passive:true});
  window.addEventListener('orientationchange',scheduleMeasure,{passive:true});
@@ -1019,6 +1059,8 @@ const storeTabNavigation=(()=>{
  root.addEventListener('touchmove',e=>{
   const g=gesture;
   if(!g)return;
+  // Vertical capture already owns this gesture: never start a competing tab swipe.
+  if(e.defaultPrevented&&g.axis!=='x'){cancelGesture();return}
   if(e.touches.length!==1){cancelGesture();return}
   const t=e.touches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
   if(!g.axis){

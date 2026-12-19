@@ -104,7 +104,6 @@ img{-webkit-user-drag:none;user-drag:none}
 /* ===== extracted original style: unnamed-style-6 ===== */
 
 /* Swipe dan proteksi gambar: satu aturan khusus, tanpa mengubah layout kartu. */
-#storeContent{touch-action:pan-y}
 #storeContent .product-card img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;pointer-events:none}
 #storeContent .marketplace-image-wrap{-webkit-touch-callout:none}
 
@@ -118,7 +117,7 @@ body{overflow-x:hidden}
 .top{
  background:color-mix(in srgb,var(--ist-surface,#fff) calc(100% * var(--store-header-blend)),transparent);
  box-shadow:0 2px 10px color-mix(in srgb,var(--ist-scrim,#000) calc(5% * var(--store-header-blend) * var(--ist-shadow-scale,1)),transparent);
- transition:none;
+ transition:none;touch-action:pinch-zoom;
 }
 .top-inner{position:relative;min-height:60px}
 .hero{
@@ -126,13 +125,13 @@ body{overflow-x:hidden}
  margin-bottom:calc(-1 * var(--store-hero-offset));
  margin-top:calc(-1 * var(--store-top-height));
  padding-top:calc(17px + var(--store-top-height));
- touch-action:pan-y;will-change:transform;
+ touch-action:pinch-zoom;will-change:transform;
 }
 @media(min-width:750px){.hero{padding-top:calc(23px + var(--store-top-height))}}
 /* The normal row always retains its measured height, even after it disappears.
    It slides under the top toolbar instead of changing layout at the endpoint. */
 .tabs{
- position:relative;top:auto;touch-action:pan-y;
+ position:relative;top:auto;touch-action:pinch-zoom;
  opacity:calc(1 - var(--store-header-blend));
  clip-path:inset(clamp(0px,calc(var(--store-top-height) - var(--store-hero-height) + var(--store-hero-offset)),100%) 0 0 0);
 }
@@ -173,6 +172,15 @@ body.store-header-compact-controls:not(.store-search-mode) .store-compact-tabs,
 body.store-header-compact-controls:not(.store-search-mode) .store-compact-search{pointer-events:auto}
 body.store-header-condensed .tabs{visibility:hidden;pointer-events:none}
 body.store-header-condensed .hero{visibility:hidden;pointer-events:none}
+/* A vertical gesture is reserved before the browser latches native scrolling.
+   Native lists resume only when the compact header and a nonzero scrollTop agree.
+   Horizontal rails are their own scroll containers; preserve native pan-x. */
+body:not(.store-header-native-list) #storeContent,
+body:not(.store-header-native-list) #storeContent>.panel{touch-action:pinch-zoom}
+#storeContent .store-filter-dock,
+#s8CartLauncher,#imamstoreBackToTop{touch-action:pinch-zoom}
+#storeContent :is(.store-vouchers,.chips,.sortbar,[data-horizontal-scroll],.store-category-rail,.flash-sale-rail){touch-action:pan-x pinch-zoom}
+#storeContent #whOriginDropdown{touch-action:auto}
 body.store-search-mode .top-inner>.search{
  opacity:1;pointer-events:auto;background:var(--ist-subtle,#f4f5f4);color:var(--ist-text,#202020);
 }
