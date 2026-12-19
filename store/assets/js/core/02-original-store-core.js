@@ -157,92 +157,224 @@ let products=[],sort='populer',query='',tab='toko';
 window.imamstoreV29=Object.freeze({products:()=>products});
 let storeCategories=[],activeStoreCategory='',activeBrand='';
 $('year').textContent=new Date().getFullYear();
-// HEADER GLOBAL: satu status untuk Toko, Produk, Kategori.
-// scrollTop masing-masing panel dan mesin swipe horizontal tetap native/asli.
+// R82.1: one shared vertical header, with continuous geometry and scroll handoff.
 (function(){
  const root=$('storeContent'),hero=document.querySelector('.hero'),top=document.querySelector('.top');
+ const normal=document.querySelector('.tabs'),compact=document.querySelector('.store-compact-tabs');
+ const search=$('search'),searchBox=search.closest('.search'),clear=$('clearSearch'),compactSearch=$('compactSearch');
+ const host=root.parentElement,docStyle=document.documentElement.style;
  const panels={toko:$('panel-toko'),produk:$('panel-produk'),kategori:$('panel-kategori'),favorit:$('panel-favorit')};
- let headerOffset=0,raf=0,gesture=null,searchMode=false;
- const headerMax=()=>hero.offsetHeight;
- function fit(){
-  const vp=window.visualViewport;
-  const bottom=vp?vp.offsetTop+vp.height:window.innerHeight;
-  root.style.height=Math.max(160,Math.floor(bottom-root.getBoundingClientRect().top-8))+'px';
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ const excluded='input,textarea,select,[contenteditable],.store-vouchers,.chips,.sortbar,[data-horizontal-scroll],#whOriginDropdown';
+ let offset=0,travel=0,expanded=0,viewport=0,toolbar=60;
+ let measureFrame=0,dragFrame=0,motionFrame=0,wheelTimer=0,blurTimer=0;
+ let gesture=null,pending=0,pendingPanel=null,searchMode=false,ready=false;
+ let paintedOffset=NaN,paintedHeight=NaN,paintedBlend=NaN,paintedProgress=NaN,controlState='';
+ function control(compactMode){
+  const mode=(compactMode?'compact':'normal')+(searchMode?':search':'');
+  if(mode===controlState)return;
+  controlState=mode;
+  document.body.classList.toggle('store-header-compact-controls',compactMode);
+  document.body.classList.toggle('store-search-mode',searchMode);
+  // Only the usable copy of the controls is reachable by touch or keyboard.
+  normal.inert=compactMode;
+  compact.inert=!compactMode||searchMode;
+  compactSearch.inert=!compactMode||searchMode;
+  searchBox.inert=compactMode&&!searchMode;
+  clear.inert=compactMode&&!searchMode;
  }
  function paint(){
-  raf=0;
-  headerOffset=Math.max(0,Math.min(headerMax(),headerOffset));
-  hero.style.setProperty('--store-hero-offset',headerOffset+'px');
-  document.documentElement.style.setProperty('--store-header-progress',String(headerMax()?headerOffset/headerMax():0));
-  document.body.classList.toggle('store-header-condensed',headerOffset>=headerMax()-1);
-  document.body.classList.toggle('store-search-mode',searchMode);
-  document.documentElement.style.setProperty('--store-top-height',top.offsetHeight+'px');
-  fit();
+  offset=clamp(offset,0,travel);
+  const span=Math.min(travel,Math.max(56,toolbar));
+  const x=span?clamp((offset-(travel-span))/span,0,1):0;
+  const blend=x*x*(3-2*x);
+  // A single layout update: no style-write/getBoundingClientRect loop per frame.
+  if(offset!==paintedOffset){
+   docStyle.setProperty('--store-hero-offset',offset+'px');
+   paintedOffset=offset;
+  }
+  const progress=travel?offset/travel:0;
+  if(progress!==paintedProgress){docStyle.setProperty('--store-header-progress',String(progress));paintedProgress=progress}
+  if(blend!==paintedBlend){
+   docStyle.setProperty('--store-header-blend',String(blend));
+   paintedBlend=blend;
+  }
+  const height=Math.max(160,Math.floor(viewport-expanded+offset-8));
+  if(height!==paintedHeight){root.style.height=height+'px';paintedHeight=height}
+  document.body.classList.toggle('store-header-condensed',travel>0&&offset>=travel-.01);
+  control(blend>=.5);
  }
- function schedule(){if(!raf)raf=requestAnimationFrame(paint)}
- function shift(delta){
-  const old=headerOffset;
-  headerOffset=Math.max(0,Math.min(headerMax(),old+delta));
-  if(Math.abs(headerOffset-old)>.01)schedule();
-  return headerOffset-old;
+ function measure(){
+  measureFrame=0;
+  const oldTravel=travel,oldOffset=offset;
+  toolbar=top.offsetHeight||60;
+  // Hero already overlaps the toolbar. The expanded content begins after
+  // hero + normal tab row; collapsed content begins directly below the toolbar.
+  const heroHeight=hero.offsetHeight;
+  expanded=heroHeight+normal.offsetHeight;
+  travel=Math.max(0,expanded-toolbar);
+  if(!ready||oldTravel<=0)offset=0;
+  else if(oldOffset>=oldTravel-.01)offset=travel;
+  else offset=clamp(oldOffset,0,travel);
+  const vp=window.visualViewport;
+  viewport=vp?vp.offsetTop+vp.height:window.innerHeight;
+  docStyle.setProperty('--store-top-height',toolbar+'px');
+  docStyle.setProperty('--store-hero-height',heroHeight+'px');
+  ready=true;paint();
  }
- // Tangkap hanya gestur VERTIKAL untuk transisi header.
- // Gestur horizontal diteruskan tanpa perubahan ke swipe engine yang sudah ada.
- const excluded='input,textarea,select,[contenteditable="true"],.store-vouchers,.chips,.sortbar,[data-horizontal-scroll]';
- root.addEventListener('touchstart',e=>{
-  if(e.touches.length!==1||e.target.closest(excluded)){gesture=null;return}
-  const t=e.touches[0];
-  gesture={x:t.clientX,y:t.clientY,axis:null,headerGesture:false};
+ function scheduleMeasure(){if(!measureFrame)measureFrame=requestAnimationFrame(measure)}
+ function stopMotion(){
+  if(motionFrame)cancelAnimationFrame(motionFrame);
+  motionFrame=0;
+  if(wheelTimer)clearTimeout(wheelTimer);
+  wheelTimer=0;
+ }
+ function flush(){
+  if(dragFrame)cancelAnimationFrame(dragFrame);
+  dragFrame=0;
+  const delta=pending,panel=pendingPanel;
+  pending=0;pendingPanel=null;
+  if(panel&&delta)consume(panel,delta);
+ }
+ // One delta budget across the header and panel. No discarded remainder when
+ // a long upward drag reaches the compact header, nor on direction reversal.
+ function consume(panel,delta){
+  if(!delta||!Number.isFinite(delta))return 0;
+  let moved=0;
+  if(delta>0){
+   const part=Math.min(delta,Math.max(0,travel-offset));
+   if(part){offset+=part;paint();delta-=part;moved+=part}
+   if(delta>.001){
+    const before=panel.scrollTop;
+    panel.scrollTop=before+delta;
+    moved+=Math.max(0,panel.scrollTop-before);
+   }
+  }else{
+   const before=Math.max(0,panel.scrollTop),part=Math.min(before,-delta);
+   if(part){panel.scrollTop=before-part;const used=before-Math.max(0,panel.scrollTop);delta+=used;moved-=used}
+   if(delta<-.001&&offset>0){
+    const part=Math.min(-delta,offset);
+    offset-=part;paint();moved-=part;
+   }
+  }
+  return moved;
+ }
+ function queue(panel,delta){
+  if(pendingPanel&&pendingPanel!==panel)flush();
+  pendingPanel=panel;pending+=delta;
+  if(!dragFrame)dragFrame=requestAnimationFrame(()=>{dragFrame=0;flush()});
+ }
+ function snap(direction=0){
+  if(offset<=.01||offset>=travel-.01||!travel){offset=offset<=.01?0:travel;paint();return}
+  const close=direction>0||direction===0&&offset>=travel*.5;
+  const initialTarget=close?travel:0;
+  if(reduced.matches){offset=initialTarget;paint();return}
+  const start=offset,started=performance.now(),duration=clamp(150+Math.abs(initialTarget-start)*.35,150,230);
+  function frame(now){
+   motionFrame=0;
+   const t=clamp((now-started)/duration,0,1);
+   const target=close?travel:0;
+   offset=clamp(start+(target-start)*(1-Math.pow(1-t,3)),0,travel);paint();
+   if(t<1)motionFrame=requestAnimationFrame(frame);
+  }
+  motionFrame=requestAnimationFrame(frame);
+ }
+ function settle(panel,velocity){
+  const direction=Math.abs(velocity)>=.28?Math.sign(velocity):0;
+  if(reduced.matches||Math.abs(velocity)<.10){snap(direction);return}
+  let last=performance.now(),elapsed=0,v=clamp(velocity,-2.6,2.6);
+  function frame(now){
+   motionFrame=0;
+   const dt=clamp(now-last,1,32);last=now;elapsed+=dt;
+   const distance=v*dt,moved=consume(panel,distance);
+   v*=Math.exp(-dt/160);
+   if(elapsed<650&&Math.abs(v)>.045&&Math.abs(moved)>.01)motionFrame=requestAnimationFrame(frame);
+   else snap(direction);
+  }
+  motionFrame=requestAnimationFrame(frame);
+ }
+ function eligible(target){
+  return (root.contains(target)||hero.contains(target)||normal.contains(target))&&!target.closest(excluded);
+ }
+ function canOwn(panel,delta){
+  if(delta>0)return offset<travel-.01;
+  if(delta<0)return offset>.01&&panel.scrollTop<=Math.max(2,-delta);
+  return false;
+ }
+ host.addEventListener('touchstart',e=>{
+  // Stop only our own animation; native scrolling stays native.
+  if(e.touches.length!==1){const wasOwned=gesture?.owned;flush();gesture=null;if(wasOwned)snap();return}
+  if(!eligible(e.target))return;
+  flush();stopMotion();gesture=null;
+  const p=e.touches[0],now=performance.now();
+  gesture={panel:panels[tab],x:p.clientX,y:p.clientY,lastY:p.clientY,lastTime:now,velocity:0,axis:null,owned:false};
  },{passive:true,capture:true});
- root.addEventListener('touchmove',e=>{
-  const g=gesture;if(!g||e.touches.length!==1)return;
-  const t=e.touches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
+ host.addEventListener('touchmove',e=>{
+  const g=gesture;
+  if(!g)return;
+  if(e.touches.length!==1){flush();gesture=null;if(g.owned)snap();return}
+  const p=e.touches[0],dx=p.clientX-g.x,dy=p.clientY-g.y,now=performance.now();
   if(!g.axis){
-   if(Math.hypot(dx,dy)<8)return;
-   g.axis=Math.abs(dy)>Math.abs(dx)*1.12?'y':'x';
+   if(Math.hypot(dx,dy)<5)return;
+   if(Math.abs(dx)>Math.abs(dy)*1.12){gesture=null;snap();return}
+   if(Math.abs(dy)<=Math.abs(dx)*1.12&&Math.hypot(dx,dy)<18)return;
+   if(Math.abs(dy)<=Math.abs(dx)){gesture=null;snap();return}
+   g.axis='y';
   }
-  if(g.axis!=='y')return;
-  const panel=panels[tab],delta=-dy;
-  // Header hanya bereaksi ketika panel aktif benar-benar di posisi awal.
-  // Saat daftar masih bergulir, gerakan ke atas/bawah sepenuhnya native.
-  const atTop=panel.scrollTop<=2;
-  const canClose=delta>0&&headerOffset<headerMax()-1&&atTop;
-  const canOpen=delta<0&&headerOffset>0&&atTop;
-  if(g.headerGesture||canClose||canOpen){
-   if(e.cancelable)e.preventDefault();
-   shift(delta);
-   g.headerGesture=true;
-  }
-  // Perbarui titik sentuh meski konten yang bergulir, agar tak terjadi loncatan.
-  g.x=t.clientX;g.y=t.clientY;
+  const delta=g.lastY-p.clientY,dt=now-g.lastTime;
+  g.lastY=p.clientY;g.lastTime=now;
+  if(dt>0&&dt<120)g.velocity=.25*g.velocity+.75*clamp(delta/dt,-2.6,2.6);
+  else g.velocity=0;
+  // An already-latched native list scroll is never stolen by JS.
+  if(!g.owned&&(!canOwn(g.panel,delta)||!e.cancelable)){gesture=null;snap();return}
+  if(!e.cancelable){flush();gesture=null;if(g.owned)snap();return}
+  e.preventDefault();g.owned=true;queue(g.panel,delta);
  },{passive:false,capture:true});
- root.addEventListener('touchend',()=>{gesture=null},{passive:true,capture:true});
- root.addEventListener('touchcancel',()=>{gesture=null},{passive:true,capture:true});
- root.addEventListener('wheel',e=>{
-  const delta=e.deltaY;
-  const panel=panels[tab];
-  const atTop=panel.scrollTop<=2;
-  if(atTop&&((delta>0&&headerOffset<headerMax()-1)||(delta<0&&headerOffset>0))){
-   if(e.cancelable)e.preventDefault();
-   shift(delta);
+ function end(e,canceled=false){
+  const g=gesture;gesture=null;
+  if(!g)return;
+  if(!g.owned){snap();return}
+  // Account for the final changedTouch position if no final touchmove came in.
+  if(!canceled&&e.changedTouches?.length===1){
+   const diff=g.lastY-e.changedTouches[0].clientY;
+   if(Math.abs(diff)>.01)queue(g.panel,diff);
   }
- },{passive:false});
- // Pergantian tab TIDAK menyentuh headerOffset maupun scrollTop.
- window.storeSyncVerticalHeader=()=>{gesture=null;schedule()};
- window.storeResetVerticalHeader=()=>{
-  gesture=null;
-  headerOffset=0;
-  paint();
- };
- window.addEventListener('resize',schedule,{passive:true});
- window.addEventListener('orientationchange',schedule,{passive:true});
- if(window.visualViewport)window.visualViewport.addEventListener('resize',schedule,{passive:true});
- $('compactSearch').addEventListener('click',()=>{searchMode=true;schedule();$('search').focus()});
- $('search').addEventListener('blur',()=>{
-  if(!searchMode)return;
-  setTimeout(()=>{if(document.activeElement!==$('search')){searchMode=false;schedule()}},100);
+  flush();
+  if(canceled)snap();
+  else settle(g.panel,performance.now()-g.lastTime<100?g.velocity:0);
+ }
+ host.addEventListener('touchend',e=>end(e),{passive:true,capture:true});
+ host.addEventListener('touchcancel',e=>end(e,true),{passive:true,capture:true});
+ host.addEventListener('wheel',e=>{
+  if(!eligible(e.target)||Math.abs(e.deltaX)>Math.abs(e.deltaY)||e.ctrlKey)return;
+  const panel=panels[tab],delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?Math.max(1,panel.clientHeight):1);
+  const crossesTop=delta<0&&offset>.01&&-delta>=Math.max(0,panel.scrollTop);
+  if(!e.cancelable||!(canOwn(panel,delta)||crossesTop))return;
+  e.preventDefault();stopMotion();consume(panel,delta);
+  wheelTimer=setTimeout(()=>{wheelTimer=0;snap()},110);
+ },{passive:false,capture:true});
+ // Switching horizontally keeps the global header and each native scrollTop.
+ window.storeSyncVerticalHeader=()=>{flush();gesture=null;stopMotion();snap();scheduleMeasure()};
+ window.storeResetVerticalHeader=()=>{flush();gesture=null;stopMotion();offset=0;paint();scheduleMeasure()};
+ window.addEventListener('resize',scheduleMeasure,{passive:true});
+ window.addEventListener('orientationchange',scheduleMeasure,{passive:true});
+ if(window.visualViewport)window.visualViewport.addEventListener('resize',scheduleMeasure,{passive:true});
+ if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(scheduleMeasure);
+  observer.observe(hero);observer.observe(top);observer.observe(normal);
+ }
+ function interrupt(){flush();gesture=null;stopMotion();snap()}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){flush();gesture=null;stopMotion();offset=offset>=travel*.5?travel:0;paint()}});
+ reduced.addEventListener?.('change',interrupt);
+ compactSearch.addEventListener('click',()=>{flush();stopMotion();searchMode=true;control(true);search.focus()});
+ search.addEventListener('focus',()=>{clearTimeout(blurTimer);searchMode=true;control(paintedBlend>=.5)});
+ search.addEventListener('blur',()=>{
+  clearTimeout(blurTimer);
+  blurTimer=setTimeout(()=>{if(document.activeElement!==search){searchMode=false;control(paintedBlend>=.5)}},100);
  });
- schedule();
+ // Initial synchronous measurement avoids a visible one-frame geometry jump.
+ measure();
 })();
 let voucherCatalogFlight=null;
 window.imamstoreRefreshVoucherCatalog=loadStoreVouchers;
