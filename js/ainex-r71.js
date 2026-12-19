@@ -448,11 +448,28 @@
       if(bridge?.ainexVerifiedCart!==true||cat?.phase!=='cms'||cat.fromCache!==false){notify('Katalog terbaru belum siap. Perbarui halaman sebelum menambah produk.');return null;}
       return bridge;
     };
+    const livePlan=(bridge,lines)=>{
+      const engine=window.imamstoreUnifiedPrice,identity=window.imamstoreVariantIdentity;
+      const clean=v=>String(v??'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');
+      const rev=[];
+      for(const x of lines){
+        const p=bridge.getProduct?.(x.id),v=p&&identity?.resolve(p,{variantId:x.variantId});
+        const q=v&&engine?.variantQuote?.(p,{variantId:v.variantId});
+        if(!p||!v||!q?.verified||q.price!==x.price||clean(p.nama??p.name??p.title)!==clean(x.name)||(v.variantId!=='default'&&clean(v.name)!==clean(x.variant)))return null;
+        const current=engine.productRevision(p,v.record),initial=initialRevision.get(x.id+'|'+x.variantId);
+        if(initial&&initial!==current)return null;rev.push(current);
+      }
+      return JSON.stringify(rev);
+    };
+    const initialRevision=new Map(groups.flat().map(x=>{const p=window.imamstoreCartBridge?.getProduct?.(x.id),v=p&&window.imamstoreVariantIdentity?.resolve(p,{variantId:x.variantId});return [x.id+'|'+x.variantId,p&&v?window.imamstoreUnifiedPrice?.productRevision?.(p,v.record):null]}));
+    let reviewedRevision=null;
     const open=button('Tinjau & tambah ke keranjang',()=>{
       if(terminal()||pending||submitting)return;
       const lines=chosen();
       if(!usable(lines)){notify('Lengkapi pilihan produk sesuai anggaran terlebih dahulu.');return;}
-      if(!ready())return;
+      const bridge=ready();if(!bridge)return;
+      reviewedRevision=livePlan(bridge,lines);
+      if(!reviewedRevision){notify('Informasi produk berubah. Minta AINEX memeriksa kembali.');return;}
       pending=lines.map(x=>Object.freeze({...x}));
       details.replaceChildren();
       for(const x of pending){
@@ -484,6 +501,7 @@
         closeReview();notify('Pilihan berubah. Periksa kembali produk.');return;
       }
       const bridge=ready();if(!bridge)return;
+      if(livePlan(bridge,lines)!==reviewedRevision){closeReview();notify('Informasi produk berubah. Minta AINEX memeriksa kembali.');return;}
       // Only this explicit second click can perform the existing verified native cart write.
       submitting=true;confirm.disabled=true;cancel.disabled=true;let result;
       try{

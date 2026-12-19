@@ -973,18 +973,30 @@ $('clearSearch').onclick=()=>{
    render();
    document.dispatchEvent(new Event('imamstore:catalog-updated'));
   },error=>console.warn('Kategori Store belum dapat dibaca:',error));
+  // R81: an incomplete cache is not permission to resurrect older product data.
+  let confirmedCmsIds=null;const removedCmsIds=new Set();
   db.collection('cms_products').onSnapshot({includeMetadataChanges:true},snapshot=>{
    if(snapshot.metadata?.hasPendingWrites)return;
    const prev=window.imamstoreDeepLinkCatalogState;
    if(prev?.phase==='cms'&&prev.fromCache===!!snapshot.metadata?.fromCache&&snapshot.docChanges().length===0)return;
+   if(snapshot.metadata?.fromCache&&confirmedCmsIds!==null){
+    window.imamstoreDeepLinkCatalogState={...prev,fromCache:true};
+    document.dispatchEvent(new Event('imamstore:catalog-updated'));return;
+   }
    const docs=new Map();
    snapshot.forEach(doc=>docs.set(doc.id,doc.data()));
+   if(!snapshot.metadata?.fromCache){
+    const nextIds=new Set([...docs].map(([id,v])=>String(v?.id??id)));
+    if(confirmedCmsIds)for(const id of confirmedCmsIds)if(!nextIds.has(id))removedCmsIds.add(id);
+    for(const id of nextIds)removedCmsIds.delete(id);
+    confirmedCmsIds=nextIds;
+   }
    const seedIds=new Set(seed.map(p=>String(p.id)));
    catalogHealth.cms=docs.size;
    catalogHealth.cmsNew=[...docs].filter(([id,v])=>v&&active(v)&&!seedIds.has(String(v.id??id))).length;
    catalogHealth.cmsError='';
    catalogHealth.updatedAt=new Date().toISOString();
-   products=merge(seed,docs);
+   products=merge(seed,docs).filter(p=>!removedCmsIds.has(String(p.id)));
    catalogHealth.visible=products.length;
    render();
    window.imamstoreDeepLinkCatalogState={phase:'cms',ids:products.map(p=>String(p.id)),fromCache:!!snapshot.metadata?.fromCache,explicitVariantIds:[...docs].filter(([id,v])=>v&&String(v.id??id)===id&&Array.isArray(v.varian)&&v.varian.length>0).map(([id])=>id)};

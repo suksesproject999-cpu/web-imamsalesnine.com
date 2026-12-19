@@ -1,7 +1,7 @@
 
 (()=>{'use strict';
 const host=document.getElementById('imamstoreLiveOriginalDetail');
-let allProducts=[],currentProduct=null,currentPage='store',selectedVariant='Default',selectedQty=1,stickyClosed=false,lastCategory='';
+let allProducts=[],currentProduct=null,currentPage='store',selectedVariant='Default',selectedQty=1,stickyClosed=false,lastCategory='',invalidDetailSelection=false;
 const noOp=()=>{};
 const photoAttr=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mediaLabel=(p,variant='',index=0)=>[globalThis.ImamStoreProductCopy?.(p)?.heading||p?.nama||'Produk ImamStore',variant,index?'Foto '+(index+1):'Foto utama'].filter(Boolean).join(' — ');
@@ -266,7 +266,7 @@ function syncVariantUrl(p){
 function syncDetailVariantLabel(p){
  const info=window.imamstoreVariantIdentity?.stockInfo(p,selectedVariant,[]);
  const badge=host.querySelector('[data-detail-stock]');if(badge)badge.textContent=info?.known?(info.stock>0?'Ready':'Habis'):(window.imamstoreProductSharePreview?.serverStockLabel?.(p)||'Stok belum tersedia');
- const node=host.querySelector('[data-detail-variant-label]');if(node){node.hidden=!variantOptions(p).length;node.textContent=node.hidden?'':'Varian: '+selectedVariant;}
+ const node=host.querySelector('[data-detail-variant-label]');if(node){node.hidden=!invalidDetailSelection&&!variantOptions(p).length;node.textContent=node.hidden?'':invalidDetailSelection?'Varian berubah. Pilih kembali.':'Varian: '+selectedVariant;}
 }
 function resolveDetailFirstPrice(product,variant){
  let source=window.imamstoreActiveProduct;
@@ -335,7 +335,7 @@ Promise.resolve()
 
 // Selalu sinkronkan varian terpilih dengan data yang sudah dinormalisasi.
 selectedVariant = options.variantName || (options.preserveVariant && product.varian?.includes(selectedVariant) ? selectedVariant : (product.varian?.[0] || "Default"));
-selectedQty = 1;
+selectedQty = 1;invalidDetailSelection=false;
 // Render harga varian dari katalog asli, bukan harga induk yang bisa kosong.
 const detailFirstQuote=resolveDetailFirstPrice(product,selectedVariant);
 
@@ -780,7 +780,7 @@ document.addEventListener('imamstore:variant-selected',e=>{
  if(!p||!host.classList.contains('open')||String(p.id)!==id||['editCart','editCheckout'].includes(e.detail?.source))return;
  const options=variantOptions(p),matched=options.find(name=>normalizeSkuPhotoLabel(name)===normalizeSkuPhotoLabel(value));
  if(options.length&&!matched)return;
- selectedVariant=matched||value||'Default';
+ selectedVariant=matched||value||'Default';invalidDetailSelection=false;
  galleryVariantFocus=selectedVariant;
  const field=host.querySelector('#varian');if(field)field.value=selectedVariant;
  // Pilihan SKU merupakan aksi eksplisit: tampilkan fotonya sebagai foto pertama.
@@ -864,8 +864,8 @@ function updateOriginalSticky(){
  const raw=p.harga;const price=Number(typeof raw==='object'?(raw.promo||raw.normal):raw)||0;
  host.querySelectorAll('#stickyName').forEach(x=>x.textContent=p.nama||'');
  host.querySelectorAll('#stickyVariant').forEach(x=>x.textContent=selectedVariant);
- const quoted=window.imamstoreUnifiedPrice?.variantQuote?.(p,selectedVariant);const effective=quoted?.verified?quoted.price:price;
- host.querySelectorAll('#stickyTotal,.sticky-price-copy').forEach(x=>x.textContent=formatRupiah(effective*selectedQty));
+ const quoted=invalidDetailSelection?null:window.imamstoreUnifiedPrice?.variantQuote?.(p,selectedVariant);const effective=quoted?.verified?quoted.price:price;
+ host.querySelectorAll('#stickyTotal,.sticky-price-copy').forEach(x=>x.textContent=invalidDetailSelection?'Pilih varian':formatRupiah(effective*selectedQty));
  const im=host.querySelector('#stickyImage');const selectedPhoto=purchaseVariantPhotos(p,selectedVariant)[0]||p.gambar;if(im&&selectedPhoto)im.src=imageOf(selectedPhoto);
  host.querySelectorAll('#stickyQty').forEach(x=>x.textContent=selectedQty);
 }
@@ -929,16 +929,34 @@ function reconcileDetailVariantFromCms(product){
    tanpa me-render ulang showProduct (mencegah view/toast dobel). */
 function syncOpenDetailGalleryFromCms(){
  if(!host.classList.contains('open'))return;
+ if(window.imamstoreDeepLinkCatalogState?.phase!=='cms'||window.imamstoreDeepLinkCatalogState?.fromCache!==false)return;
  const id=String(currentProduct?.id??'');
  if(!id||new URLSearchParams(location.search).get('product')!==id)return;
  let all=[];try{all=window.imamstoreV29?.products?.()||products||[]}catch{}
  const raw=Array.isArray(all)?all.find(p=>String(p.id)===id):null;
  if(!raw||window.imamstoreProductSharePreview&&!window.imamstoreProductSharePreview.isVisible(raw)){closePurchase();close();return;}
  const data=adapt(raw);
- currentProduct.gambar=data.gambar;
- currentProduct.gallery=data.gallery;
- currentProduct.aplikasi=data.aplikasi;
+ const prior=window.imamstoreActiveProduct;
+ const priorIdentity=window.imamstoreVariantIdentity?.resolve(prior,selectedVariant);
+ const freshIdentity=priorIdentity&&window.imamstoreVariantIdentity?.resolve(raw,{variantId:priorIdentity.variantId});
+ const changed=JSON.stringify([currentProduct.nama,currentProduct.brand,currentProduct.deskripsi,currentProduct.spesifikasi,currentProduct.garansi,currentProduct.aplikasi])!==JSON.stringify([data.nama,data.brand,data.deskripsi,data.spesifikasi,data.garansi,data.aplikasi]);
+ currentProduct=data;allProducts=all.map(adapt);
+ if(changed){
+  const heading=host.querySelector('.product-title h1');
+  if(heading){const copy=globalThis.ImamStoreProductCopy(raw);heading.replaceChildren();if(copy.prefix)heading.append(copy.prefix+' ');if(copy.brand){const brand=document.createElement('span');brand.className='nine-inline-brand';brand.textContent=copy.brand;heading.append(brand,' ')}heading.append(copy.name)}
+  const description=host.querySelector('#nineDescription');if(description)description.textContent=data.deskripsi||'Belum ada deskripsi.';
+  const warranty=host.querySelector('.product-highlights .fa-shield-halved')?.parentElement?.querySelector('small');if(warranty)warranty.textContent=data.garansi?.lama||'Garansi';
+  const specs=host.querySelector('[data-r601-pane="spec"]');
+  if(specs){specs.replaceChildren();for(const [k,v] of Object.entries(data.spesifikasi||{})){const row=document.createElement('div');row.className='nine-spec-item';const label=document.createElement('span'),value=document.createElement('strong');label.textContent=k.replace(/_/g,' ');value.textContent=v==null||v===''?'—':typeof v==='object'?Object.values(v).filter(x=>x!=null&&x!=='').join(', '):String(v);row.append(label,value);specs.append(row)}if(!specs.children.length)specs.textContent='Spesifikasi belum tersedia.'}
+ }
  r59FitSync(currentProduct);
+ if(freshIdentity&&freshIdentity.name!==selectedVariant){selectedVariant=freshIdentity.name;galleryVariantFocus=freshIdentity.name;const field=host.querySelector('#varian');if(field)field.value=selectedVariant}
+ // An established SKU removed/replaced: require selection instead of silently choosing another.
+ if(String(window.imamstoreActiveProduct?.id??'')===id)window.imamstoreActiveProduct=raw;
+ if(invalidDetailSelection||priorIdentity&&!freshIdentity&&window.imamstoreDeepLinkCatalogState?.phase==='cms'&&window.imamstoreDeepLinkCatalogState.fromCache===false&&priorIdentity.variantId!=='default'){
+  invalidDetailSelection=true;selectedVariant='';galleryVariantFocus=null;const field=host.querySelector('#varian');if(field)field.value='';
+  syncSelectedVariantGallery(null,true);syncDetailVariantLabel(raw);updateOriginalSticky();return;
+ }
  if(String(window.imamstoreActiveProduct?.id??'')===id)window.imamstoreActiveProduct=raw;
  // Sebelum sinkron harga yang sudah ada berjalan, pastikan varian yang dipilih
  // memang ada pada katalog CMS terbaru. Tidak menambah fetch/listener/timer.

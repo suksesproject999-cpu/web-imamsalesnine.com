@@ -382,7 +382,7 @@ const voucherQuoteLastChoice={cart:null,checkout:null};
 const voucherQuoteSlots=['product','store','shipping'];
 const voucherOwner=()=>String(window.firebase?.auth?.()?.currentUser?.uid||'');
 const voucherLines=scope=>(scope==='checkout'?checkoutLines():selected())||[];
-const voucherLinesKey=scope=>JSON.stringify(voucherLines(scope).map(x=>[x.id,x.variantId,x.key,x.qty,x.harga]));
+const voucherLinesKey=scope=>JSON.stringify(voucherLines(scope).map(x=>[x.id,x.variantId,x.key,x.qty,x.harga,x.catalogRevision,x.catalogIssue]));
 // Normalized catalogue objects have fixed key order. Include every policy
 // field, not only the permanent voucher ID, in asynchronous identity checks.
 const voucherPolicyKey=v=>v?JSON.stringify(v):'';
@@ -824,6 +824,15 @@ for(const id of ['refCartVoucher','refCheckoutVoucher']){const el=$(id);if(el)el
 // Voucher notices stay inside the voucher sheet; global dialogs remain unchanged.
 const cart=$('s5CartItems');if(cart){new MutationObserver(()=>queueMicrotask(sync)).observe(cart,{childList:true});}
 window.addEventListener('storage',sync);document.addEventListener('imamstore:open-product',()=>queueMicrotask(sync));document.addEventListener('imamstore:cart-changed',sync);
+document.addEventListener('imamstore:product-lines-reconciled',e=>{
+ for(const scope of ['cart','checkout']){
+  if(!e.detail?.[scope])continue;
+  cancelVoucherQuote(scope);clearVerified(scope);
+  reconcileVoucher(scope,voucherLines(scope));
+  if(voucherQuoteSlots.some(slot=>voucherState[scope][slot]))scheduleVoucherQuote(scope,null,true);
+ }
+ sync();publishQuote();
+});
 window.imamstoreV43=Object.freeze({
  isSelected,selected,openVoucher,sync,cartVoucherSelection:()=>({...voucherState.cart}),
  getVoucher:()=>checkoutActive()?checkoutTotals().voucher:cartTotals().voucher,

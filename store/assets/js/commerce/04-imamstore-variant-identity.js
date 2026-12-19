@@ -9,7 +9,12 @@
  const stable=(p,v)=>id(v)||'legacy-'+encodeURIComponent(norm(label(v)));
  function resolve(p,selected){
   const values=entries(p);
-  if(!values.length)return {variantId:'default',name:'Default',record:null,key:String(p?.id)+'|Default'};
+  if(!values.length){
+   const request=String(selected?.variantId||'').trim();
+   const text=typeof selected==='string'?selected:String(selected?.varian??selected?.name??'');
+   if(request&&request!=='default'||selected?.sku||(!request&&text&&!['default','standard','standar'].includes(norm(text))))return null;
+   return {variantId:'default',name:'Default',record:null,key:String(p?.id)+'|Default'};
+  }
   const selector=selected&&typeof selected==='object'?selected:{};
   const requestedId=String(selector.variantId||'').trim();
   const requestedSku=String(selector.sku||'').trim();
@@ -30,10 +35,10 @@
  function forLine(p,line){
   if(!line||!p)return null;
   // Identitas permanen lebih kuat daripada label snapshot dan tetap valid setelah rename.
-  const fromId=line.variantId?resolve(p,{variantId:line.variantId}):null;
-  if(fromId)return fromId;
-  const fromName=resolve(p,{varian:line.varian});
-  return fromName||null;
+  if(line.variantId)return resolve(p,{variantId:line.variantId});
+  const key=String(line.key||''),prefix=String(p.id)+'|v:';
+  if(key.startsWith(prefix))return resolve(p,{variantId:key.slice(prefix.length)});
+  return resolve(p,{varian:line.varian});
  }
  function cartKey(p,selected){return resolve(p,selected)?.key||''}
  // Shared stock contract for Add to Cart, Buy Now, cart editing and checkout UI.

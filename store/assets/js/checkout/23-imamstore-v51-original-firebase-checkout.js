@@ -4,6 +4,7 @@
 const $=id=>document.getElementById(id),button=$('refPlaceOrder'),note=$('refCheckoutWarning');if(!button)return;
 const KEY='imamstore_cart_stage5';let busy=false,committed=false,pendingOrderId=null,lastAttemptMeta=null,pendingSecureCreate=null;
 let voucherSyncBusy=false;
+window.imamstoreCheckoutCatalogLocked=()=>Boolean(pendingSecureCreate||committed);
 const money=n=>'Rp '+Math.round(Number(n)||0).toLocaleString('id-ID');
 const read=(key,def)=>{try{return JSON.parse(localStorage.getItem(key)||'null')??def}catch{return def}};
 const popup=(icon,title,text)=>window.Swal?.fire?window.Swal.fire({icon,title,text,confirmButtonColor:'var(--ist-accent,#8cc63f)',width:'min(90vw,410px)'}):Promise.resolve((note.textContent=title+' — '+text));
@@ -273,12 +274,12 @@ const offerCourier=o=>{const legs=o?.parcels; if(!Array.isArray(legs)||!legs.len
 const shippingSignature=()=>stableJson({
  userUid:firebase?.auth?.()?.currentUser?.uid||'',
  warehouseId:warehouseSelected(),
- lines:selected().map(x=>({key:String(x.key||''),id:String(x.id||''),variantId:String(x.variantId||''),variant:String(x.varian||''),qty:Number(x.qty),price:Number(x.harga)})),
+ lines:selected().map(x=>({key:String(x.key||''),id:String(x.id||''),variantId:String(x.variantId||''),variant:String(x.varian||''),qty:Number(x.qty),price:Number(x.harga),catalog:(()=>{const d=window.imamstoreUnifiedPrice?.inspectLine?.(x,selected());return d?[d.revision||'',d.issue||'',d.price||0,d.variantId||'']:[]})()})),
  address:(()=>{const a=address();return a?{postal:String(a.postal||a.kodepos||''),full:String(a.full||''),phone:String(a.phone||a.wa||'')}:null})(),
  vouchers:(()=>{const v=window.imamstoreV43?.getVouchers?.()||{};return {product:v.product||null,store:v.store||null,shipping:v.shipping||null};})(),
  pricing:(()=>{const p=$('s5Draft')?.classList.contains('open')?window.imamstoreV43?.checkoutTotals?.():window.imamstoreV43?.cartTotals?.();return {subtotal:p?.subtotal,productDiscount:p?.productDiscount,productVoucherDiscount:p?.productVoucherDiscount,storeVoucherDiscount:p?.storeVoucherDiscount,shippingPotential:p?.shippingPotential};})()
 });
-const shippingOfferReady=()=>secureTransport()&&shippingUi.mode==='official'&&
+const shippingOfferReady=()=>window.imamstoreUnifiedPrice?.confirmed?.()!==false&&secureTransport()&&shippingUi.mode==='official'&&
  !!shippingUi.option&&!!warehouseSelected()&&shippingUi.option.parcels?.length===1&&
  shippingUi.option.parcels[0]?.warehouseId===warehouseSelected()&&offerCourier(shippingUi.option)===courierSelected()&&!!shippingUi.quoteHash&&
  shippingUi.signature===shippingSignature()&&shippingUi.option.expiresAt>Date.now()+1000;
@@ -540,7 +541,9 @@ function collectCheckoutLines(lines){
   if(!Number.isSafeInteger(qty)||qty<1||qty>999){problems.push(name(x)+': jumlah tidak valid');continue}
   const variants=Array.isArray(p.varian)?p.varian:[];
   const identity=window.imamstoreVariantIdentity?.forLine(p,x),match=identity?.record;
-  if(variants.length&&!match){problems.push(name(x)+': varian berubah');continue}
+  if(!identity||variants.length&&!match){problems.push(name(x)+': varian berubah');continue}
+  const live=window.imamstoreUnifiedPrice?.inspectLine?.(x,lines);
+  if(live?.issue){problems.push(name(x)+': '+live.issue);continue}
   const rawStock=(match&&typeof match==='object'?(match.stok??match.stock):null)??p.stok??p.stock;
   const parsedStock=typeof rawStock==='object'&&rawStock!==null?(rawStock.jumlah??rawStock.qty??rawStock.stock??rawStock.quantity):rawStock;
   const stock=parsedStock==null?NaN:Number(parsedStock);
@@ -581,6 +584,7 @@ function renderShippingOffers(rates,signature,quote){
 let lastAutoAttempt='';let autoTimer=0;
 async function checkShipping(forceRefresh=false){
  if(shippingUi.loading||busy||voucherSyncBusy||committed)return;
+ if(!pendingSecureCreate){window.imamstoreUnifiedPrice?.syncProductLines?.();if(window.imamstoreUnifiedPrice?.confirmed?.()===false){shippingMessage('Katalog belum tersinkron. Periksa koneksi.','warning');return}}
  if(!pendingSecureCreate){
   const fresh=await refreshCheckoutVouchers();
   if(!fresh.ok){shippingMessage('Voucher belum dapat diperiksa. Coba lagi.','warning');return}
@@ -1160,6 +1164,10 @@ function confirmWhatsAppFallback(html,url,openOrders){
 }
 async function ranking(ids){try{if(typeof window.updateTopSellingRanking==='function')return void window.updateTopSellingRanking(ids);const store=db();if(!store)return;const snaps=await Promise.all(ids.map(async id=>{const s=await store.collection('statistik_produk').doc(id).get();return {id,sold:Number(s.data()?.terjual)||0}}));snaps.sort((a,b)=>b.sold-a.sold);await store.collection('marketplace_config').doc('top_selling').set({productIds:snaps.slice(0,15).map(x=>Number.isNaN(Number(x.id))?x.id:Number(x.id)),limit:15,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true})}catch(e){console.warn('Ranking best effort',e)}}
 async function submit(){if(busy||voucherSyncBusy||committed)return;
+ if(!pendingSecureCreate){
+  window.imamstoreUnifiedPrice?.syncProductLines?.();
+  if(window.imamstoreUnifiedPrice?.confirmed?.()===false){await popup('warning','Katalog belum tersinkron','Periksa koneksi, lalu coba kembali. Pesanan belum dibuat.');return}
+ }
  // Login before checking shipping, terms or payment. Do not auto-create an order after login.
  if(loginRequired()){
   if(typeof window.nexaiRequireCustomerLogin!=='function'){
@@ -1406,6 +1414,15 @@ const quoteChanged=()=>{
  if(shippingUi.loading&&shippingUi.requestSignature!==shippingSignature())clearShipping('');
  queueCheckoutRefresh(true);
 };
+document.addEventListener('imamstore:product-lines-reconciled',e=>{
+ if(!e.detail?.checkout||!checkoutPanel?.classList.contains('open')||committed||pendingSecureCreate)return;
+ clearVoucherConsent();
+ invalidateQuoteRates('Informasi produk diperbarui. Periksa pesanan dan ongkir kembali.');
+ const note=$('nineVoucherReconcileNotice');
+ if(note){note.textContent='Informasi produk telah diperbarui. Periksa kembali pilihan, jumlah, voucher dan total pesanan.';note.hidden=false}
+ if(!busy&&!voucherSyncBusy)scheduleAutomaticQuote(true);
+});
+document.addEventListener('imamstore:catalog-updated',quoteChanged);
 document.addEventListener('imamstore:quote-refresh',quoteChanged);
 window.addEventListener('imamstore:quote-updated',quoteChanged);
 window.addEventListener('imamstore:voucher-policy-changed',e=>{

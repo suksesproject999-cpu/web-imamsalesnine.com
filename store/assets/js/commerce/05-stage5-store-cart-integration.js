@@ -14,7 +14,7 @@
  // Only products confirmed to have no real variants are eligible; other SKU keys stay distinct.
  function reconcileNoVariantRows(lines){
   const identity=window.imamstoreVariantIdentity;
-  if(!identity)return lines;
+  if(!identity||window.imamstoreDeepLinkCatalogState?.phase!=='cms'||window.imamstoreDeepLinkCatalogState?.fromCache!==false)return lines;
   const groups=new Map(),next=[],mappings=new Map();let changed=false;
   for(const line of lines){
    const p=liveProduct(line.id);
@@ -54,8 +54,8 @@
  const read=()=>{try{const v=JSON.parse(localStorage.getItem(STORAGE)||'[]');return Array.isArray(v)?reconcileNoVariantRows(v.filter(x=>x&&typeof x.id==='string'&&typeof x.key==='string'&&Number.isFinite(Number(x.qty))&&Number(x.qty)>0&&Number.isFinite(Number(x.harga))&&Number(x.harga)>0&&Number(x.qty)<=999).slice(0,200).map(x=>({...x,qty:Math.min(999,Math.floor(Number(x.qty))),harga:Number(x.harga)}))):[]}catch{return []}};
  const save=v=>{try{localStorage.setItem(STORAGE,JSON.stringify(v));return true}catch(e){console.warn('Cart storage unavailable',e);return false}};
  const text=(id,value)=>{el(id).textContent=String(value??'')};
- function row(x,editable){const wrap=document.createElement('div');wrap.className='s5-item';const img=document.createElement('img');img.src=safeUrl(x.gambar);img.alt='';const main=document.createElement('main'),name=document.createElement('h3');name.textContent=x.nama;main.append(name);const desc=document.createElement('p');desc.textContent=[x.varian,fmt(x.harga)].filter(Boolean).join(' · ');main.append(desc);const qty=document.createElement('div');qty.className='s5-qty';if(editable){const minus=document.createElement('button');minus.textContent='−';minus.setAttribute('aria-label','Kurangi jumlah');minus.onclick=()=>update(x.key,-1);qty.append(minus)}const label=document.createElement('span');label.textContent='Jumlah: '+x.qty;qty.append(label);if(editable){const plus=document.createElement('button');plus.textContent='+';plus.setAttribute('aria-label','Tambah jumlah');plus.onclick=()=>update(x.key,1);qty.append(plus)}main.append(qty);wrap.append(img,main);return wrap}
- function update(key,delta){const data=read(),x=data.find(i=>i.key===key);if(!x)return;const p=liveProduct(x.id);if(delta>0&&p){const identity=window.imamstoreVariantIdentity?.forLine(p,x);const info=stockInfo(p,identity?{variantId:identity.variantId}:x.varian,data);const stockWarning=cartStockProblem(info,info.inCart+delta);if(stockWarning){showCheckoutAvailabilityDialog([{...stockWarning,name:x.nama,variant:x.varian,key:x.key}]);return}}x.qty=Math.min(999,x.qty+delta);if(!save(data.filter(i=>i.qty>0)))console.warn('ImamStore: cart update not saved');renderCart();window.__nineSyncVisibleTotals?.();document.dispatchEvent(new CustomEvent('nine:cartchange',{detail:{source:'qty-change',id:x.id}}))}
+ function row(x,editable){const wrap=document.createElement('div');wrap.className='s5-item';const img=document.createElement('img');img.src=safeUrl(x.gambar);img.alt='';const main=document.createElement('main'),name=document.createElement('h3');name.textContent=x.nama;main.append(name);const desc=document.createElement('p');desc.textContent=[x.varian,fmt(x.harga)].filter(Boolean).join(' · ');main.append(desc);if(x.catalogIssue){const alert=document.createElement('p');alert.setAttribute('role','status');alert.textContent=x.catalogIssue;main.append(alert)}const qty=document.createElement('div');qty.className='s5-qty';if(editable){const minus=document.createElement('button');minus.textContent='−';minus.setAttribute('aria-label','Kurangi jumlah');minus.onclick=()=>update(x.key,-1);qty.append(minus)}const label=document.createElement('span');label.textContent='Jumlah: '+x.qty;qty.append(label);if(editable){const plus=document.createElement('button');plus.textContent='+';plus.setAttribute('aria-label','Tambah jumlah');plus.onclick=()=>update(x.key,1);qty.append(plus)}main.append(qty);wrap.append(img,main);return wrap}
+ function update(key,delta){const data=read(),x=data.find(i=>i.key===key);if(!x)return;const p=liveProduct(x.id);if(delta>0&&!p){window.imamstoreCartToast?.('Produk tidak tersedia lagi.');return}if(delta>0&&p){const identity=window.imamstoreVariantIdentity?.forLine(p,x);if(!identity){window.imamstoreCartToast?.('Pilih kembali varian produk.');return}const info=stockInfo(p,identity?{variantId:identity.variantId}:x.varian,data);const stockWarning=cartStockProblem(info,info.inCart+delta);if(stockWarning){showCheckoutAvailabilityDialog([{...stockWarning,name:x.nama,variant:x.varian,key:x.key}]);return}}x.qty=Math.min(999,x.qty+delta);if(!save(data.filter(i=>i.qty>0)))console.warn('ImamStore: cart update not saved');renderCart();window.__nineSyncVisibleTotals?.();document.dispatchEvent(new CustomEvent('nine:cartchange',{detail:{source:'qty-change',id:x.id}}))}
  function total(data){return fmt(data.reduce((a,x)=>a+(Number(x.harga)||0)*Math.max(1,Number(x.qty)||1),0))}
  function cartDeleteToast(count){
  const message=count===1?'Produk dihapus dari keranjang':count+' produk dihapus dari keranjang';
@@ -74,7 +74,7 @@
   select.checked=window.imamstoreV43?.isSelected?.(x.key)!==false;select.addEventListener('click',e=>e.stopPropagation());select.addEventListener('change',()=>{const key='imamstore_cart_selection_v43';let state={};try{state=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}state[String(x.key)]=select.checked;localStorage.setItem(key,JSON.stringify(state));window.imamstoreV43?.sync?.()});item.append(select);
   const img=document.createElement('img');img.src=safeUrl(x.gambar);img.alt='Foto '+x.nama;img.loading='lazy';
   const info=document.createElement('div');info.className='imam-cart-product-info';
-  const name=document.createElement('h3');name.textContent=x.nama;info.append(name);
+  const name=document.createElement('h3');name.textContent=x.nama;info.append(name);if(x.catalogIssue){const alert=document.createElement('small');alert.setAttribute('role','status');alert.textContent=x.catalogIssue;info.append(alert)}
   
   const priceEl=document.createElement('strong');priceEl.className='imam-cart-price';priceEl.textContent=fmt(x.harga);info.append(priceEl);
   const controls=document.createElement('div');controls.className='imam-cart-controls';
@@ -206,6 +206,7 @@
  /* R27: satu fungsi pembukaan checkout, tidak menunggu ongkir.
    Verifikasi harga/stok final tetap dilakukan oleh checkout-security di server. */
 function openDraft(lines){
+ window.imamstoreUnifiedPrice?.syncProductLines?.();
  draftOrigin=Array.isArray(lines)?'detail':'cart';
  const data=Array.isArray(lines)?lines:read().filter(x=>window.imamstoreV43?.isSelected?.(x.key)!==false);
  if(!data.length){window.imamstoreCartToast?.('Pilih produk untuk melanjutkan');return false;}
@@ -220,7 +221,7 @@ function openDraft(lines){
    const variants=Array.isArray(p.varian)?p.varian:[];
    const identity=window.imamstoreVariantIdentity?.forLine(p,line);
    const v=identity?.record;
-   if(variants.length&&!v){warnings.push({code:'variant',name:line.nama,key:line.key});continue;}
+   if(!identity||variants.length&&!v){warnings.push({code:'variant',name:line.nama,key:line.key});continue;}
    const info=stockInfo(p,identity||line.varian,data);
    const problem=cartStockProblem(info,info.inCart);
    if(problem){warnings.push({...problem,name:line.nama,key:line.key});continue;}
@@ -243,6 +244,8 @@ function openDraft(lines){
  try{window.imamstoreV43?.beginCheckout?.(draftOrigin)}catch(e){console.warn('[ImamStore] Mode checkout',e)}
  cartPanel.classList.remove('open');
  draft.classList.add('open');
+ window.imamstoreUnifiedPrice?.syncProductLines?.();
+ draftItems=window.__nexaiCheckoutLines;
  document.body.classList.add('stage4-detail-open');
  let notice=document.getElementById('nineVoucherReconcileNotice');
  if(!notice){notice=document.createElement('div');notice.id='nineVoucherReconcileNotice';
@@ -250,13 +253,14 @@ function openDraft(lines){
  notice.hidden=true;notice.textContent='';
  document.getElementById('imamR26CartPreflightNotice')?.remove();
  const target=el('s5DraftItems');
- target.replaceChildren();checked.forEach(x=>target.append(row(x,false)));
- text('s5DraftTotal','Subtotal: '+total(checked));
+ target.replaceChildren();draftItems.forEach(x=>target.append(row(x,false)));
+ text('s5DraftTotal','Subtotal: '+total(draftItems));
  try{window.imamstoreV43?.publishQuote?.()}catch(e){console.warn('[ImamStore] Pembaruan subtotal',e)}
  document.dispatchEvent(new Event('imamstore:quote-refresh'));
  return true;
 }
-document.addEventListener('imamstore:catalog-updated',()=>{const before=localStorage.getItem(STORAGE);const data=read();if(data.length&&before!==localStorage.getItem(STORAGE)){renderCart();window.imamstoreV43?.sync?.();window.imamstoreRefreshCartBadge?.()}});
+// R81: the existing unified pricing reconciler owns the catalog synchronization.
+ document.addEventListener('imamstore:catalog-updated',()=>window.imamstoreUnifiedPrice?.syncProductLines?.());
  document.addEventListener('imamstore:cart-line-updated',()=>{
   if(!cartPanel.classList.contains('open'))return;
   const data=read();

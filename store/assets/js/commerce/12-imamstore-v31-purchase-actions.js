@@ -11,7 +11,7 @@ const money=n=>'Rp'+Math.round(n).toLocaleString('id-ID');
 const safeQty=n=>Math.max(1,Math.min(999,Math.floor(Number(n)||1)));
 const readCart=()=>{try{return window.imamstoreCartBridge?.getLines?.()||JSON.parse(localStorage.getItem(CART)||'[]')||[]}catch{return []}};
 const modeTitle={cart:'Masukkan Keranjang',buy:'Lihat Ringkasan Pesanan',editCart:'Konfirmasi',editCheckout:'Konfirmasi'};
-const state={kind:null,productId:'',variant:'',qty:1,qtyInvalid:false,lineKey:'',checkoutLineId:'',checkoutIndex:-1,busy:false,submitError:'',submitStatus:'',returnFocus:null};
+const state={kind:null,productId:'',variant:'',variantId:'',qty:1,qtyInvalid:false,lineKey:'',checkoutLineId:'',checkoutIndex:-1,busy:false,submitError:'',submitStatus:'',returnFocus:null};
 const isOpen=()=>!sheet.hidden&&sheet.classList.contains('open')&&!!state.kind;
 const product=()=>state.productId?window.imamstoreCartBridge?.getProduct?.(state.productId)||null:null;
 const entries=p=>Array.isArray(p?.varian)?p.varian:[];
@@ -111,7 +111,8 @@ function resolve(){
  const p=product();if(!p)return {ok:false,error:'Data katalog produk belum siap. Muat ulang produk.'};
  if(p.active===false||p.aktif===false||p.deleted===true||p.status==='nonaktif')return {ok:false,p,error:'Produk tidak aktif'};
  const available=options(p);
- const name=available.find(x=>normalize(x)===normalize(state.variant));
+ const match=state.variantId?window.imamstoreVariantIdentity?.resolve(p,{variantId:state.variantId}):null;
+ const name=match&&available.find(x=>normalize(x)===normalize(match.name));
  if(!name)return {ok:false,p,error:'Pilihan varian sudah tidak tersedia'};
  const ident=window.imamstoreVariantIdentity?.resolve(p,name);
  if(entries(p).length&&(!ident||ident.variantId.startsWith('legacy-')))return {ok:false,p,error:'Varian belum memiliki Variant ID resmi. Hubungi admin toko.'};
@@ -129,13 +130,17 @@ function resolve(){
 function setText(id,str){const node=$(id);if(node&&node.textContent!==str)node.textContent=str}
 function render(){
  if(!isOpen())return;
- const r=resolve(),p=r.p||product(),q=r.quote;
+ const live=product(),match=live&&state.variantId?window.imamstoreVariantIdentity?.resolve(live,{variantId:state.variantId}):null;
+ if(match)state.variant=match.name;else if(state.variantId)state.variant='';
+ const r=resolve(),p=r.p||live,q=r.quote;
+ if(p)setText('imamstorePurchaseTitle',p.nama||'Produk');
  if(p){const fresh=options(p),shown=[...select.options].map(x=>x.value);
   if(fresh.length!==shown.length||fresh.some((x,i)=>x!==shown[i])){
    select.replaceChildren(...fresh.map(name=>new Option(name,name)));
    const hasSelected=fresh.find(x=>normalize(x)===normalize(state.variant));
-   if(hasSelected)select.value=hasSelected;else select.selectedIndex=-1;
+   if(hasSelected&&match)select.value=hasSelected;else select.selectedIndex=-1;
   }
+  if(match)select.value=match.name;else select.selectedIndex=-1;
  }
  setText('refPurchasePrice',r.unit>0?money(r.unit):'Harga belum tersedia');
  setText('refPurchaseNormal',r.ok&&Number(q?.normal)>r.unit?money(q.normal):'');
@@ -164,7 +169,7 @@ function choicesFor(p){
  select.replaceChildren();
  for(const name of options(p))select.add(new Option(name,name));
  select.value=state.variant;
- if(select.value!==state.variant){state.variant=select.value||options(p)[0];select.value=state.variant}
+ if(select.value!==state.variant)select.selectedIndex=-1;
 }
 function open(kind,id,variant,qty,key='',lineId='',checkoutIndex=-1){
  if(!id)return false;
@@ -173,7 +178,9 @@ function open(kind,id,variant,qty,key='',lineId='',checkoutIndex=-1){
  if(isOpen())close(false);
  state.kind=kind;state.productId=String(id);state.lineKey=String(key||'');state.checkoutLineId=String(lineId||'');state.checkoutIndex=checkoutIndex;
  const available=options(p);
- state.variant=available.find(x=>normalize(x)===normalize(variant))||available[0];
+ const preferred=available.find(x=>normalize(x)===normalize(variant));
+ state.variant=preferred||'';
+ state.variantId=preferred?window.imamstoreVariantIdentity?.resolve(p,preferred)?.variantId||'':'';
  state.qty=safeQty(qty);state.qtyInvalid=false;state.busy=false;state.submitError='';state.submitStatus='';state.returnFocus=document.activeElement;
  clearTimeout(photoTimeout);photoCache.token=(photoCache.token||0)+1;photoCache.key='';
  delete sheet.dataset.nineEditing;
@@ -202,8 +209,8 @@ function openEditor(index,source='cart'){
  const stableId=String(line.__checkoutLineId||'');
  const p=window.imamstoreCartBridge?.getProduct?.(line.id);
  const canonical=p?window.imamstoreVariantIdentity?.forLine(p,line):null;
- if(!canonical)return false;
- return open(checkout?'editCheckout':'editCart',line.id,canonical.name,line.qty,line.key,stableId,index);
+ if(!p)return false;
+ return open(checkout?'editCheckout':'editCart',line.id,canonical?.name||(entries(p).length?'':'Default'),line.qty,line.key,stableId,index);
 }
 function syncAfterCartChange(){
  window.__nexaiCoreRenderCart?.();
@@ -220,7 +227,7 @@ function commitCart(r){
  const newKey=identity.key;
  if(data.some((x,i)=>i!==idx&&String(x.key)===newKey))return {ok:false,message:'Varian ini sudah ada di keranjang. Ubah jumlah pada baris tersebut.'};
  const oldKey=String(data[idx].key);
- data[idx]={...data[idx],id:String(r.p.id),nama:String(r.p.nama||data[idx].nama),gambar:window.imamstorePurchaseVariantPhotos?.(r.p,r.name)?.[0]||r.p.gambar||data[idx].gambar,variantId:identity.variantId,varian:identity.name,qty:r.count,harga:r.unit,key:newKey};
+ data[idx]={...data[idx],id:String(r.p.id),nama:String(r.p.nama||data[idx].nama),gambar:window.imamstorePurchaseVariantPhotos?.(r.p,r.name)?.[0]||r.p.gambar||data[idx].gambar,variantId:identity.variantId,varian:identity.name,qty:r.count,harga:r.unit,key:newKey,catalogRevision:window.imamstoreUnifiedPrice?.productRevision?.(r.p,identity.record),catalogIssue:''};
  try{
   localStorage.setItem(CART,JSON.stringify(data));
   if(oldKey!==newKey){let saved={};try{saved=JSON.parse(localStorage.getItem(SELECTION)||'{}')||{}}catch{};if(Object.hasOwn(saved,oldKey)){saved[newKey]=saved[oldKey];delete saved[oldKey];localStorage.setItem(SELECTION,JSON.stringify(saved))}}
@@ -242,6 +249,7 @@ function commitCheckout(r){
 function submit(){
  if(!isOpen()||state.busy)return;
  const r=resolve();render();if(!r.ok)return;
+ const revision=window.imamstoreUnifiedPrice?.productRevision?.(r.p,window.imamstoreVariantIdentity?.resolve(r.p,{variantId:state.variantId})?.record);
  const kind=state.kind;
  state.busy=true;state.submitError='';
  if(kind==='cart'){state.submitStatus='processing';render()}
@@ -252,6 +260,8 @@ function submit(){
   if(!isOpen()||state.kind!==kind)return;
   let result;
   try{
+   const latest=resolve(),latestRevision=latest.ok&&window.imamstoreUnifiedPrice?.productRevision?.(latest.p,window.imamstoreVariantIdentity?.resolve(latest.p,{variantId:state.variantId})?.record);
+   if(!latest.ok||latest.unit!==r.unit||latest.name!==r.name||latest.count!==r.count||latestRevision!==revision){state.submitError='Informasi produk berubah. Periksa pilihan sebelum melanjutkan.';state.submitStatus='failed';return}
    if(kind==='editCart')result=commitCart(r);
    else if(kind==='editCheckout')result=commitCheckout(r);
    else {
@@ -311,7 +321,7 @@ function prepareCartSelectionEdit(){
 select.addEventListener('change',()=>{
  if(!isOpen())return;
  if(!prepareCartSelectionEdit()){select.value=state.variant;return}
- state.variant=select.value;state.submitError='';notifyVariant();render();
+ state.variant=select.value;state.variantId=window.imamstoreVariantIdentity?.resolve(product(),state.variant)?.variantId||'';state.submitError='';notifyVariant();render();
 });
 qtyInput.addEventListener('input',()=>{if(!isOpen())return;if(!prepareCartSelectionEdit()){qtyInput.value=String(state.qty);return}const v=Number(qtyInput.value);if(Number.isSafeInteger(v)&&v>=1&&v<=999){state.qty=v;state.qtyInvalid=false;state.submitError='';render()}else{state.qtyInvalid=true;state.submitError='';render()}});
 qtyInput.addEventListener('change',()=>{if(!isOpen())return;if(!prepareCartSelectionEdit()){qtyInput.value=String(state.qty);return}state.qty=safeQty(qtyInput.value);state.qtyInvalid=false;state.submitError='';render()});
@@ -322,10 +332,11 @@ sheet.addEventListener('click',e=>{if(e.target===sheet)close()});
 action.addEventListener('click',submit);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&isOpen()){e.stopImmediatePropagation();close()}},true);
 document.addEventListener('imamstore:flash-price-change',render);
+document.addEventListener('imamstore:catalog-updated',render);
 function openFromDetail(kind){
  const p=window.imamstoreActiveProduct;if(!p)return false;
  const detail=$('imamstoreLiveOriginalDetail');
- const preferred=detail?.querySelector('#varian')?.value||label(p.varian?.[0])||'Default';
+ const field=detail?.querySelector('#varian');const preferred=field?field.value:(label(p.varian?.[0])||'Default');
  const preferredQty=detail?.querySelector('#stickyQty')?.textContent||1;
  return open(kind,p.id,preferred,safeQty(preferredQty));
 }
