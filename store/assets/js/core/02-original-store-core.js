@@ -157,7 +157,7 @@ let products=[],sort='populer',query='',tab='toko';
 window.imamstoreV29=Object.freeze({products:()=>products});
 let storeCategories=[],activeStoreCategory='',activeBrand='';
 $('year').textContent=new Date().getFullYear();
-// R82.2: one shared directional gesture router for all storefront surfaces.
+// R82.3: locked header intent + one continuous vertical gesture and momentum engine.
 (function(){
  const root=$('storeContent'),hero=document.querySelector('.hero'),top=document.querySelector('.top');
  const normal=document.querySelector('.tabs'),compact=document.querySelector('.store-compact-tabs');
@@ -171,9 +171,11 @@ $('year').textContent=new Date().getFullYear();
  const floating='#s8CartLauncher,#imamstoreBackToTop';
  let ignoreClickUntil=0;
  let nativeList=false;
- let offset=0,travel=0,expanded=0,viewport=0,toolbar=60;
+ // The endpoint is semantic state, not derived from a release velocity or midpoint.
+ const TOP_EPS=.5,AXIS_SLOP=8,REVERSE_SLOP=12,GLIDE_TAU=310,MAX_SPEED=5,MAX_GLIDE=1550;
+ let compactGoal=false,offset=0,travel=0,expanded=0,viewport=0,toolbar=60;
  let measureFrame=0,dragFrame=0,motionFrame=0,wheelTimer=0,blurTimer=0;
- let gesture=null,pending=0,pendingPanel=null,searchMode=false,ready=false;
+ let gesture=null,wheelSession=null,pending=0,pendingPanel=null,pendingMode=null,searchMode=false,ready=false;
  let paintedOffset=NaN,paintedHeight=NaN,paintedBlend=NaN,paintedProgress=NaN,controlState='';
  function control(compactMode){
   const mode=(compactMode?'compact':'normal')+(searchMode?':search':'');
@@ -188,8 +190,10 @@ $('year').textContent=new Date().getFullYear();
   searchBox.inert=compactMode&&!searchMode;
   clear.inert=compactMode&&!searchMode;
  }
+ const atTop=panel=>Math.max(0,panel.scrollTop)<=TOP_EPS;
+ const fullyCompact=()=>travel>0&&offset>=travel-.01;
  function syncNativeList(){
-  const next=travel>0&&offset>=travel-.01&&panels[tab].scrollTop>2;
+  const next=fullyCompact()&&!atTop(panels[tab]);
   if(next!==nativeList){
    nativeList=next;
    document.body.classList.toggle('store-header-native-list',next);
@@ -213,7 +217,7 @@ $('year').textContent=new Date().getFullYear();
   }
   const height=Math.max(160,Math.floor(viewport-expanded+offset-8));
   if(height!==paintedHeight){root.style.height=height+'px';paintedHeight=height}
-  document.body.classList.toggle('store-header-condensed',travel>0&&offset>=travel-.01);
+  document.body.classList.toggle('store-header-condensed',fullyCompact());
   control(blend>=.5);
   syncNativeList();
  }
@@ -226,7 +230,8 @@ $('year').textContent=new Date().getFullYear();
   const heroHeight=hero.offsetHeight;
   expanded=heroHeight+normal.offsetHeight;
   travel=Math.max(0,expanded-toolbar);
-  if(!ready||oldTravel<=0)offset=0;
+  if(!ready)offset=0;
+  else if(oldTravel<=0)offset=compactGoal?travel:0;
   else if(oldOffset>=oldTravel-.01)offset=travel;
   else offset=clamp(oldOffset,0,travel);
   const vp=window.visualViewport;
@@ -236,25 +241,29 @@ $('year').textContent=new Date().getFullYear();
   ready=true;paint();
  }
  function scheduleMeasure(){if(!measureFrame)measureFrame=requestAnimationFrame(measure)}
- function stopMotion(){
+ function stopFrames(){
   if(motionFrame)cancelAnimationFrame(motionFrame);
   motionFrame=0;
+ }
+ function stopMotion(){
+  stopFrames();
   if(wheelTimer)clearTimeout(wheelTimer);
-  wheelTimer=0;
+  wheelTimer=0;wheelSession=null;
  }
  function flush(){
   if(dragFrame)cancelAnimationFrame(dragFrame);
   dragFrame=0;
-  const delta=pending,panel=pendingPanel;
-  pending=0;pendingPanel=null;
-  if(panel&&delta)consume(panel,delta);
+  const delta=pending,panel=pendingPanel,mode=pendingMode;
+  pending=0;pendingPanel=null;pendingMode=null;
+  if(panel&&delta)consume(panel,delta,mode);
  }
- // One delta budget across the header and panel. No discarded remainder when
- // a long upward drag reaches the compact header, nor on direction reversal.
- function consume(panel,delta){
+ // Only an explicitly authorized, fresh top-edge pull may consume header space
+ // in the opening direction. List scroll and inertial reversal cannot unlock it.
+ function consume(panel,delta,mode){
   if(!delta||!Number.isFinite(delta))return 0;
   let moved=0;
   if(delta>0){
+   if(mode==='expand')return 0; // a small upward tremor during opening is ignored
    const part=Math.min(delta,Math.max(0,travel-offset));
    if(part){offset+=part;paint();delta-=part;moved+=part}
    if(delta>.001){
@@ -265,7 +274,7 @@ $('year').textContent=new Date().getFullYear();
   }else{
    const before=Math.max(0,panel.scrollTop),part=Math.min(before,-delta);
    if(part){panel.scrollTop=before-part;const used=before-Math.max(0,panel.scrollTop);delta+=used;moved-=used}
-   if(delta<-.001&&offset>0){
+   if(mode==='expand'&&delta<-.001&&offset>0){
     const part=Math.min(-delta,offset);
     offset-=part;paint();moved-=part;
    }
@@ -273,38 +282,87 @@ $('year').textContent=new Date().getFullYear();
   syncNativeList();
   return moved;
  }
- function queue(panel,delta){
-  if(pendingPanel&&pendingPanel!==panel)flush();
-  pendingPanel=panel;pending+=delta;
+ function queue(panel,delta,mode){
+  if(!delta)return;
+  // Preserve the order of opposite directions instead of cancelling them in a
+  // summed frame. In particular, a short reverse cannot undo header collapse.
+  if(pendingPanel&&(pendingPanel!==panel||pendingMode!==mode||Math.sign(pending)!==Math.sign(delta)))flush();
+  pendingPanel=panel;pendingMode=mode;pending+=delta;
   if(!dragFrame)dragFrame=requestAnimationFrame(()=>{dragFrame=0;flush()});
  }
- function snap(direction=0,force=false){
-  if(!force&&(offset<=.01||offset>=travel-.01)||!travel){offset=offset<=.01?0:travel;paint();return}
-  const close=direction>0||direction===0&&offset>=travel*.5;
-  const initialTarget=close?travel:0;
-  if(Math.abs(initialTarget-offset)<.01)return;
-  if(reduced.matches){offset=initialTarget;paint();return}
-  const start=offset,started=performance.now(),duration=clamp(150+Math.abs(initialTarget-start)*.35,150,230);
+ function settleHeader(){
+  if(motionFrame)return;
+  const target=compactGoal?travel:0;
+  if(Math.abs(target-offset)<=.01||reduced.matches){offset=target;paint();return}
+  const start=offset,started=performance.now(),duration=clamp(110+Math.abs(target-start)*.30,130,230);
   function frame(now){
    motionFrame=0;
    const t=clamp((now-started)/duration,0,1);
-   const target=close?travel:0;
-   offset=clamp(start+(target-start)*(1-Math.pow(1-t,3)),0,travel);paint();
+   const end=compactGoal?travel:0;
+   offset=clamp(start+(end-start)*(1-Math.pow(1-t,3)),0,travel);paint();
    if(t<1)motionFrame=requestAnimationFrame(frame);
   }
   motionFrame=requestAnimationFrame(frame);
  }
- function settle(panel,velocity,intent=0){
-  const direction=Math.abs(velocity)>=.28?Math.sign(velocity):intent;
-  if(reduced.matches||Math.abs(velocity)<.10){snap(direction);return}
-  let last=performance.now(),elapsed=0,v=clamp(velocity,-2.6,2.6);
+ function canOpen(panel){return compactGoal&&fullyCompact()&&atTop(panel)}
+ function selectMode(g,delta){
+  // Snapshot top eligibility at input start. Reaching top during this same input
+  // (drag, fling or wheel burst) never qualifies; it requires a new downward pull.
+  if(!g.mode){
+   if(delta>0){g.mode='collapse';compactGoal=true}
+   else if(delta<0&&g.canOpen){g.mode='expand';compactGoal=false}
+   else g.mode='list';
+  }else if(delta>0&&!compactGoal){
+   g.upward+=delta;
+   if(g.upward>=REVERSE_SLOP){
+    flush();g.mode='collapse';compactGoal=true;
+   }
+   // Do not move the header on a short upward tremor while explicitly opening.
+   else return false;
+  }else if(delta<0)g.upward=0;
+  return true;
+ }
+ // Recent, ordered finger samples — unlike a single last-delta estimate, these
+ // keep release speed stable while avoiding old velocity after a held finger.
+ function sample(g,y,now){
+  const prev=g.samples.at(-1);
+  const direction=prev&&Math.abs(prev.y-y)>=2?Math.sign(prev.y-y):0;
+  if(!prev||now-prev.t>105)g.samples=[{y,t:now}];
+  else{
+   if(direction&&g.sampleDirection&&direction!==g.sampleDirection)g.samples=[prev];
+   g.samples.push({y,t:now});
+   while(g.samples.length>2&&now-g.samples[0].t>90)g.samples.shift();
+  }
+  if(direction)g.sampleDirection=direction;
+  g.lastY=y;
+ }
+ function releaseVelocity(g,now){
+  const last=g.samples.at(-1),first=g.samples[0];
+  if(!last||last===first||last.t-first.t<=0||now-last.t>=105)return 0;
+  const age=Math.max(0,now-last.t);
+  const speed=(first.y-last.y)/(last.t-first.t);
+  return clamp(speed,-MAX_SPEED,MAX_SPEED)*clamp(1-Math.max(0,age-24)/81,0,1);
+ }
+ function glide(panel,velocity,mode){
+  if(reduced.matches||Math.abs(velocity)<.12||(!compactGoal&&velocity>0)){settleHeader();return}
+  let last=performance.now(),elapsed=0,v=clamp(velocity,-MAX_SPEED,MAX_SPEED),carry=0;
+  const direction=Math.sign(v);
   function frame(now){
    motionFrame=0;
-   const dt=clamp(now-last,1,32);last=now;elapsed+=dt;
-   const distance=v*dt,moved=consume(panel,distance);
-   v*=Math.exp(-dt/160);
-   if(elapsed<650&&Math.abs(v)>.045&&Math.abs(moved)>.01)motionFrame=requestAnimationFrame(frame);
-   else snap(direction);
+   if(panel!==panels[tab]||now-last>120){settleHeader();return}
+   const dt=clamp(now-last,1,64);last=now;elapsed+=dt;
+   const decay=Math.exp(-dt/GLIDE_TAU);
+   // Integral of the continuous exponential: almost identical travel at 60/90/120 Hz.
+   const distance=v*GLIDE_TAU*(1-decay)+carry;
+   v*=decay;
+   let moved=0;
+   if(Math.sign(distance)===direction)moved=consume(panel,distance,mode);
+   // Browser scrollTop may be rounded to CSS pixels. Carry only the fractional
+   // residual, never bank blocked distance at a list boundary.
+   carry=clamp(distance-moved,-1,1);
+   const blocked=Math.abs(distance)>=1&&Math.abs(moved)<.01&&Math.sign(distance)===direction;
+   if(!blocked&&elapsed<MAX_GLIDE&&Math.abs(v)>.04)motionFrame=requestAnimationFrame(frame);
+   else settleHeader();
   }
   motionFrame=requestAnimationFrame(frame);
  }
@@ -316,64 +374,64 @@ $('year').textContent=new Date().getFullYear();
     target===host||target===document.body||Boolean(target.closest(floating));
  }
  function mustRoute(panel,target){
-  // Horizontal rails and fixed surfaces cannot vertically scroll the active panel
-  // themselves. Only an ordinary, already scrolling compact list stays native.
-  return offset<travel-.01||panel.scrollTop<=2||!panel.contains(target)||Boolean(target.closest(rails));
+  // Native scrolling owns an ordinary compact list (including its hardware
+  // momentum). Fixed surfaces/rails and the top-edge transition share this router.
+  return !fullyCompact()||atTop(panel)||!panel.contains(target)||Boolean(target.closest(rails));
  }
  function nativeCollapse(delta){
-  // A noncancelable event belongs to the browser. Never apply its list delta
-  // again; complete the header independently if the user moved upward.
-  if(delta>0&&offset<travel-.01&&!motionFrame)snap(1,true);
+  // Browser already owns this event: never add its scrollTop delta again.
+  if(delta>0&&!fullyCompact()){
+   compactGoal=true;
+   settleHeader();
+  }
  }
  document.addEventListener('touchstart',e=>{
   ignoreClickUntil=0;
-  if(e.touches.length!==1){
-   const wasOwned=gesture?.owned;flush();gesture=null;if(wasOwned)snap();return;
-  }
-  if(!eligible(e.target)){gesture=null;return}
   flush();stopMotion();gesture=null;
+  if(e.touches.length!==1||!eligible(e.target)){settleHeader();return}
   const panel=panels[tab],p=e.touches[0],now=performance.now();
-  gesture={panel,route:mustRoute(panel,e.target),x:p.clientX,y:p.clientY,lastY:p.clientY,lastTime:now,velocity:0,intentDistance:0,axis:null,owned:false};
+  const route=mustRoute(panel,e.target);
+  // A touch on a separate rail/toolbar may not naturally interrupt native list
+  // momentum. Stop at its current position before attempting a routed gesture.
+  if(route&&!atTop(panel)&&typeof panel.scrollTo==='function')panel.scrollTo({top:panel.scrollTop,behavior:'instant'});
+  gesture={panel,route,canOpen:canOpen(panel),x:p.clientX,y:p.clientY,lastY:p.clientY,
+   samples:[{y:p.clientY,t:now}],mode:null,axis:null,upward:0,owned:false};
  },{passive:true,capture:true});
  document.addEventListener('touchmove',e=>{
   const g=gesture;
   if(!g)return;
-  if(e.touches.length!==1){flush();gesture=null;if(g.owned)snap();return}
+  if(e.touches.length!==1){flush();gesture=null;settleHeader();return}
   const p=e.touches[0],dx=p.clientX-g.x,dy=p.clientY-g.y,now=performance.now();
   if(!g.axis){
-   if(Math.hypot(dx,dy)<8)return;
-   if(Math.abs(dx)>Math.abs(dy)*1.12){gesture=null;snap();return}
+   if(Math.hypot(dx,dy)<AXIS_SLOP)return;
+   if(Math.abs(dx)>Math.abs(dy)*1.12){gesture=null;settleHeader();return}
    if(Math.abs(dy)<=Math.abs(dx)*1.12&&Math.hypot(dx,dy)<18)return;
-   if(Math.abs(dy)<=Math.abs(dx)){gesture=null;snap();return}
+   if(Math.abs(dy)<=Math.abs(dx)){gesture=null;settleHeader();return}
    g.axis='y';
   }
-  const delta=g.lastY-p.clientY,dt=now-g.lastTime;
-  g.lastY=p.clientY;g.lastTime=now;
-  if(delta)g.intentDistance=Math.sign(delta)===Math.sign(g.intentDistance)?g.intentDistance+delta:delta;
-  if(dt>0&&dt<120)g.velocity=.25*g.velocity+.75*clamp(delta/dt,-2.6,2.6);
-  else g.velocity=0;
-  if(!g.owned&&!g.route){gesture=null;snap();return}
-  if(!e.cancelable){flush();gesture=null;if(delta>0)nativeCollapse(delta);else if(g.owned)snap();return}
-  e.preventDefault();g.owned=true;queue(g.panel,delta);
+  const delta=g.lastY-p.clientY;
+  sample(g,p.clientY,now);
+  if(!g.route){gesture=null;settleHeader();return}
+  if(!e.cancelable){flush();gesture=null;nativeCollapse(delta);settleHeader();return}
+  e.preventDefault();g.owned=true;
+  if(selectMode(g,delta))queue(g.panel,delta,g.mode);
  },{passive:false,capture:true});
  function end(e,canceled=false){
   const g=gesture;gesture=null;
   if(!g)return;
-  if(!g.owned){snap();return}
+  if(!g.owned){settleHeader();return}
   ignoreClickUntil=performance.now()+350;
-  let finalY=g.lastY;
+  const now=performance.now();
   if(!canceled&&e.changedTouches?.length===1){
-   finalY=e.changedTouches[0].clientY;
-   const diff=g.lastY-finalY;
-   if(Math.abs(diff)>.01){
-    queue(g.panel,diff);
-    g.intentDistance=Math.sign(diff)===Math.sign(g.intentDistance)?g.intentDistance+diff:diff;
+   const y=e.changedTouches[0].clientY,delta=g.lastY-y;
+   if(Math.abs(delta)>.01){
+    sample(g,y,now);
+    if(selectMode(g,delta))queue(g.panel,delta,g.mode);
    }
   }
   flush();
-  const net=g.y-finalY,intent=Math.abs(g.intentDistance)>=12?Math.sign(g.intentDistance):Math.abs(net)>=12?Math.sign(net):0;
-  if(canceled)snap();
-  else settle(g.panel,performance.now()-g.lastTime<100?g.velocity:0,intent);
+  if(canceled)settleHeader();
+  else glide(g.panel,releaseVelocity(g,now),g.mode);
  }
  document.addEventListener('touchend',e=>end(e),{passive:true,capture:true});
  document.addEventListener('touchcancel',e=>end(e,true),{passive:true,capture:true});
@@ -385,18 +443,27 @@ $('year').textContent=new Date().getFullYear();
  document.addEventListener('wheel',e=>{
   if(!eligible(e.target)||Math.abs(e.deltaX)>=Math.abs(e.deltaY)||e.ctrlKey)return;
   const panel=panels[tab],delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?Math.max(1,panel.clientHeight):1);
-  const crossesTop=delta<0&&offset>.01&&-delta>=Math.max(0,panel.scrollTop);
+  if(!delta)return;
+  if(!wheelSession||wheelSession.panel!==panel){
+   flush();stopMotion();
+   wheelSession={panel,canOpen:canOpen(panel),mode:null,upward:0};
+  }
+  const g=wheelSession;
+  // A native wheel burst that has reached the top is still the same input.
+  // Keep its initial permission even as the active scrollTop changes.
+  if(wheelTimer)clearTimeout(wheelTimer);
+  wheelTimer=setTimeout(()=>{wheelTimer=0;wheelSession=null;settleHeader()},160);
   if(!e.cancelable){nativeCollapse(delta);return}
-  if(!(mustRoute(panel,e.target)||crossesTop))return;
-  e.preventDefault();stopMotion();consume(panel,delta);
-  wheelTimer=setTimeout(()=>{wheelTimer=0;snap(Math.sign(delta))},110);
+  if(!mustRoute(panel,e.target))return;
+  stopFrames();
+  e.preventDefault();
+  if(selectMode(g,delta))consume(panel,delta,g.mode);
  },{passive:false,capture:true});
  Object.values(panels).forEach(panel=>panel.addEventListener('scroll',()=>{
   if(panel===panels[tab])syncNativeList();
  },{passive:true}));
- // Switching horizontally keeps the global header and each native scrollTop.
- window.storeSyncVerticalHeader=()=>{flush();gesture=null;stopMotion();snap();syncNativeList();scheduleMeasure()};
- window.storeResetVerticalHeader=()=>{flush();gesture=null;stopMotion();offset=0;paint();scheduleMeasure()};
+ // Changing tabs preserves the semantic endpoint and each native scroll position.
+ window.storeSyncVerticalHeader=()=>{flush();gesture=null;stopMotion();settleHeader();syncNativeList();scheduleMeasure()};
  window.addEventListener('resize',scheduleMeasure,{passive:true});
  window.addEventListener('orientationchange',scheduleMeasure,{passive:true});
  if(window.visualViewport)window.visualViewport.addEventListener('resize',scheduleMeasure,{passive:true});
@@ -404,10 +471,10 @@ $('year').textContent=new Date().getFullYear();
   const observer=new ResizeObserver(scheduleMeasure);
   observer.observe(hero);observer.observe(top);observer.observe(normal);
  }
- function interrupt(){flush();gesture=null;stopMotion();snap()}
- document.addEventListener('visibilitychange',()=>{if(document.hidden){flush();gesture=null;stopMotion();offset=offset>=travel*.5?travel:0;paint()}});
+ function interrupt(){flush();gesture=null;stopMotion();settleHeader()}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){flush();gesture=null;stopMotion();offset=compactGoal?travel:0;paint()}});
  reduced.addEventListener?.('change',interrupt);
- compactSearch.addEventListener('click',()=>{flush();stopMotion();searchMode=true;control(true);search.focus()});
+ compactSearch.addEventListener('click',()=>{flush();stopMotion();settleHeader();searchMode=true;control(true);search.focus()});
  search.addEventListener('focus',()=>{clearTimeout(blurTimer);searchMode=true;control(paintedBlend>=.5)});
  search.addEventListener('blur',()=>{
   clearTimeout(blurTimer);
@@ -1135,7 +1202,6 @@ function showEveryStoreProduct(){
  document.querySelectorAll('.sort').forEach(el=>el.classList.toggle('active',el.dataset.sort===sort));
  render();
  changeTab('produk');
- window.storeResetVerticalHeader?.();
  const panel=$('panel-produk');
  if(panel)panel.scrollTo({top:0,behavior:'instant'});
  window.imamstoreRefreshScrollTop?.();
