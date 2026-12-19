@@ -53,6 +53,15 @@ const secureTexts={
  ORDER_WRITE_NOT_ACTIVATED:'Pemesanan sedang tidak tersedia. Silakan coba lagi nanti.',
  QUOTE_CHANGED:'Harga, varian, atau voucher telah berubah. Perbarui keranjang dan periksa total kembali.',
  QUOTE_HASH_REQUIRED:'Konfirmasi harga resmi belum tersedia. Buka kembali checkout.',
+ VOUCHER_UNAVAILABLE:'Voucher ini tidak tersedia. Pilih voucher lain atau lanjutkan tanpa voucher.',
+ VOUCHER_EXPIRED:'Masa berlaku voucher telah berakhir. Pilih voucher lain.',
+ VOUCHER_MINIMUM_NOT_MET:'Total belanja belum memenuhi syarat voucher.',
+ VOUCHER_COMBINATION_FORBIDDEN:'Voucher yang dipilih tidak dapat digunakan bersamaan.',
+ VOUCHER_LIMIT_REACHED:'Kuota voucher telah habis. Pilih voucher lain.',
+ VOUCHER_FOLLOW_REQUIRED:'Ikuti ImamStore untuk menggunakan voucher ini.',
+ VOUCHER_MEMBER_REQUIRED:'Voucher ini khusus Member ImamStore aktif.',
+ PRICE_UNAVAILABLE:'Harga produk belum tersedia. Periksa kembali keranjang.',
+ PRODUCT_UNAVAILABLE:'Produk tidak tersedia. Periksa kembali keranjang.',
  VOUCHER_USAGE_UNVERIFIED:'Hak voucher belum dapat diverifikasi. Buka kembali pilihan voucher.',
  VOUCHER_LEDGER_NOT_READY:'Voucher belum dapat digunakan saat ini. Silakan pilih voucher lain.',
  VOUCHER_HISTORY_UNAVAILABLE:'Riwayat voucher sedang tidak tersedia. Coba kembali.',
@@ -542,13 +551,19 @@ function collectCheckoutLines(lines){
   if(variants.length){const vid=String(identity?.variantId||'');
    if(!/^[A-Za-z0-9_-]{1,120}$/.test(vid)||vid.startsWith('legacy-')){problems.push(name(x)+': pilihan variasi perlu diperbarui. Silakan pilih variasi kembali.');continue}
    serverLine.variantId=vid;}
-  serverLines.push(serverLine);items.push({productId:String(p.id),nama:String(p.nama||p.name||p.title||name(x)),varian:officialName,qty,harga:current});
+  // Same canonical label as checkout-quote.mjs; retain the original identity for pricing.
+  const displayName=String(p.nama??p.name??p.title??'').trim();
+  if(!displayName||displayName.length>200){problems.push(name(x)+': nama produk belum valid');continue;}
+  const displayVariant=variants.length?String(officialName).trim():'';
+  if(variants.length&&(!displayVariant||displayVariant.length>150)){problems.push(name(x)+': nama varian belum valid');continue;}
+  serverLines.push(serverLine);items.push({productId:String(p.id),nama:displayName,varian:displayVariant,qty,harga:current});
  }
  return {items,serverLines,problems};
 }
 function renderShippingOffers(rates,signature,quote){
  const rows=(rates.options||[]).filter(o=>Number.isSafeInteger(o?.price)&&o.price>=0&&
-  Number.isSafeInteger(o?.shippingDiscount)&&o.shippingDiscount>=0&&
+  Number.isSafeInteger(o?.shippingDiscount)&&o.shippingDiscount>=0&&o.shippingDiscount<=o.price&&
+  Number.isSafeInteger(o?.productTotal)&&o.productTotal===quote.totals.totalBayar&&
   Number.isSafeInteger(o?.total)&&o.total>=0&&o.total===o.productTotal+o.price-o.shippingDiscount&&
   typeof o.quoteToken==='string'&&o.quoteToken.length>20&&o.expiresAt>Date.now()+3000&&offerCourier(o));
  const seen=new Set();shippingUi.offers=rows.filter(o=>{const code=offerCourier(o);if(o.parcels?.length!==1||o.parcels[0]?.warehouseId!==warehouseSelected()||seen.has(code))return false;seen.add(code);return true;});
@@ -596,14 +611,12 @@ async function checkShipping(forceRefresh=false){
   if(serial!==shippingUi.serial)return;
   if(signature!==shippingSignature()){clearShipping('Pesanan berubah. Pilih pengiriman kembali.');return;}
   const pricing=($('s5Draft')?.classList.contains('open')?window.imamstoreV43?.checkoutTotals?.():window.imamstoreV43?.cartTotals?.())||{};
-  if(quote.items?.length!==items.length||quote.totals?.subtotal!==items.reduce((n,x)=>n+x.harga*x.qty,0)||
-     quote.totals?.productDiscount!==Number(pricing.productDiscount||0)||
-     !Number.isSafeInteger(quote.totals?.productVoucherDiscount)||
-     !Number.isSafeInteger(quote.totals?.storeVoucherDiscount)||
-     quote.totals.productVoucherDiscount<0||quote.totals.storeVoucherDiscount<0||
-     quote.totals.productVoucherDiscount+quote.totals.storeVoucherDiscount!==quote.totals.productDiscount||
-     quote.totals.productVoucherDiscount!==Number(pricing.productVoucherDiscount||0)||
-     quote.totals.storeVoucherDiscount!==Number(pricing.storeVoucherDiscount||0))throw secureError('QUOTE_CHANGED');
+  const expectation=localQuoteExpectation(items,pricing,voucher);
+  const quoteIssues=checkoutQuoteIssues(quote,serverLines,items,expectation,false);
+  if(quoteIssues.length){
+   recordQuoteMismatch('shipping-quote',quoteIssues);
+   invalidateQuoteRates(checkoutMismatchMessage(quoteIssues).text);return;
+  }
   if(!quote.finalShippingRequired||!quote.multiWarehouseFinal)throw secureError('SHIPPING_FINAL_NOT_ENABLED');
   if(!rates?.finalPaymentReady||rates.quoteHash!==quote.quoteHash)throw secureError('SHIPPING_QUOTE_INVALID');
   shippingUi.mode='required';
@@ -614,7 +627,10 @@ async function checkShipping(forceRefresh=false){
    const message=err?.name==='AbortError'?'Ongkir belum tersedia. Coba lagi.':
     code==='SHIPPING_PROVIDER_QUOTA_EXHAUSTED'?'Layanan ongkir sedang tidak tersedia. Silakan coba lagi nanti.':
     err?.publicMessage||'Tarif belum tersedia. Coba lagi nanti.';
-   clearShipping(message);
+   if(confirmedQuoteRejection(err)||['QUOTE_CHANGED','SHIPPING_QUOTE_INVALID','SHIPPING_NO_SERVICE','SHIPPING_FINAL_NOT_ENABLED'].includes(code)){
+    recordQuoteMismatch('shipping-quote',[{field:'quote.rejected',reason:code}]);
+    invalidateQuoteRates(message);
+   }else clearShipping(message);
   }
  }finally{
   clearTimeout(deadline);
@@ -643,23 +659,118 @@ function scheduleAutomaticQuote(force=false,delay=80){
   lastAutoAttempt=signature;void checkShipping(false);
  },delay);
 }
-function validQuote(q,requested,localItems,localTotals,localVouchers,storeVoucherName=null){
- if(!q||typeof q.quoteHash!=='string'||!/^[a-f0-9]{64}$/.test(q.quoteHash)||
-  !Array.isArray(q.items)||q.items.length!==localItems.length)return false;
- const keys=['totalItem','subtotal','productDiscount','shippingDiscount','totalBayar',
-  'productVoucherName','shippingVoucherName'];
- if(!keys.every(k=>q.totals?.[k]===localTotals[k]))return false;
- for(let i=0;i<requested.length;i++){
-  const r=requested[i],x=q.items[i],y=localItems[i];
-  if(x.productId!==r.productId||x.variantId!==(r.variantId||'default')||
-   x.qty!==r.qty||x.qty!==y.qty||x.harga!==y.harga||x.nama!==y.nama||
-   (r.variantId?x.varian!==y.varian:x.varian!==''))return false;
+/* IMAMSTORE_R78_CHECKOUT_INTEGRITY
+ * One local expectation and one comparison for the signed shipping quote and
+ * the final merchandise quote. Only cosmetic outer whitespace is normalized
+ * for catalog labels. IDs, quantity, prices, voucher names/codes, and money
+ * are strict. Backend quote hashing and transactional validation are unchanged.
+ */
+function localQuoteExpectation(items,pricing,vouchers){
+ if(!Array.isArray(items)||!items.length||!pricing||!vouchers)return null;
+ const subtotal=items.reduce((n,x)=>n+x.harga*x.qty,0),totalItem=items.reduce((n,x)=>n+x.qty,0);
+ const productVoucherDiscount=pricing.productVoucherDiscount,storeVoucherDiscount=pricing.storeVoucherDiscount;
+ const productDiscount=pricing.productDiscount,shippingPotential=pricing.shippingPotential;
+ if(![subtotal,totalItem,productDiscount,productVoucherDiscount,storeVoucherDiscount,shippingPotential].every(Number.isSafeInteger)||
+  subtotal<=0||totalItem<=0||productDiscount<0||productVoucherDiscount<0||storeVoucherDiscount<0||
+  productDiscount>subtotal||productVoucherDiscount+storeVoucherDiscount!==productDiscount||
+  shippingPotential<0||shippingPotential>100000000||pricing.subtotal!==subtotal||pricing.count!==totalItem||
+  pricing.shippingDiscount!==0||pricing.totalBayar!==subtotal-productDiscount||pricing.total!==subtotal-productDiscount)return null;
+ for(const slot of ['product','store','shipping']){
+  const a=vouchers[slot]||null,b=pricing[slot+'Voucher']||null;
+  if(Boolean(a)!==Boolean(b)||(a&&(typeof a.id!=='string'||!a.id||typeof a.name!=='string'||!a.name.trim()||
+   a.id!==b.id||a.name!==b.name)))return null;
  }
- // Compare the voucher snapshot, including potential shipping discount.
- return q.vouchers?.product===(localVouchers.product||null)&&
-  stableJson(q.vouchers?.shipping||null)===stableJson(localVouchers.shipping||null)&&
-  (q.vouchers?.store||null)===(storeVoucherName||null)&&
-  (q.totals?.storeVoucherName||null)===(storeVoucherName||null);
+ if((!vouchers.product&&productVoucherDiscount!==0)||(!vouchers.store&&storeVoucherDiscount!==0)||
+    (!vouchers.shipping&&shippingPotential!==0))return null;
+ const summary={totalItem,subtotal,productDiscount,shippingDiscount:0,totalBayar:subtotal-productDiscount,
+  productVoucherName:vouchers.product?.name||null,shippingVoucherName:vouchers.shipping?.name||null};
+ const shipping=vouchers.shipping?{name:vouchers.shipping.name,code:vouchers.shipping.id,potentialDiscount:shippingPotential}:null;
+ return {summary,vouchers:{product:summary.productVoucherName,shipping},
+  storeVoucherName:vouchers.store?.name||null,productVoucherDiscount,storeVoucherDiscount,shippingPotential};
+}
+function checkoutQuoteIssues(q,requested,localItems,expected,fullSnapshot){
+ const issues=[];
+ // Diagnostics contain only fixed field names, line indices and integer amounts.
+ // Never include labels, voucher codes, credentials, hashes, or customer details.
+ const add=(field,line=null,local,server)=>{
+  const row={field};if(line!==null)row.line=line;
+  if(Number.isSafeInteger(local))row.local=local;
+  if(Number.isSafeInteger(server))row.server=server;
+  issues.push(row);
+ };
+ if(!expected){add('local.snapshot');return issues;}
+ if(!q||typeof q.quoteHash!=='string'||!/^[a-f0-9]{64}$/.test(q.quoteHash)){add('quote.hash');return issues;}
+ if(!Array.isArray(q.items)||!Array.isArray(requested)||!Array.isArray(localItems)||
+  q.items.length!==localItems.length||requested.length!==localItems.length){add('items.count');return issues;}
+ const totals=q.totals;
+ if(!totals||typeof totals!=='object'){add('quote.totals');return issues;}
+ for(const k of ['totalItem','subtotal','productDiscount','shippingDiscount','totalBayar']){
+  const local=expected.summary[k],server=totals[k];
+  if(!Number.isSafeInteger(server)||server!==local)add('totals.'+k,null,local,server);
+ }
+ for(const k of ['productVoucherDiscount','storeVoucherDiscount']){
+  const local=expected[k],server=totals[k];
+  if(!Number.isSafeInteger(server)||server!==local)add('totals.'+k,null,local,server);
+ }
+ for(const k of ['productVoucherName','shippingVoucherName']){
+  if(totals[k]!==expected.summary[k])add('totals.'+k);
+ }
+ if((totals.storeVoucherName??null)!==expected.storeVoucherName)add('totals.storeVoucherName');
+ for(let i=0;i<requested.length;i++){
+  const r=requested[i],x=q.items[i],y=localItems[i],line=i+1;
+  if(!r||!x||!y){add('items.shape',line);continue;}
+  if(x.productId!==r.productId||x.productId!==y.productId)add('items.productId',line);
+  if(x.variantId!==(r.variantId||'default'))add('items.variantId',line);
+  if(!Number.isSafeInteger(x.qty)||x.qty!==r.qty||x.qty!==y.qty)add('items.qty',line,y.qty,x.qty);
+  if(!Number.isSafeInteger(x.harga)||x.harga!==y.harga)add('items.harga',line,y.harga,x.harga);
+  if(typeof x.nama!=='string'||typeof y.nama!=='string'||!x.nama.trim()||x.nama.trim()!==y.nama.trim())add('items.nama',line);
+  if(r.variantId?(typeof x.varian!=='string'||typeof y.varian!=='string'||!x.varian.trim()||x.varian.trim()!==y.varian.trim()):x.varian!=='')add('items.varian',line);
+ }
+ // The existing shipping endpoint intentionally exposes only totals/items/hash.
+ // Keep strict voucher snapshot verification at final checkout-security quote.
+ if(fullSnapshot){
+  if(!q.vouchers||typeof q.vouchers!=='object')add('vouchers.snapshot');
+  else {
+   if(q.vouchers.product!==expected.vouchers.product)add('vouchers.product');
+   if(stableJson(q.vouchers.shipping??null)!==stableJson(expected.vouchers.shipping))add('vouchers.shipping');
+   if((q.vouchers.store??null)!==expected.storeVoucherName)add('vouchers.store');
+  }
+  if(!Number.isSafeInteger(q.shippingPotential)||q.shippingPotential!==expected.shippingPotential)
+   add('vouchers.shippingPotential',null,expected.shippingPotential,q.shippingPotential);
+ }
+ return issues;
+}
+function checkoutMismatchMessage(issues){
+ const fields=issues.map(x=>x.field);
+ if(fields.some(k=>k.startsWith('quote.')))return {title:'Rincian belum dapat diperiksa',text:'Kami belum dapat memeriksa rincian pesanan. Silakan coba lagi.'};
+ if(fields.some(k=>k==='items.harga'||k==='totals.subtotal'))return {title:'Harga produk diperbarui',text:'Periksa harga terbaru di keranjang sebelum melanjutkan pesanan.'};
+ if(fields.some(k=>k.startsWith('vouchers.')||/Discount|VoucherName/.test(k)))return {title:'Periksa kembali voucher',text:'Pilihan atau potongan voucher perlu diperiksa. Buka Voucher & Promo, lalu periksa total pesanan kembali.'};
+ if(fields.some(k=>k.startsWith('items.')||k==='totals.totalItem'))return {title:'Informasi produk diperbarui',text:'Periksa produk, varian dan jumlah di keranjang sebelum melanjutkan.'};
+ return {title:'Rincian pesanan belum sesuai',text:'Periksa kembali keranjang dan pilihan pengiriman sebelum melanjutkan.'};
+}
+function recordQuoteMismatch(stage,issues){
+ const report=Object.freeze({version:'R78',stage,time:new Date().toISOString(),
+  issues:Object.freeze(issues.map(x=>Object.freeze({...x})))});
+ window.imamstoreCheckoutLastQuoteMismatch=report;
+ console.warn('[ImamStore checkout] Quote belum sesuai',report);
+}
+function confirmedQuoteRejection(err){
+ // These are explicit business failures in checkout-quote.mjs/order-service,
+ // not timeouts or uncertain network errors. A Firestore transaction that
+ // throws one of these before writes cannot create an order.
+ return (err?.status===400||err?.status===409)&&[
+  'QUOTE_CHANGED','PRICE_UNAVAILABLE','PRODUCT_UNAVAILABLE','VARIANT_NOT_FOUND','VARIANT_ID_REQUIRED',
+  'STOCK_INSUFFICIENT','STOCK_UNVERIFIED','VOUCHER_UNAVAILABLE','VOUCHER_EXPIRED',
+  'VOUCHER_MINIMUM_NOT_MET','VOUCHER_COMBINATION_FORBIDDEN','VOUCHER_LIMIT_REACHED',
+  'VOUCHER_FOLLOW_REQUIRED','VOUCHER_MEMBER_REQUIRED','VOUCHER_ALREADY_USED','VOUCHER_RESERVED',
+  'VOUCHER_USAGE_UNVERIFIED'
+ ].includes(err.apiCode);
+}
+function invalidateQuoteRates(message){
+ // No stale offer can be restored after a confirmed mismatch. No cart writes,
+ // no automatic voucher replacement and no automatic order creation.
+ signedRateCache.clear();clearTimeout(autoTimer);lastAutoAttempt='';
+ shippingUi.mode='required';clearShipping(message);
 }
 
 /* R6 — sesuaikan validasi permintaan pesanan dengan Firestore Rules R4.
@@ -781,6 +892,7 @@ window.imamstoreCheckoutSafeReport=()=>{
   isAnonymous:typeof err.isAnonymous==='boolean'?err.isAnonymous:!!firebase?.auth?.()?.currentUser?.isAnonymous,
   existingOrderVerified:!!attempt.existingOrderVerified,
   tokenRefreshAttempted:!!attempt.tokenRefreshAttempted,
+  quoteMismatch:window.imamstoreCheckoutLastQuoteMismatch||null,
   time:new Date().toISOString()
  });
 };
@@ -1026,34 +1138,16 @@ async function submit(){if(busy||committed)return;
  const {items,serverLines,problems}=collectCheckoutLines(lines);
  if(problems.length){await popup('warning','Data checkout berubah',problems.join('; ').slice(0,900));return}
 if(!items.length||items.some(x=>!x.productId||x.qty<1||x.qty>9999||x.harga<=0)){await popup('warning','Data keranjang belum valid','Periksa produk, varian, harga, dan jumlah.');return}
-const subtotal=items.reduce((n,x)=>n+x.harga*x.qty,0),pricing=window.imamstoreV43?.checkoutTotals?.(),vouchers=window.imamstoreV43?.getVouchers?.()||{},productDiscount=pricing?.productDiscount||0,shippingDiscount=pricing?.shippingDiscount||0;
+const pricing=window.imamstoreV43?.checkoutTotals?.(),vouchers=window.imamstoreV43?.getVouchers?.()||{};
 const directBuy=window.__nexaiCheckoutMode==='detail'&&$('s5Draft')?.classList.contains('open');
-const quotedSubtotal=Number(pricing?.subtotal);
- if(!pricing||!Number.isFinite(quotedSubtotal)||Math.abs(quotedSubtotal-subtotal)>0.01){
-  await popup('warning','Ringkasan belum sinkron','Subtotal checkout berubah. Kembali ke keranjang dan ulangi checkout.');return
- }
- const rawDiscount=Number(productDiscount);
- if(!Number.isFinite(rawDiscount)||rawDiscount<0||rawDiscount>subtotal){
-  await popup('warning','Voucher tidak valid','Periksa kembali voucher dan total pembayaran.');return
- }
- const appliedProductDiscount=rawDiscount;
-// Ongkir belum diketahui: voucher ongkir dicatat sebagai potensi, bukan mengurangi total barang.
-const appliedShippingDiscount=0;
-const summary={totalItem:items.reduce((n,x)=>n+x.qty,0),subtotal,productDiscount:appliedProductDiscount,shippingDiscount:appliedShippingDiscount,totalBayar:subtotal-appliedProductDiscount,productVoucherName:vouchers.product?.name||null,shippingVoucherName:vouchers.shipping?.name||null};
-// R19: snapshot lengkap voucher terpilih di field vouchers.shipping yang sudah diizinkan R15.
-// Total pesanan tetap tidak dipotong ongkir, karena ongkir aktual ditetapkan admin.
-const shippingCandidate=pricing?.shippingVoucher && vouchers.shipping?.id===pricing.shippingVoucher?.id
- ? pricing.shippingVoucher : null;
-const shippingPotential=Number(pricing?.shippingPotential);
-if(vouchers.shipping && (!shippingCandidate || !Number.isSafeInteger(shippingPotential) ||
-  shippingPotential<0 || shippingPotential>100000000)){
- await popup('warning','Periksa voucher ongkir','Pilihan voucher berubah. Buka kembali Voucher & Promo sebelum membuat pesanan.');return;
+const expectation=localQuoteExpectation(items,pricing,vouchers);
+if(!expectation){
+ const issues=[{field:'local.snapshot'}];
+ recordQuoteMismatch('local-checkout',issues);
+ invalidateQuoteRates('Periksa kembali produk dan voucher sebelum memesan.');
+ await popup('warning','Rincian pesanan belum sesuai','Periksa kembali produk dan voucher di keranjang sebelum melanjutkan.');return;
 }
-const shippingSnapshot=shippingCandidate?{
- name:String(shippingCandidate.name||''),
- code:String(shippingCandidate.id||''),
- potentialDiscount:shippingPotential
-}:null;
+const summary=expectation.summary,shippingSnapshot=expectation.vouchers.shipping;
 const checkoutUser=firebase.auth().currentUser;if(!checkoutUser||checkoutUser.isAnonymous){await popup('warning','Sesi login diperlukan','Silakan masuk kembali dengan Google atau email.');return}const uid=checkoutUser.uid;
 // R19: alamat buku tidak memiliki field email; gunakan email akun login bila kosong.
 const d={orderId:orderId(),nama:String(a.name||a.nama||''),wa:String(a.phone||a.wa||''),
@@ -1062,6 +1156,7 @@ const d={orderId:orderId(),nama:String(a.name||a.nama||''),wa:String(a.phone||a.
  kodepos:String(a.postal||a.kodepos||''),alamat:String(a.full||''),
  ekspedisi:String($('refShipping')?.value||''),catatan:String($('refOrderNote')?.value||'').slice(0,500)};
 const finalAddressIssues=window.imamstoreCustomerCheckoutR7?.validateSavedAddress({name:d.nama,phone:d.wa,province:d.provinsi,city:d.kota,postal:d.kodepos,full:d.alamat,email:d.email})||[];if(finalAddressIssues.length){await window.imamstoreCustomerCheckoutR7.promptAddress(finalAddressIssues);return}
+window.imamstoreCheckoutLastQuoteMismatch=null;
 busy=true;refresh();button.textContent='Memproses…';if(note)note.textContent='Memproses pesanan Anda…';
 try{const FV=firebase.firestore.FieldValue,grouped=new Map();items.forEach(x=>grouped.set(x.productId,(grouped.get(x.productId)||0)+x.qty));
 const order={orderId:d.orderId,uid,customer:{nama:d.nama,wa:d.wa,email:d.email,provinsi:d.provinsi,kota:d.kota,kodepos:d.kodepos,alamat:d.alamat},ekspedisi:d.ekspedisi,catatan:d.catatan,items,totals:summary,vouchers:{product:summary.productVoucherName,shipping:shippingSnapshot},status:'checkout_created',channel:'whatsapp',createdAt:FV.serverTimestamp(),updatedAt:FV.serverTimestamp()};
@@ -1109,17 +1204,26 @@ let serverReceipt=null;
  }
  if(!secureBody){
   lastAttemptMeta.stage='server-quote';
+  window.imamstoreCheckoutLastAttempt=Object.freeze({...lastAttemptMeta});
   const quote=await secureCall(checkoutUser,{action:'quote',items:serverLines,voucherCodes});
-  if(!validQuote(quote,serverLines,items,summary,order.vouchers,vouchers.store?.name||null)){
-   await popup('warning','Harga atau voucher berubah','Total resmi berbeda dari yang ditampilkan. Muat ulang keranjang dan periksa kembali sebelum memesan.');return;
+  const quoteIssues=checkoutQuoteIssues(quote,serverLines,items,expectation,true);
+  if(quoteIssues.length){
+   recordQuoteMismatch('server-quote',quoteIssues);
+   const feedback=checkoutMismatchMessage(quoteIssues);
+   invalidateQuoteRates(feedback.text);
+   await popup('warning',feedback.title,feedback.text);return;
   }
   if(!quote.finalShippingRequired||!quote.multiWarehouseFinal){
-   clearShipping('Pengiriman belum siap. Coba lagi atau hubungi toko.');
+   invalidateQuoteRates('Pengiriman belum siap. Coba lagi atau hubungi toko.');
    throw secureError('SHIPPING_FINAL_NOT_ENABLED');
   }
   if(!shippingOfferReady()||shippingUi.quoteHash!==quote.quoteHash||offerCourier(shippingUi.option)!==courierSelected()||shippingUi.option.parcels[0]?.warehouseId!==warehouseSelected()){
-   clearShipping('Ongkir berubah. Pilih kembali ekspedisi.');
-   await popup('warning','Ongkir berubah','Periksa kembali pilihan pengiriman dan total pembayaran.');return;
+   recordQuoteMismatch('server-quote',[{field:'shipping.quoteBinding'}]);
+   invalidateQuoteRates('Biaya pengiriman perlu diperiksa kembali.');
+   await popup('warning','Periksa kembali ongkir','Pilih tarif pengiriman terbaru dan periksa kembali total pembayaran.');return;
+  }
+  if(firebase.auth().currentUser?.uid!==checkoutUser.uid||!termsReady()||!$('s5Draft')?.classList.contains('open')){
+   await popup('warning','Periksa kembali pesanan','Sesi atau persetujuan pesanan berubah. Periksa kembali sebelum memesan.');return;
   }
   const officialRate=shippingUi.option;
   secureBody={action:'create',requestId:d.orderId,items:serverLines,voucherCodes,
@@ -1146,7 +1250,7 @@ let serverReceipt=null;
  d.orderId=serverReceipt.orderId;
  if(serverReceipt.shipping?.label)d.ekspedisi=serverReceipt.shipping.label;
 }
-committed=true; window.imamstoreCheckoutLastError=null; /* Server mengonfirmasi commit: jangan izinkan submit ulang dari checkout yang sama. */
+committed=true; window.imamstoreCheckoutLastError=null;window.imamstoreCheckoutLastQuoteMismatch=null; /* Server mengonfirmasi commit: jangan izinkan submit ulang dari checkout yang sama. */
 /* R5: order activity denotes a RECORDED REQUEST, not payment/verified purchase. */
 try{document.dispatchEvent(new CustomEvent('nine:productactivity',{detail:{type:'order',ids:[...grouped.keys()]}}))}catch{};
 if(note)note.textContent='Pesanan '+(serverReceipt?.orderNumber||d.orderId)+' berhasil tercatat.';/* Konfirmasi sukses ditampilkan melalui modal checkout, tanpa toast lintas halaman. */
@@ -1186,9 +1290,15 @@ try{window.imamstoreReferenceV38?.refresh?.();window.imamstoreV43?.sync?.()}catc
 /* Pembukaan WhatsApp sudah dilakukan langsung dari klik tombol modal. */
 
 }catch(err){console.error('[ImamStore R9 developer] Checkout request failed',err);if(committed){console.warn('[ImamStore R9 developer] Order committed; only post-checkout failed',err);return;}
+// Only explicit prewrite business rejections may discard the pending request.
+if(confirmedQuoteRejection(err)){
+ recordQuoteMismatch(lastAttemptMeta?.stage||'server-create',[{field:'quote.rejected',reason:err.apiCode}]);
+ pendingSecureCreate=null;pendingOrderId=null;
+ invalidateQuoteRates(err.publicMessage||'Harga atau voucher perlu diperiksa kembali.');
+}
 if(['SHIPPING_QUOTE_EXPIRED','SHIPPING_QUOTE_INVALID','SHIPPING_QUOTE_MISMATCH','SHIPPING_COURIER_MISMATCH','SHIPPING_PARCEL_CHANGED','SHIPPING_INSURANCE_MISMATCH','SHIPPING_SERVICE_NOT_ALLOWED','SHIPPING_WAREHOUSE_UNAVAILABLE','SHIPPING_WAREHOUSE_REQUIRED','SHIPPING_GROUPS_INVALID'].includes(err?.apiCode)){
  pendingSecureCreate=null;pendingOrderId=null;
- shippingUi.mode='required';clearShipping('Biaya pengiriman berubah. Silakan cek kembali.');
+ invalidateQuoteRates('Biaya pengiriman berubah. Silakan cek kembali.');
 }
 const customerMessage=err?.apiCode?{title:'Checkout belum diproses',text:err.publicMessage}:window.imamstoreCustomerCheckoutR7.serviceError(err);
 if(note)note.textContent=customerMessage.title+'. Pesanan belum dinyatakan berhasil.';
@@ -1221,7 +1331,7 @@ if(checkoutPanel){
   lastOpen=now;
   if(now){
    committed=false;pendingOrderId=null;lastAttemptMeta=null;pendingSecureCreate=null;
-   window.imamstoreCheckoutLastError=null;window.imamstoreCheckoutLastAttempt=null;
+   window.imamstoreCheckoutLastError=null;window.imamstoreCheckoutLastAttempt=null;window.imamstoreCheckoutLastQuoteMismatch=null;
    if(!shippingOfferReady())clearShipping('');
    button.textContent='Buat Pesanan';if(note)note.textContent='';
    mountOriginEntrypoints();queueCheckoutRefresh(true);
@@ -1276,5 +1386,5 @@ document.addEventListener('click',event=>{
 },true);
 if(note)note.textContent='';
 if(lastOpen)queueCheckoutRefresh(true);
-window.imamstoreOriginalCheckout=Object.freeze({ready,submit,version:'v51-r14-secure-transport-ready'});
+window.imamstoreOriginalCheckout=Object.freeze({ready,submit,version:'R78-checkout-integrity'});
 })();
