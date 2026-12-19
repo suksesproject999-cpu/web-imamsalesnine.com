@@ -153,9 +153,11 @@ window.imamstoreWishlist=imamstoreWishlist;
 const $=id=>document.getElementById(id);
 const money=n=>'Rp '+Number(n||0).toLocaleString('id-ID');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let products=[],sort='populer',query='',tab='toko';
+let products=[],sort='populer',tab='toko';
 window.imamstoreV29=Object.freeze({products:()=>products});
-let storeCategories=[],activeStoreCategory='',activeBrand='';
+let storeCategories=[];
+// Product results belong to a temporary browse session, not to the other tabs.
+let productBrowse={kind:'all',value:''},savedCatalogue=null,pendingBrowseScroll=null,searchGridTimer=0;
 $('year').textContent=new Date().getFullYear();
 // R82.3: locked header intent + one continuous vertical gesture and momentum engine.
 (function(){
@@ -677,8 +679,11 @@ function isolateCatalog(){
 window.imamstoreSyncCatalogRoute=()=>{
  if(isolateCatalog())return;
  if(catalogIsolated){
+  const hasBrowseRestore=!!pendingBrowseScroll;
   catalogIsolated=false;render();
-  for(const [el,top] of pausedScroll)el.scrollTop=top;
+  for(const [el,top] of pausedScroll){
+   if(el.id!=='panel-produk'||!hasBrowseRestore)el.scrollTop=top;
+  }
   pausedScroll=[];
  }
 };
@@ -857,16 +862,67 @@ window.imamstoreSmartSearchData=Object.freeze({
    }));
  }
 });
-function openStoreFilter(type,value){
- activeStoreCategory=type==='category'?value:'';
- activeBrand=type==='brand'?value:'';
- query='';
- $('search').value=type==='category'?(storeCategories.find(c=>c.id===value)?.name||''):value;
- sort='populer';
+// A single selection model for ordinary catalogue, category, brand and text search.
+function cancelSearchGrid(){
+ clearTimeout(searchGridTimer);searchGridTimer=0;
+}
+function setProductSort(mode){
+ sort=mode;
  document.querySelectorAll('.sort').forEach(x=>x.classList.toggle('active',x.dataset.sort===sort));
- render();
- changeTab('produk');
- $('panel-produk').scrollTop=0;
+}
+function beginProductBrowse(kind,value){
+ cancelSearchGrid();
+ if(productBrowse.kind==='all'){
+  savedCatalogue={sort,scrollTop:pendingBrowseScroll?.top??$('panel-produk').scrollTop};
+ }
+ productBrowse={kind,value};
+ pendingBrowseScroll={top:0,deferred:false};
+}
+function endProductBrowse(deferred=false){
+ cancelSearchGrid();
+ if(productBrowse.kind==='all')return false;
+ const saved=savedCatalogue;
+ productBrowse={kind:'all',value:''};savedCatalogue=null;
+ $('search').value='';
+ sort=saved?.sort||'populer';
+ // Keep the departing grid and its sort indicator intact until the transition finishes.
+ pendingBrowseScroll={top:saved?.scrollTop??0,deferred};
+ return true;
+}
+function flushProductBrowse(){
+ if(!pendingBrowseScroll)return;
+ cancelSearchGrid();
+ pendingBrowseScroll.deferred=false;
+ renderProductResults();
+}
+function reconcileBrowseCategory(fromCache){
+ if(productBrowse.kind!=='category')return;
+ const category=storeCategories.find(c=>c.id===productBrowse.value&&c.active!==false);
+ if(category){
+  if($('search').value!==(category.name||''))$('search').value=category.name||'';
+  return;
+ }
+ if(!fromCache)endProductBrowse();
+}
+function openStoreFilter(type,value){
+ if(type!=='category'&&type!=='brand')return;
+ const category=type==='category'?storeCategories.find(c=>c.id===value&&c.active!==false):null;
+ if(type==='category'&&!category)return;
+ if(!value)return;
+ beginProductBrowse(type,value);
+ $('search').value=category?category.name||'':value;
+ setProductSort('populer');
+ renderProductResults();
+ changeTab('produk','results');
+}
+function openProductCatalogue(mode='populer'){
+ cancelSearchGrid();
+ productBrowse={kind:'all',value:''};savedCatalogue=null;
+ $('search').value='';
+ setProductSort(mode);
+ pendingBrowseScroll={top:0,deferred:false};
+ renderProductResults();
+ changeTab('produk','results');
 }
 // Logo brand di root utama /assets/brands/.
 // Jika nama file berbeda dari nama brand, dapat dipetakan tanpa menyentuh filter:
@@ -919,12 +975,13 @@ function brandLogoCandidates(brand){
 // Hanya daftar produk yang perlu dihitung ulang ketika kata pencarian berubah.
 // Render area promo, kategori, beranda dan favorit tetap pada jalur render penuh.
 function renderProductResults(){
- if(isolateCatalog())return;
- const needle=searchNormalize(query);
+ if(isolateCatalog()||pendingBrowseScroll?.deferred)return;
+ const {kind,value}=productBrowse;
+ const needle=searchNormalize(kind==='search'?value:'');
  const searchCtx=searchContext(needle,storeCategories);
  const filtered=products.filter(p=>{
-  if(activeStoreCategory&&!(Array.isArray(p.storeCategories)&&p.storeCategories.includes(activeStoreCategory)))return false;
-  if(activeBrand&&String(p.brand||'').toLowerCase()!==activeBrand.toLowerCase())return false;
+  if(kind==='category'&&!(Array.isArray(p.storeCategories)&&p.storeCategories.includes(value)))return false;
+  if(kind==='brand'&&String(p.brand||'').toLowerCase()!==value.toLowerCase())return false;
   return searchMatches(p,needle,storeCategories,searchCtx);
  });
  const ordered=rank(filtered,sort);
@@ -935,6 +992,12 @@ function renderProductResults(){
  $('productCount').textContent=filtered.length+' produk';
  $('storeProductCount').textContent=products.length;
  $('empty').classList.toggle('hidden',filtered.length!==0);
+ if(pendingBrowseScroll){
+  const {top}=pendingBrowseScroll;pendingBrowseScroll=null;
+  setProductSort(sort);
+  $('panel-produk').scrollTop=top;
+  window.imamstoreRefreshScrollTop?.();
+ }
 }
 function render(){
  if(isolateCatalog()){ $('storeProductCount').textContent=products.length;refreshStoreSold();return; }
@@ -1026,6 +1089,11 @@ const storeTabNavigation=(()=>{
  }
  function setActive(index){
   if(order[index]===tab)return;
+  if(tab==='produk'){
+   endProductBrowse(true);
+   if(document.activeElement===$('search'))$('search').blur();
+  }
+  if(order[index]==='produk')flushProductBrowse();
   tab=order[index];
   syncSelection();
   window.storeSyncVerticalHeader?.();
@@ -1075,6 +1143,7 @@ const storeTabNavigation=(()=>{
   dock.style.transform='';
   indicators.forEach(el=>{el.style.transform=indicatorTransform(position)});
   root.classList.remove('swiping');
+  flushProductBrowse();
  }
  function animateTo(destination,duration){
   const from=stopFlight();
@@ -1102,9 +1171,17 @@ const storeTabNavigation=(()=>{
    animations.forEach(a=>a.cancel());finish();
   }
  }
- function go(t){
+ function go(t,intent='programmatic'){
   const next=order.indexOf(t);
-  if(next<0||t===tab)return;
+  if(next<0)return;
+  if(t===tab){
+   if(t==='produk'&&intent==='tab'&&endProductBrowse()){
+    if(document.activeElement===$('search'))$('search').blur();
+    flushProductBrowse();
+   }
+   return;
+  }
+  if(tab!=='produk')flushProductBrowse();
   clearDragFrame();gesture=null;
   const from=stopFlight();
   setActive(next);
@@ -1119,6 +1196,7 @@ const storeTabNavigation=(()=>{
  root.addEventListener('touchstart',e=>{
   ignoreClickUntil=0;
   if(e.touches.length!==1||e.target.closest(excluded)){cancelGesture();return}
+  if(tab!=='produk')flushProductBrowse();
   const t=e.touches[0],now=performance.now();
   gesture={x:t.clientX,y:t.clientY,lastX:t.clientX,lastTime:now,start:now,
     axis:null,base:order.indexOf(tab),width:root.clientWidth,startPosition:position,dx:0,velocity:0};
@@ -1180,7 +1258,7 @@ const storeTabNavigation=(()=>{
   const i=order.indexOf(b.dataset.tab);
   const next=e.key==='ArrowRight'?Math.min(i+1,3):e.key==='ArrowLeft'?Math.max(i-1,0):e.key==='Home'?0:e.key==='End'?3:-1;
   if(next<0)return;
-  e.preventDefault();go(order[next]);nav.querySelector('[data-tab="'+order[next]+'"]')?.focus({preventScroll:true});
+  e.preventDefault();go(order[next],'tab');nav.querySelector('[data-tab="'+order[next]+'"]')?.focus({preventScroll:true});
  }));
  function resetMotion(){gesture=null;finish()}
  window.addEventListener('resize',resetMotion,{passive:true});
@@ -1190,29 +1268,19 @@ const storeTabNavigation=(()=>{
  syncSelection();finish();
  return Object.freeze({go});
 })();
-function changeTab(t){storeTabNavigation.go(t)}
+function changeTab(t,intent){storeTabNavigation.go(t,intent)}
 
 function showEveryStoreProduct(){
  window.nineVisitStore?.(); // menutup detail serta membersihkan parameter ?product
- activeStoreCategory='';
- activeBrand='';
- query='';
- $('search').value='';
- sort='populer';
- document.querySelectorAll('.sort').forEach(el=>el.classList.toggle('active',el.dataset.sort===sort));
- render();
- changeTab('produk');
- const panel=$('panel-produk');
- if(panel)panel.scrollTo({top:0,behavior:'instant'});
- window.imamstoreRefreshScrollTop?.();
+ openProductCatalogue();
 }
 window.imamstoreShowAllStoreProducts=showEveryStoreProduct;
 document.addEventListener('click',e=>{
  const fav=e.target.closest('[data-favorite-toggle]');if(fav){e.preventDefault();e.stopPropagation();window.toggleWishlist?.(fav.dataset.favoriteToggle);return}
  const cardEl=e.target.closest('[data-product-id]');if(cardEl){if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();document.dispatchEvent(new CustomEvent('imamstore:open-product',{detail:{id:String(cardEl.dataset.productId)}}));return}
- const t=e.target.closest('[data-tab]');if(t){changeTab(t.dataset.tab);return}
- const go=e.target.closest('[data-go]');if(go){if(go.dataset.sort){sort=go.dataset.sort;document.querySelectorAll('.sort').forEach(x=>x.classList.toggle('active',x.dataset.sort===sort));render()}changeTab(go.dataset.go);return}
- const so=e.target.closest('[data-sort]');if(so){sort=so.dataset.sort;document.querySelectorAll('.sort').forEach(x=>x.classList.toggle('active',x===so));render();return}
+ const t=e.target.closest('[data-tab]');if(t){changeTab(t.dataset.tab,'tab');return}
+ const go=e.target.closest('[data-go]');if(go){if(go.dataset.go==='produk')openProductCatalogue(go.dataset.sort||'populer');else changeTab(go.dataset.go);return}
+ const so=e.target.closest('[data-sort]');if(so){cancelSearchGrid();setProductSort(so.dataset.sort);renderProductResults();return}
  const storeCat=e.target.closest('[data-store-category]');
  if(storeCat){openStoreFilter('category',storeCat.dataset.storeCategory);return}
  const brand=e.target.closest('[data-store-brand]');
@@ -1234,20 +1302,26 @@ document.addEventListener('contextmenu',event=>{
 },true);
 document.addEventListener('dragstart',e=>{if(e.target.closest('img'))e.preventDefault()});
 document.addEventListener('keydown',e=>{const c=e.target.closest('[data-product-id]');if(c&&(e.key===' '||e.key==='Enter'&&c.tagName!=='A')){e.preventDefault();c.click()}});
-// Input harus responsif: jangan bangun ulang seluruh beranda per huruf.
-// Render hasil produk dijadwalkan setelah pengguna berhenti mengetik sebentar.
-let searchGridTimer=0;
+// Manual search uses the same temporary session, with a cancellable result debounce.
 $('search').addEventListener('input',e=>{
- activeStoreCategory='';activeBrand='';
- query=e.target.value.trim().toLowerCase();
- if(query)changeTab('produk');
- clearTimeout(searchGridTimer);
- searchGridTimer=setTimeout(()=>{searchGridTimer=0;renderProductResults()},120);
+ const value=e.target.value.trim();
+ if(!value){
+  if(endProductBrowse())flushProductBrowse();
+  return;
+ }
+ beginProductBrowse('search',value);
+ if(tab!=='produk'){
+  renderProductResults();
+  changeTab('produk','results');
+ }else{
+  searchGridTimer=setTimeout(()=>{searchGridTimer=0;renderProductResults()},120);
+ }
 });
 $('clearSearch').onclick=()=>{
- clearTimeout(searchGridTimer);searchGridTimer=0;
- query='';activeStoreCategory='';activeBrand='';
- $('search').value='';renderProductResults();$('search').focus();
+ const wasText=productBrowse.kind==='search';
+ if(endProductBrowse())flushProductBrowse();
+ else $('search').value='';
+ if(wasText)$('search').focus();
 };
 (async()=>{
  const seed=[];
@@ -1296,9 +1370,7 @@ $('clearSearch').onclick=()=>{
 
   db.collection('store_categories').onSnapshot(snapshot=>{
    storeCategories=snapshot.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(Number(a.order)||0)-(Number(b.order)||0)||String(a.name).localeCompare(String(b.name)));
-   if(activeStoreCategory&&!storeCategories.some(c=>c.id===activeStoreCategory&&c.active!==false)){
-    activeStoreCategory='';$('search').value='';
-   }
+   reconcileBrowseCategory(snapshot.metadata?.fromCache===true);
    render();
    document.dispatchEvent(new Event('imamstore:catalog-updated'));
   },error=>console.warn('Kategori Store belum dapat dibaca:',error));
