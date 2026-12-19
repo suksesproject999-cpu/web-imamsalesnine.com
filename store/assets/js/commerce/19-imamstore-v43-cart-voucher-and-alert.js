@@ -162,6 +162,9 @@ const voucherError=Object.freeze({
  VOUCHER_MEMBER_REQUIRED:'Voucher ini khusus Member ImamStore aktif. Buka Membership Saya untuk melihat syaratnya.',
  VOUCHER_COMBINATION_FORBIDDEN:'Dua voucher ini tidak dapat digabungkan.',
  VOUCHER_NOT_FOUND:'Voucher tidak ditemukan. Pilih promo lain yang tersedia.',
+ VOUCHER_UNAVAILABLE:'Voucher sudah tidak tersedia. Pilih promo lain.',
+ VOUCHER_USAGE_UNVERIFIED:'Jatah voucher belum dapat diperiksa. Coba lagi.',
+ VOUCHER_FOLLOW_POLICY_INVALID:'Ketentuan voucher berubah. Pilih kembali promo yang tersedia.',
  VOUCHER_INACTIVE:'Voucher belum tersedia saat ini.',
  STOCK_UNVERIFIED:'Ketersediaan produk belum dapat dipastikan. Coba lagi nanti.',
  STOCK_INSUFFICIENT:'Jumlah produk melebihi stok yang tersedia. Periksa kembali keranjang.',
@@ -225,19 +228,22 @@ async function verifyVoucherChoice(scope,chosen,lines){
  if(!response.ok||body?.success!==true){
   // Server error text is for diagnostics only: never render body.message.
   const code=typeof body?.code==='string'?body.code:'';
-  const friendly=code==='VOUCHER_FOLLOW_REQUIRED'?('Ikuti ImamStore terlebih dahulu untuk menggunakan '+voucherLabel(v)+'.'):
-   code==='VOUCHER_MEMBER_REQUIRED'?('Aktifkan Membership ImamStore untuk menggunakan '+voucherLabel(v)+'.'):
-   Object.prototype.hasOwnProperty.call(voucherError,code)?voucherError[code]:
+  const friendly=Object.prototype.hasOwnProperty.call(voucherError,code)?voucherError[code]:
    (response.status===401?'Sesi akun berakhir. Silakan masuk kembali.':
     response.status===429?'Terlalu banyak percobaan. Silakan coba beberapa saat lagi.':
     response.status>=500?'Layanan voucher sedang terganggu. Silakan coba lagi.':
     'Voucher belum dapat digunakan. Silakan periksa pilihan kamu.');
-  throw customerError(friendly);
+  throw Object.assign(customerError(friendly),{code});
  }
  const local=calculateQuote(lines,chosen);
  if(body?.totals?.subtotal!==local.subtotal||body?.totals?.productDiscount!==local.productDiscount||
-    body?.totals?.totalBayar!==local.total||Number(body?.shippingPotential||0)!==local.shippingPotential)
-  throw customerError('Harga atau potongan telah berubah. Periksa total belanja, lalu coba lagi.');
+    body?.totals?.totalBayar!==local.total||body?.shippingPotential!==local.shippingPotential||
+    body?.totals?.productVoucherDiscount!==local.productVoucherDiscount||
+    body?.totals?.storeVoucherDiscount!==local.storeVoucherDiscount||
+    (body?.totals?.productVoucherName??null)!==(local.productVoucher?.name??null)||
+    (body?.totals?.storeVoucherName??null)!==(local.storeVoucher?.name??null)||
+    (body?.totals?.shippingVoucherName??null)!==(local.shippingVoucher?.name??null))
+  throw Object.assign(customerError('Harga atau potongan telah berubah. Periksa total belanja, lalu coba lagi.'),{code:'VOUCHER_POLICY_MISMATCH'});
  return {items,scope};
 }
 /* IMAMSTORE_R36_UX_CLEAN: immediate choice, no blocking spinner or sheet reopening. */
@@ -377,7 +383,19 @@ const voucherQuoteSlots=['product','store','shipping'];
 const voucherOwner=()=>String(window.firebase?.auth?.()?.currentUser?.uid||'');
 const voucherLines=scope=>(scope==='checkout'?checkoutLines():selected())||[];
 const voucherLinesKey=scope=>JSON.stringify(voucherLines(scope).map(x=>[x.id,x.variantId,x.key,x.qty,x.harga]));
-const voucherCodesKey=s=>voucherQuoteSlots.map(k=>String(s[k]?.id||'')).join('|');
+// Normalized catalogue objects have fixed key order. Include every policy
+// field, not only the permanent voucher ID, in asynchronous identity checks.
+const voucherPolicyKey=v=>v?JSON.stringify(v):'';
+const voucherCodesKey=s=>JSON.stringify(voucherQuoteSlots.map(k=>voucherPolicyKey(s[k])));
+const latestVoucher=(v,slot)=>vouchers.find(x=>x.id===v?.id&&slotOf(x)===slot)||null;
+const clearVerified=scope=>{for(const slot of voucherQuoteSlots)verifiedVoucher[scope][slot]=null};
+async function refreshVoucherCatalog(){
+ try{return await window.imamstoreRefreshVoucherCatalog?.()||{ok:false,changed:false}}
+ catch{return {ok:false,changed:false}}
+}
+function notifyVoucherPolicyChanged(scope){
+ window.dispatchEvent(new CustomEvent('imamstore:voucher-policy-changed',{detail:{scope}}));
+}
 function cancelVoucherQuote(scope){
  ++voucherQuoteGeneration[scope];
  if(voucherQuoteTimers[scope]!==null){clearTimeout(voucherQuoteTimers[scope]);voucherQuoteTimers[scope]=null}
@@ -414,11 +432,21 @@ function scheduleVoucherQuote(scope,choice=null,silent=false){
     if(serial===voucherQuoteGeneration[scope]&&owner===voucherOwner())scheduleVoucherQuote(scope,null,true);
     return;
    }
-   // Roll back this entire unverified combination to last server-confirmed selections.
-   // Never revert only one slot: the failure may concern a cross-slot rule.
-   for(const slot of voucherQuoteSlots)voucherState[scope][slot]=verifiedVoucher[scope][slot];
+   // A server rejection is not permission to resurrect an old verified voucher.
+   const policyRejected=/^VOUCHER_/.test(String(err?.code||''))||err?.code==='QUOTE_CHANGED';
+   if(policyRejected){
+    await refreshVoucherCatalog();
+    if(!stillCurrent())return; // a changed catalogue has already reconciled/requeued
+   }
+   const prior={...verifiedVoucher[scope]};
+   const safePrior=!policyRejected&&voucherQuoteSlots.every(slot=>!prior[slot]||
+    voucherPolicyKey(prior[slot])===voucherPolicyKey(latestVoucher(prior[slot],slot)));
+   for(const slot of voucherQuoteSlots)voucherState[scope][slot]=safePrior?prior[slot]:null;
+   if(!safePrior)clearVerified(scope);
+   reconcileVoucher(scope,voucherLines(scope));
    voucherQuoteLastChoice[scope]=null;
    applyVoucherSelection(scope);
+   if(policyRejected)notifyVoucherPolicyChanged(scope);
    console.warn('[ImamStore voucher quote]',String(err?.code||'verification-failed'));
    if(scope===currentScope())voucherFeedback(voucherErrorMessage(err),'error');
   }
@@ -427,8 +455,8 @@ function scheduleVoucherQuote(scope,choice=null,silent=false){
 async function chooseVoucher(v,scope,active,target){
  if(!v||!['cart','checkout'].includes(scope))return;
  const slot=slotOf(v),serial=++voucherAttempt[scope][slot];
- if(active){
-  voucherState[scope][slot]=null;verifiedVoucher[scope][slot]=null;
+ if(active&&voucherState[scope][slot]?.id===v.id){
+  voucherState[scope][slot]=null;clearVerified(scope);
   applyVoucherSelection(scope);scheduleVoucherQuote(scope,null,true);
   voucherFeedback(voucherLabel(v)+' dibatalkan.','success');return;
  }
@@ -443,6 +471,14 @@ async function chooseVoucher(v,scope,active,target){
    const ok=await window.nexaiRequireCustomerLogin();
    if(!ok||serial!==voucherAttempt[scope][slot])return;
   }
+  const refreshed=await refreshVoucherCatalog();
+  if(serial!==voucherAttempt[scope][slot]||scope!==currentScope())return;
+  if(!refreshed.ok){voucherFeedback('Voucher belum dapat diperiksa. Coba lagi.','error');return}
+  const live=latestVoucher(v,slot);
+  if(!live||voucherPolicyKey(live)!==voucherPolicyKey(v)){
+   voucherFeedback('Voucher telah diperbarui. Pilih kembali promo yang tersedia.','error');return;
+  }
+  v=live;
   if(v.requiresMembership){
    try{
     const result=await window.imamstoreMembership?.status(true);
@@ -454,6 +490,10 @@ async function chooseVoucher(v,scope,active,target){
    }catch{voucherFeedback('Status Membership belum dapat diperiksa. Coba lagi.','error');return}
   }
   if(serial!==voucherAttempt[scope][slot]||scope!==currentScope())return;
+  if(voucherPolicyKey(latestVoucher(v,slot))!==voucherPolicyKey(v)||
+     !eligible(v,calculateQuote(voucherLines(scope),{}).subtotal)){
+   voucherFeedback('Syarat voucher telah berubah. Periksa kembali pilihan.','error');return;
+  }
   voucherState[scope][slot]=v;
   applyVoucherSelection(scope);
   // Fast product/store/shipping taps converge to one verified three-slot quote.
@@ -462,7 +502,7 @@ async function chooseVoucher(v,scope,active,target){
   voucherQuotePreflight[scope]=Math.max(0,voucherQuotePreflight[scope]-1);
  }
 }
-const eligible=(v,sum)=>!!v&&sum>=Number(v.min||0)&&(!v.expired||Date.now()<=Date.parse(v.expired+'T23:59:59.999+07:00'));
+const eligible=(v,sum)=>!!v&&sum>=Number(v.min||0)&&(!v.startsOn||Date.now()>=Date.parse(v.startsOn+'T00:00:00+07:00'))&&(!v.expired||Date.now()<=Date.parse(v.expired+'T23:59:59.999+07:00'));
 const voucherValue=(v,sum,minBasis=sum)=>{if(!eligible(v,minBasis))return 0;let d=v.type?.endsWith('_percent')?Math.floor(sum*Number(v.discount||0)/100):Number(v.discount||0);if(v.maxDiscount!=null)d=Math.min(d,Number(v.maxDiscount));return Math.max(0,Math.min(sum,Math.floor(d)))};
 // Pricing Engine 5K: satu quote immutable untuk setiap permukaan transaksi.
 const checkoutLines=()=>checkoutActive()?window.__nexaiCheckoutLines:null;
@@ -508,6 +548,7 @@ const reconcileVoucher=(scope,lines)=>{
  for(const slot of ['product','store','shipping']){
   if(state[slot]&&!quote[slot+'Voucher']){removed.push(state[slot].name||state[slot].id);state[slot]=null}
  }
+ if(removed.length){clearVerified(scope);cancelVoucherQuote(scope)}
  if(removed.length&&scope==='checkout'){
   const note=document.getElementById('nineVoucherReconcileNotice');
   if(note){note.textContent='Voucher tidak berlaku setelah perubahan pesanan: '+removed.join(', ');note.hidden=false}
@@ -583,6 +624,13 @@ async function showVoucherRecommendation(root,button,output){
  finally{if(button.isConnected){button.disabled=false;if(!current())output.textContent='Belanja atau pilihan berubah. Periksa kembali rekomendasi.';}}
 }
 function openVoucher(){
+ renderVoucherSheet();
+ void refreshVoucherCatalog().then(result=>{
+  if(!result.ok&&document.querySelector('.ref-modal:not([hidden]) .v43-voucher-sheet'))
+   voucherFeedback('Daftar voucher belum dapat diperbarui. Coba lagi.','error');
+ });
+}
+function renderVoucherSheet(){
  voucherUiStyle();
  const lines=checkoutActive()?checkoutLines():selected(),chosen=activeVouchers();
  const sum=lines.reduce((a,x)=>a+Number(x.harga||0)*Number(x.qty||0),0);
@@ -610,11 +658,16 @@ function openVoucher(){
   }
   const code=root.querySelector('#v43VoucherCode');
   const applyCode=async()=>{
-   const input=code.value.trim().toUpperCase(),v=vouchers.find(x=>x.id.toUpperCase()===input);
+   const input=code.value.trim().toUpperCase(),scope=currentScope();
    if(!input){alertUI('Masukkan kode voucher terlebih dahulu.');return}
+   const result=await refreshVoucherCatalog();
+   if(!result.ok){voucherFeedback('Voucher belum dapat diperiksa. Coba lagi.','error');return}
+   if(scope!==currentScope()||!document.querySelector('.ref-modal:not([hidden]) .v43-voucher-sheet'))return;
+   const v=vouchers.find(x=>x.id.toUpperCase()===input);
    if(!v){alertUI('Kode voucher tidak dikenal. Silakan pilih voucher yang tersedia.');return}
-   if(!eligible(v,sum)){alertUI(Date.now()>Date.parse(v.expired+'T23:59:59.999+07:00')?'Masa berlaku voucher ini sudah berakhir.':'Tambahkan belanja '+money(Math.max(0,Number(v.min)-sum))+' lagi untuk menggunakan voucher.');return}
-   await chooseVoucher(v,currentScope(),chosen[slotOf(v)]?.id===v.id,root.querySelector('#v43VoucherApply'));
+   const currentSubtotal=calculateQuote(voucherLines(scope),{}).subtotal;
+   if(!eligible(v,currentSubtotal)){alertUI('Syarat voucher belum terpenuhi. Periksa masa berlaku dan minimum belanja.');return}
+   await chooseVoucher(v,scope,voucherState[scope][slotOf(v)]?.id===v.id,document.querySelector('#v43VoucherApply'));
   };
   root.querySelector('#v43VoucherApply').onclick=applyCode;
   code.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();applyCode()}});
@@ -665,17 +718,41 @@ function useVoucherCatalog(data){
   requiresFollow:v.requiresFollow===true,requiresMembership:v.requiresMembership===true||v.audience==='member',audience:v.audience||'public',canCombineWithProductVoucher:v.canCombineWithProductVoucher!==false,allowOnDiscounted:v.allowOnDiscounted!==false,
   maxUsesPerAccount:Number(v.maxUsesPerAccount),limit:'Maksimal '+Number(v.maxUsesPerAccount)+' kali per akun'
  }));
+ if(JSON.stringify(vouchers)===JSON.stringify(list))return;
  vouchers=list;
- for(const scope of ['cart','checkout'])for(const slot of ['product','store','shipping']){
-  const old=voucherState[scope][slot];
-  if(!old)continue;
-  voucherState[scope][slot]=list.find(v=>v.id===old.id)||null;
- }
+ voucherQuotaCache.clear();
+ ++voucherUsageSequence;
+ const changedScopes=[];
  for(const scope of ['cart','checkout']){
-  cancelVoucherQuote(scope);
-  if(voucherQuoteSlots.some(slot=>voucherState[scope][slot]))scheduleVoucherQuote(scope,null,true);
+  let changed=false,verifiedChanged=false;
+  for(const slot of voucherQuoteSlots){
+   const old=voucherState[scope][slot],next=latestVoucher(old,slot);
+   if(voucherPolicyKey(old)!==voucherPolicyKey(next)){
+    voucherState[scope][slot]=next;++voucherAttempt[scope][slot];changed=true;
+   }
+   const prior=verifiedVoucher[scope][slot];
+   if(voucherPolicyKey(prior)!==voucherPolicyKey(latestVoucher(prior,slot)))verifiedChanged=true;
+  }
+  if(changed||verifiedChanged){
+   clearVerified(scope);cancelVoucherQuote(scope);voucherQuoteLastChoice[scope]=null;
+   reconcileVoucher(scope,voucherLines(scope));
+   if(voucherQuoteSlots.some(slot=>voucherState[scope][slot]))scheduleVoucherQuote(scope,null,true);
+   if(changed)changedScopes.push(scope);
+  }
  }
- publishQuote();
+ if(changedScopes.length){
+  applyVoucherSelection(currentScope());
+  for(const scope of changedScopes)notifyVoucherPolicyChanged(scope);
+ }else publishQuote();
+ if(document.querySelector('.ref-modal:not([hidden]) .v43-voucher-sheet')){
+  const oldInput=document.querySelector('#v43VoucherCode'),input=oldInput?.value||'';
+  const oldScroll=document.querySelector('.v43-voucher-sheet .v43-compact-scroll')?.scrollTop||0;
+  const focused=document.activeElement===oldInput;
+  renderVoucherSheet();
+  const next=document.querySelector('#v43VoucherCode');if(next){next.value=input;if(focused)next.focus({preventScroll:true})}
+  const scroll=document.querySelector('.v43-voucher-sheet .v43-compact-scroll');if(scroll)scroll.scrollTop=oldScroll;
+  if(changedScopes.includes(currentScope()))voucherFeedback('Promo diperbarui. Periksa kembali pilihan dan total belanja.','info');
+ }
 }
 window.addEventListener('imamstore:voucher-catalog-ready',e=>useVoucherCatalog(e.detail?.vouchers));
 if(Array.isArray(window.imamstoreVoucherCatalog))queueMicrotask(()=>useVoucherCatalog(window.imamstoreVoucherCatalog));
@@ -759,6 +836,7 @@ window.imamstoreV43=Object.freeze({
   voucherState.checkout={product:quote.productVoucher,store:quote.storeVoucher,shipping:quote.shippingVoucher};
  }
  reconcileVoucher('checkout',window.__nexaiCheckoutLines||[]);
+ if(voucherQuoteSlots.some(slot=>voucherState.checkout[slot]))void refreshVoucherCatalog();
  return calculateQuote(window.__nexaiCheckoutLines||[],voucherState.checkout);
 },
  commitCheckoutItems:(lines)=>{

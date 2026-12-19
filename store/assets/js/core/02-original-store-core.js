@@ -244,6 +244,8 @@ $('year').textContent=new Date().getFullYear();
  });
  schedule();
 })();
+let voucherCatalogFlight=null;
+window.imamstoreRefreshVoucherCatalog=loadStoreVouchers;
 loadStoreVouchers();
 setInterval(()=>{render()},300000);
 const num=x=>Number(x)||0;
@@ -355,27 +357,48 @@ function feature(p){
 let activeVouchers=[];
 function validVoucher(v){
  if(!v||!v.id||!v.name)return false;
- if(v.expired&&new Date(v.expired+'T23:59:59').getTime()<Date.now())return false;
+ if(v.expired&&new Date(v.expired+'T23:59:59.999+07:00').getTime()<Date.now())return false;
  return true;
 }
-async function loadStoreVouchers(){
+/* R80: one fresh catalogue loader, shared by Store, voucher sheet and checkout. */
+function loadStoreVouchers(){
+ if(voucherCatalogFlight)return voucherCatalogFlight;
+ voucherCatalogFlight=fetchStoreVoucherCatalog().finally(()=>{voucherCatalogFlight=null});
+ return voucherCatalogFlight;
+}
+async function fetchStoreVoucherCatalog(){
+ const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),8000);
  try{
   /* R35_CATALOG_STORE: public catalog is generated from the same policies as checkout. */
-  const response=await fetch('/.netlify/functions/voucher-cms',{cache:'no-store'});
+  const response=await fetch('/.netlify/functions/voucher-cms',{cache:'no-store',signal:controller.signal});
   if(!response.ok)throw new Error('VOUCHER_CATALOG_UNAVAILABLE');
   const result=await response.json();
   if(result.success!==true||!Array.isArray(result.vouchers))throw new Error('VOUCHER_CATALOG_UNAVAILABLE');
-  window.imamstoreVoucherCatalog=result.vouchers;
+  const codes=new Set();
+  for(const v of result.vouchers){
+   if(!v||!(/^[A-Z0-9_]{3,40}$/.test(v.code))||codes.has(v.code)||typeof v.name!=='string'||!v.name.trim()||
+      !['product_fixed','product_percent','store_fixed','store_percent','shipping_fixed'].includes(v.type)||
+      !Number.isSafeInteger(v.discount)||v.discount<=0||!Number.isSafeInteger(v.minimumSubtotal)||v.minimumSubtotal<0)
+    throw new Error('VOUCHER_CATALOG_INVALID');
+   codes.add(v.code);
+  }
+  if(JSON.stringify(window.imamstoreVoucherCatalog)===JSON.stringify(result.vouchers))return {ok:true,changed:false};
   const data=result.vouchers.map(v=>({id:v.code,name:v.name,description:v.description||'',
    type:v.type,discount:v.discount,min:v.minimumSubtotal,maxDiscount:v.maxDiscount,
    expired:v.expiresOn,audience:v.audience||'public',limit:'Maks. '+v.maxUsesPerAccount+' kali / akun'}));
   activeVouchers=Array.isArray(data)?data.filter(validVoucher):[];
   const section=$('voucherSection'),rail=$('storeVouchers');
-  section.classList.toggle('hidden',!activeVouchers.length);
-  rail.innerHTML=activeVouchers.map(v=>`<article class="store-voucher" data-voucher-code="${esc(v.id)}"><i class="fa-solid fa-ticket voucher-icon"></i><div><b>${esc(v.name)}</b><small>${v.audience==='member'?'Eksklusif Member ImamStore · ':v.audience==='follower'?'Khusus Pengikut Toko · ':''}${esc(v.description||'')} · Min. ${money(v.min||0)}</small><small>Berlaku sampai ${esc(v.expired||'sesuai ketentuan')}</small><small>Gunakan saat checkout jika memenuhi syarat</small></div></article>`).join('');
-  render();
+  window.imamstoreVoucherCatalog=result.vouchers;
   window.dispatchEvent(new CustomEvent('imamstore:voucher-catalog-ready',{detail:{vouchers:result.vouchers}}));
- }catch(e){console.warn('Voucher Store:',e);$('voucherSection').classList.add('hidden')}
+  if(section) section.classList.toggle('hidden',!activeVouchers.length);
+  if(rail) rail.innerHTML=activeVouchers.map(v=>`<article class="store-voucher" data-voucher-code="${esc(v.id)}"><i class="fa-solid fa-ticket voucher-icon"></i><div><b>${esc(v.name)}</b><small>${v.audience==='member'?'Eksklusif Member ImamStore · ':v.audience==='follower'?'Khusus Pengikut Toko · ':''}${esc(v.description||'')} · Min. ${money(v.min||0)}</small><small>Berlaku sampai ${esc(v.expired||'sesuai ketentuan')}</small><small>Gunakan saat checkout jika memenuhi syarat</small></div></article>`).join('');
+  try{render()}catch(e){console.warn('Voucher Store render:',e)}
+  return {ok:true,changed:true};
+ }catch(e){
+  console.warn('Voucher Store:',e);
+  if(!Array.isArray(window.imamstoreVoucherCatalog))$('voucherSection').classList.add('hidden');
+  return {ok:false,changed:false};
+ }finally{clearTimeout(deadline)}
 }
 
 function activeFlashProducts(){
