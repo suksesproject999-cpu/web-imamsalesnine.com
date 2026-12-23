@@ -10,13 +10,15 @@
     if(image && /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value||'')) return value;
     try {const u=new window.URL(value,window.location.origin);if(u.username||u.password)return null;return u.protocol==='https:'||(u.protocol==='http:'&&u.origin===window.location.origin)?u.href:null;}catch{return null;}
   }
-  function cleanHTML(html) {
+  function cleanHTML(html,commerce=false) {
     const t=document.createElement('template');t.innerHTML=String(html||'');
     const tags=new Set('A B BLOCKQUOTE BR CODE DIV DL DT DD EM H1 H2 H3 H4 H5 H6 HR I IMG LI OL P PRE SMALL SPAN STRONG TABLE TBODY TD TH THEAD TR UL SECTION FIGURE FIGCAPTION BUTTON'.split(' '));
     for(const el of [...t.content.querySelectorAll('*')]){
+      if(commerce&&/^(BUTTON|IMG)$/.test(el.tagName)){if(el.tagName==="BUTTON")el.replaceWith(document.createTextNode(el.textContent||""));else el.remove();continue;}
       if(!tags.has(el.tagName)){if(/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|SVG|MATH|FORM|INPUT|TEMPLATE)$/.test(el.tagName))el.remove();else el.replaceWith(...el.childNodes);continue;}
       for(const a of [...el.attributes]){
         const k=a.name.toLowerCase();
+        if(commerce&&!/^(href|title|colspan|rowspan)$/.test(k)){el.removeAttribute(k);continue;}
         if(k==='href'||k==='src'){const url=safeUrl(a.value,k==='src'&&el.tagName==='IMG');if(!url)el.removeAttribute(k);else el.setAttribute(k,url);}
         else if(!/^(class|id|title|alt|role|aria-[a-z-]+|data-[a-z0-9-]+|loading|colspan|rowspan|type|target|rel|width|height)$/.test(k))el.removeAttribute(k);
       }
@@ -24,9 +26,9 @@
       if(el.tagName==='BUTTON')el.type='button';
     }return t.innerHTML;
   }
-  function renderText(target,reply){
+  function renderText(target,reply,commerce=false){
     // Markdown parser is optional; text fallback is deliberately inert.
-    if(window.marked?.parse)target.innerHTML=cleanHTML(window.marked.parse(String(reply||'')));
+    if(window.marked?.parse)target.innerHTML=cleanHTML(window.marked.parse(String(reply||'')),commerce);
     else {
       const rows=String(reply||'').split(/\r?\n/);let list=null;
       const inline=(parent,text)=>{for(const [i,part] of text.split(/\*\*([^*]+)\*\*/g).entries()){if(!part)continue;parent.append(i%2?el('strong','',part):document.createTextNode(part));}};
@@ -557,9 +559,20 @@
     // One memory per current authenticated session; no localStorage, no cross-account context.
     if(!histories.has(key)){histories.clear();histories.set(key,{rows:[],products:[],messages:[],busy:false,lastVisual:null});}
     const state=histories.get(key);
+    const binding={};
+    const currentStoreIdentity=()=>!commerce||root.__ainexBinding===binding&&(window.firebase?.auth?.()?.currentUser?.uid||'guest')===storeUid;
+    function invalidateCommerce(){
+      if(root.__ainexBinding!==binding||root.__ainexStoreUid!==storeUid)return;
+      const pending=state.controller;state.controller=null;pending?.abort();state.busy=false;
+      state.rows=[];state.products=[];state.messages=[];state.lastVisual=null;
+      if(histories.get(key)===state)histories.delete(key);
+      root.__ainexStoreUid=null;root.__ainexBinding=null;root.replaceChildren();root.closest('dialog')?.close();
+      const off=root.__ainexAuthOff;root.__ainexAuthOff=null;off?.();
+    }
     if(commerce){
-      root.__ainexAuthOff?.();
-      root.__ainexAuthOff=window.firebase?.auth?.()?.onAuthStateChanged?.(user=>{if((user?.uid||'guest')!==storeUid){state.controller?.abort();histories.delete(key);root.replaceChildren();root.closest('dialog')?.close();root.__ainexAuthOff?.();root.__ainexAuthOff=null;}});
+      root.__ainexAuthOff?.();root.__ainexAuthOff=null;root.__ainexStoreUid=storeUid;root.__ainexBinding=binding;
+      const off=window.firebase?.auth?.()?.onAuthStateChanged?.(user=>{if((user?.uid||'guest')!==storeUid)invalidateCommerce();});
+      if(root.__ainexBinding===binding&&root.__ainexStoreUid===storeUid)root.__ainexAuthOff=off;else{off?.();return;}
     }
     if(state.controller)state.controller.abort();state.controller=null;state.busy=false;state.layoutObserver?.disconnect();
     root.replaceChildren();root.classList.add('ainex-workspace');root.dataset.axRole=role;
@@ -567,7 +580,7 @@
     identity.append(title,sub);const clear=el('button','ax-secondary','Percakapan baru');clear.type='button';header.append(identity,clear);if(commerce){const close=el('button','ax-secondary ax-commerce-close','×');close.type='button';close.setAttribute('aria-label','Tutup AINEX');close.onclick=()=>root.closest('dialog')?.close();header.append(close);}
     const feed=el('div','ax-feed');feed.setAttribute('role','log');feed.setAttribute('aria-live','polite');
     const quick=el('div','ax-quick'), welcome=el('div','ax-welcome');
-    welcome.append(el('h3','','Apa yang bisa AINEX bantu?'),el('p','',commerce?'Ceritakan kendaraan dan kebutuhan Anda. Temukan pilihan produk, spesifikasi dan harga katalog yang terverifikasi.':role==='admin'?'Tinjau ringkasan katalog dan dokumen operasional, atau konsultasikan produk dan kendaraan.':'Lihat ringkasan dokumen akun Anda atau konsultasikan produk dan kendaraan.'));
+    welcome.append(el('h3','','Apa yang bisa AINEX bantu?'),el('p','',commerce?'Ceritakan kendaraan, kebutuhan, dan anggaran Anda. AINEX akan mencari katalog resmi, membandingkan pilihan, dan membantu menyiapkan keranjang.':role==='admin'?'Tinjau ringkasan katalog dan dokumen operasional, atau konsultasikan produk dan kendaraan.':'Lihat ringkasan dokumen akun Anda atau konsultasikan produk dan kendaraan.'));
     const suggestions=commerce?['Bantu saya belanja','Carikan lampu biled budget 500 ribu','Bandingkan R9 dan R10','Paket Q5-PRO','Buka keranjang','Status pesanan saya']:role==='admin'?['Ringkasan katalog','Omzet bulan ini','Stok hampir habis','Penggunaan AI hari ini']:['Ringkasan dokumen saya','Pesanan saya bulan ini','Klaim saya yang belum selesai'];
     const visualTools=el('div','ax-visual-tools'),mode=el('select','ax-visual-select'),size=el('select','ax-visual-select'),refNote=el('div','ax-visual-ref');
     mode.setAttribute('aria-label','Mode AINEX');size.setAttribute('aria-label','Ukuran gambar');
@@ -588,11 +601,11 @@
         feed.scrollTop+=last.getBoundingClientRect().top-feed.getBoundingClientRect().top-10;
       }else feed.scrollTop=feed.scrollHeight;
     }
-    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const contactResult=renderContactAnswer(msg.contact);const searchResult=renderSearchAnswer(msg.search);const rendered=renderCatalogAnswer(msg.catalog);if(contactResult){content.append(contactResult);}else if(searchResult){content.append(searchResult);}else if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(!commerce&&sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else {renderText(content,msg.text);if(commerce&&msg.products)for(const product of msg.products){const card=renderCatalogAnswer({product,route:'product_price'});if(card)content.append(card);}}if(commerce&&msg.commerceAction){const action=renderCommerceAction(msg.commerceAction,root,storeUid,q=>{if(!state.busy)ask(q,null);});if(action)content.append(action);}
+    function show(msg){const b=el('div','ax-message '+(msg.role==='user'?'ax-user':'ax-bot'));if(msg.visualJob&&msg.image)b.classList.add('ax-visual-result');if(msg.role==='user')b.textContent=msg.text;else{const content=el('div','ax-content');const contactResult=renderContactAnswer(msg.contact);const searchResult=renderSearchAnswer(msg.search);const rendered=renderCatalogAnswer(msg.catalog);if(contactResult){content.append(contactResult);}else if(searchResult){content.append(searchResult);}else if(rendered){content.append(rendered);const sku=msg.catalog?.product?.sku;if(!commerce&&sku&&msg.catalog.product.visual?.main){const ref=el('button','ax-secondary','Gunakan sebagai referensi');ref.type='button';ref.onclick=()=>chooseRef(String(sku),'','Foto katalog: '+msg.catalog.product.name);content.append(ref);}}else {renderText(content,msg.text,commerce);if(commerce&&msg.products)for(const product of msg.products){const card=renderCatalogAnswer({product,route:'product_price'});if(card)content.append(card);}}if(commerce&&msg.commerceAction){const action=renderCommerceAction(msg.commerceAction,root,storeUid,q=>{if(state.busy||!currentStoreIdentity())return false;ask(q,null);return true;});if(action)content.append(action);}
         if(commerce&&msg.commerceSuggest){
-          const candidates=msg.search?.products||msg.products||(msg.catalog?.product?[msg.catalog.product]:[]);
+          const candidates=[...(Array.isArray(msg.search?.products)?msg.search.products:[]),...(Array.isArray(msg.products)?msg.products:[]),...(msg.catalog?.product?[msg.catalog.product]:[])];
           const codes=[...new Set(candidates.map(p=>p?.sku).filter(s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9 ._+/-]{1,80}$/.test(s)))].slice(0,4);
-          for(const sku of codes){const btn=el('button','ax-secondary','Pilih '+sku+' untuk keranjang');btn.type='button';btn.onclick=e=>{if(e.isTrusted&&!state.busy)ask('Tambahkan '+sku+' ke keranjang',null);};content.append(btn);}
+          for(const sku of codes){const btn=el('button','ax-secondary','Pilih '+sku+' untuk keranjang');btn.type='button';btn.onclick=e=>{if(e.isTrusted&&!state.busy&&currentStoreIdentity()&&root.contains(btn))ask('Tambahkan '+sku+' ke keranjang',null);};content.append(btn);}
         }
         b.append(content);const url=safeUrl(msg.image,true);if(msg.image&&url){const img=el('img','ax-image');img.src=url;img.alt='Gambar hasil AI';img.addEventListener('load',()=>{if(role==='admin'&&feed.lastElementChild===b)scroll();},{once:true});b.append(img);if(msg.visualJob){const badge=el('small','ax-visual-label','Gambar AI • bukan foto resmi produk'),actions=el('div','ax-visual-actions');const view=el('button','ax-secondary','Lihat'),download=el('a','ax-secondary','Unduh'),edit=el('button','ax-secondary','Revisi'),variation=el('button','ax-secondary','Buat variasi');view.type=edit.type=variation.type='button';view.onclick=()=>visualPreview(url);download.href=url;download.download='ainex-'+msg.visualJob+'.jpg';edit.onclick=()=>chooseRef('',msg.visualJob,'Gambar AI sebelumnya');variation.onclick=()=>{chooseRef('',msg.visualJob,'Gambar AI sebelumnya');input.value='Buat variasi visual baru dari gambar ini, pertahankan objek utamanya.';};actions.append(view,download,edit,variation);b.append(badge,actions);}}const copy=el('button','ax-copy','Salin');copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(msg.text);copy.textContent='Tersalin';}catch{copy.textContent='Gagal menyalin';}};if(!contactResult&&(role!=='admin'||!msg.visualJob||!msg.image))b.append(copy);if(['LIMIT','LOCKED'].includes(msg.visualCode)){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,token);b.append(quota);}}feed.append(b);return b;}
     function resetFeed(){feed.replaceChildren();if(!state.messages.length)feed.append(welcome);else state.messages.forEach(show);if(role==='admin'||commerce)quick.hidden=state.messages.length>0;scroll();}
@@ -601,7 +614,7 @@
     add.onclick=()=>attach.click();attach.onchange=()=>{const f=attach.files[0];clearFile();if(!f)return;resetRef();if(!imageType.test(f.type)||f.size>imageMax){preview.textContent='Pilih JPG, PNG, WebP atau GIF maksimal 4 MB.';return;}file=f;const remove=el('button','ax-copy','Hapus');remove.type='button';remove.onclick=clearFile;attachmentUrl=window.URL.createObjectURL(f);const img=el('img','ax-thumb');img.src=attachmentUrl;img.alt='Pratinjau foto';preview.append(img,el('span','',f.name),remove);};
     clear.onclick=()=>{state.rows=[];state.products=[];state.messages=[];state.workspacePrevious="";state.lastVisual=null;retry=null;clearFile();resetRef();mode.value='';input.value='';resetFeed();};
     async function ask(text,photo,again=false){
-      if(state.busy||(!text&&!photo))return;let current;try{current=tokenProvider();}catch{}
+      if(!currentStoreIdentity()){invalidateCommerce();return;}if(state.busy||(!text&&!photo))return;let current;try{current=tokenProvider();}catch{}
       if(!commerce&&(!current||current!==token)){preview.textContent='Sesi berubah. Buka kembali AINEX atau masuk kembali.';return;}
       const q=text||'Tolong identifikasi gambar ini.';
       if(!again){state.messages.push({role:'user',text:q+(photo?' [Foto terlampir]':'')});if(state.messages.length>24)state.messages.splice(0,state.messages.length-24);retry={text,photo,mode:mode.value,size:size.value,sku:referenceSku,source:referenceJob||state.lastVisual,job:null};resetFeed();}
@@ -622,6 +635,7 @@
           result=await request(form,options);
         }
         if(state.controller!==controller)return;
+        if(!currentStoreIdentity()){invalidateCommerce();return;}
         state.workspacePrevious=String(result.route||'').startsWith('workspace:')?clipped(result.workspaceQuestion||q,500):'';
         if(state.workspacePrevious){state.rows=[];state.products=[];}
         if(!String(result.route||'').startsWith('workspace:')&&!String(result.route||'').startsWith('visual_'))state.rows=memory([...(String(result.route||'').startsWith('store_photo_')?[]:state.rows),{role:'user',content:photo?'Foto produk baru; pilih kode yang ingin ditanyakan.':q},{role:'assistant',content:result.reply}]);
@@ -630,7 +644,7 @@
         const msg={role:"assistant",text:result.reply,commerceAction:commerce?result.commerceAction:null,commerceSuggest:commerce&&result.commerceSuggest===true,contact:result.contact?{route:result.route,contact:result.contact}:null,search:result.search?{route:result.route,search:result.search,products:result.products}:null,products:commerce&&Array.isArray(result.products)?result.products.slice(0,4):null,catalog:result.product?{product:result.product,route:result.route}:null,image:result.image||null,visualJob:result.visualJob||null,visualCode:result.visualCode||null};
         if(msg.visualJob){state.lastVisual=msg.visualJob;const older=state.messages.filter(x=>x.visualJob&&x.image);if(older.length>=4)for(const x of older.slice(0,older.length-3))x.image=null;}
         state.messages.push(msg);retry=null;pending.remove();resetFeed();
-      }catch(err){if(state.controller!==controller)return;pending.replaceChildren(el('span','',err.message||'Silakan coba lagi.'));const button=el('button','ax-copy',attempt.job?'Periksa hasil kembali':'Coba lagi');button.type='button';button.onclick=()=>{if(!retry)return;pending.remove();ask(retry.text,retry.photo,true);};pending.append(button);if(err.visualCode==='LIMIT'||err.visualCode==='LOCKED'){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,current);pending.append(quota);}}
+      }catch(err){if(state.controller!==controller)return;if(!currentStoreIdentity()){invalidateCommerce();return;}pending.replaceChildren(el('span','',err.message||'Silakan coba lagi.'));const button=el('button','ax-copy',attempt.job?'Periksa hasil kembali':'Coba lagi');button.type='button';button.onclick=()=>{if(!retry)return;pending.remove();ask(retry.text,retry.photo,true);};pending.append(button);if(err.visualCode==='LIMIT'||err.visualCode==='LOCKED'){const quota=el('button','ax-copy','Periksa kuota');quota.type='button';quota.onclick=()=>openVisualPolicy(quota,role,current);pending.append(quota);}}
       finally{if(state.controller===controller){state.controller=null;busy(false);scroll();}}
     }
     send.onclick=()=>ask(input.value.trim(),file);input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}};
@@ -645,8 +659,13 @@
   function initCommerce(){
     const launch=document.getElementById('imamstoreAinexOpen'),dialog=document.getElementById('imamstoreAinexDialog'),root=document.getElementById('imamstoreAinexWorkspace');
     if(!launch||!dialog||!root||typeof dialog.showModal!=='function')return;
-    let mounted=false;
-    launch.addEventListener('click',()=>{if(dialog.open)return;if(!mounted){mount(root,'commerce',()=>null);mounted=true;}dialog.showModal();launch.setAttribute('aria-expanded','true');});
+    launch.addEventListener('click',()=>{
+      if(dialog.open)return;
+      const uid=window.firebase?.auth?.()?.currentUser?.uid||'guest';
+      if(root.__ainexStoreUid!==uid||!root.firstElementChild||!root.__ainexAuthOff)mount(root,'commerce',()=>null);
+      if(!root.firstElementChild||root.__ainexStoreUid!==(window.firebase?.auth?.()?.currentUser?.uid||'guest'))return;
+      dialog.showModal();launch.setAttribute('aria-expanded','true');
+    });
     dialog.addEventListener('close',()=>{launch.setAttribute('aria-expanded','false');launch.focus({preventScroll:true});});
     dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();});
     launch.hidden=false;

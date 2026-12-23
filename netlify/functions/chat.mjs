@@ -1,7 +1,7 @@
 import {officialPhone,officialContactURL,officialContactReply,officialContactQuestion,officialContactResponse,productContactURL} from "./_shared/imam-contact.mjs";
 import {createHash} from "node:crypto";
 import {search as storeSearch,discoveryQuery,budgetQuery,decodeObservation,photoCandidates,photoAssetMatches} from './_shared/ainex-store-search.mjs';
-import {commercePlan,workspaceNavigation,featureEnabled,isExplicitCartCommand} from './_shared/ainex-commerce-agent.mjs';
+import {commercePlan,workspaceNavigation,featureEnabled,isExplicitCommerceCommand,commerceConsultation,isContextualCart} from './_shared/ainex-commerce-agent.mjs';
 import {currentCommercePolicy,reserveChat,withChatBudget,chatProviderFetch,ChatQuotaError,chatQuotaMessage,chatUsageReply,recordChatOutcome} from './_shared/ainex-chat-policy.mjs';
 import {visualIntent} from './_shared/ainex-visual-intent.mjs';
 import {mergeCatalog,projectCatalog,variantLabels,specsView,photoUrl,productKey,priceLabel,availabilityLabel,rupiahLabel} from './_shared/ainex-catalog.mjs';
@@ -1809,7 +1809,7 @@ function normalizeResponseBody(body){
   if(typeof body.reply!=="string")return body;
   return{...body,reply:normalizeReplyFormatting(body.reply)};
 }
-function response(statusCode,body){const normalizedBody=normalizeResponseBody(body);if(currentCommercePolicy()?.audience==="commerce"&&featureEnabled(currentCommercePolicy(),"commerceAgentCartEnabled")&&normalizedBody?.usedAI===false&&/^(?:store_search|store_photo_search|store_budget|compare|product_(?:price|stock|spec|detail|full|variant))$/.test(String(normalizedBody.route))){normalizedBody.commerceSuggest=true;}const contracted=ainexSystem.applyAnswerContract(normalizedBody);ainexSystem.recordResponse(contracted,statusCode);return{statusCode,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-AINEX-Version":ainexSystem.VERSION||"off"},body:JSON.stringify(contracted)};}
+function response(statusCode,body){const normalizedBody=normalizeResponseBody(body);if(currentCommercePolicy()?.audience==="commerce"&&featureEnabled(currentCommercePolicy(),"commerceAgentCartEnabled")&&((normalizedBody?.usedAI===false&&/^(?:store_search|store_photo_search|store_budget|compare|product_(?:price|stock|spec|detail|full|variant))$/.test(String(normalizedBody.route)))||(normalizedBody?.usedAI===true&&normalizedBody.route==="commerce_agent:consult_recommendation"))){normalizedBody.commerceSuggest=true;}const contracted=ainexSystem.applyAnswerContract(normalizedBody);ainexSystem.recordResponse(contracted,statusCode);return{statusCode,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-AINEX-Version":ainexSystem.VERSION||"off"},body:JSON.stringify(contracted)};}
 
 const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMethod||"",path:event?.path||""},async()=>{
  try{
@@ -1861,7 +1861,27 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
   const{fields,files}=await parseMultipartEvent(event),rawMessage=String(fieldValue(fields,"message","")).trim(),memory=boundedMemory(fieldValue(fields,"memory","[]")),productMemory=boundedProducts(fieldValue(fields,"productMemory","[]")),img=imageData(files);
   const snapshot=storeSearchSnapshot(liveProducts);
   if(event.audience==="commerce"&&!img){
-    const plan=commercePlan({message:rawMessage,snapshot,cmsRecords:mergedCache,policy:currentCommercePolicy(),memory,vehicleHint:currentTurnVehicleHint(rawMessage),clientVersion:fieldValue(fields,"commerceAgentVersion","")});
+    const agentArgs={message:rawMessage,snapshot,cmsRecords:mergedCache,policy:currentCommercePolicy(),memory,vehicleHint:currentTurnVehicleHint(rawMessage),clientVersion:fieldValue(fields,"commerceAgentVersion","")};
+    const plan=commercePlan(agentArgs);
+    const contextual=isContextualCart(rawMessage,memory);
+    if(plan&&!contextual)return response(200,plan);
+    const agentDeadline=Date.now()+20000;
+    const consultation=await commerceConsultation({...agentArgs,
+      search:(term,limit)=>storeSearch.find(snapshot.rows,snapshot.categories,term,limit),
+      requestModel:async body=>{
+        if(!process.env.OPENAI_API_KEY||!MODEL_FAST||Date.now()>=agentDeadline)throw new Error("AINEX_PROVIDER_UNAVAILABLE");
+        // Existing quota/usage middleware: every model round is reserved and measured.
+        const res=await chatProviderFetch("https://api.openai.com/v1/responses",{
+          method:"POST",headers:{"Authorization":"Bearer "+process.env.OPENAI_API_KEY,"Content-Type":"application/json"},
+          body:JSON.stringify({...body,model:MODEL_FAST}),signal:AbortSignal.timeout(Math.max(1,agentDeadline-Date.now()))
+        });
+        if(res?.ok===false)throw new Error("AINEX_PROVIDER_UNAVAILABLE");
+        const data=typeof res?.json==="function"?await res.json():res;
+        if(!data||data.error)throw new Error("AINEX_PROVIDER_UNAVAILABLE");
+        return data;
+      }
+    });
+    if(consultation)return response(200,consultation);
     if(plan)return response(200,plan);
   }
   if(img&&(["commerce","public"].includes(event.audience)||/\b(identifikasi|produk|sku|kode|model|tipe|type|ada|katalog)\b/i.test(rawMessage))){
@@ -1893,7 +1913,7 @@ const legacyHandler=async event=>ainexSystem.runRequest({method:event?.httpMetho
       budgetSpec=budgetQuery(shoppingText);
     }
   }
-  if(["commerce","public","vip","admin"].includes(event.audience)&&budgetSpec&&
+  if(!(event.audience==="commerce"&&currentCommercePolicy()?.commerceAgentEnabled===true)&&["commerce","public","vip","admin"].includes(event.audience)&&budgetSpec&&
      (event.audience==="commerce"||/\b(lampu|produk|biled|flasher|nine|headlamp|foglamp|soket)\b/i.test(shoppingText)||snapshot.categories.some(c=>storeSearch.categoryTerms(c).some(t=>(" "+storeSearch.normalize(shoppingText)+" ").includes(" "+t+" "))))){
     if(budgetSpec.invalid)return response(200,{reply:"Sebutkan batas harga yang jelas, misalnya Rp500.000 atau 500 ribu.",route:"store_budget_clarification",usedAI:false});
     if(!snapshot.ready)return response(200,storeSearchResult(snapshot,""));
@@ -2356,7 +2376,7 @@ async function handle(request,context) {
         return webResponse(response(200,value));
       }
       const workspaceText=workspaceQuestion(fields.message,fields.workspacePrevious,identity.role);
-      const intent=files.image||(identity.role==="commerce"&&budget.commerceAgent?.commerceAgentEnabled&&isExplicitCartCommand(fields.message))?null:workspaceIntent(workspaceText,identity.role);
+      const intent=files.image||(identity.role==="commerce"&&isExplicitCommerceCommand(fields.message,budget.commerceAgent))?null:workspaceIntent(workspaceText,identity.role);
       if(!files.image&&!intent&&["admin","vip","commerce"].includes(identity.role)&&/^(?:yang )?terakhir(?: bagaimana| gimana| statusnya| berapa){0,3}[?!. ]*$/i.test(String(fields.message||"").trim())){
         const value={reply:"Terakhir yang dimaksud pesanan, klaim, invoice, atau laporan apa? Sebutkan jenis data agar tidak tertukar.",route:"workspace:clarification",usedAI:false};await recordChatOutcome(firestore(),identity.role,value,started);return webResponse(response(200,value));
       }
