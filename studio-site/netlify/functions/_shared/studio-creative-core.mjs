@@ -33,7 +33,9 @@ export function providerConfig(env){
 function apiCheck(r){if(!r.ok)throw fail(503,r.status===401||r.status===403?'PROVIDER_AUTH':r.status===429?'PROVIDER_LIMIT':r.status===400||r.status===404||r.status===422?'PROVIDER_INPUT':'PROVIDER');}
 
 const safeId=v=>typeof v==='string'&&/^(vip|owner)-[a-f0-9]{64}$/.test(v);
-const safeJob=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v);
+const safeJob=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
+const active=(j,now)=>!!j&&['queued','running'].includes(j.status)&&now-j.created<MAX_AGE;
+const rejectedStatus=status=>[400,401,403,404,405,413,415,422].includes(status);
 const day=now=>new Date(now+7*3600000).toISOString().slice(0,10);
 const initial=()=>({v:1,enabled:false,vipLimit:2,ownerLimit:10,globalLimit:20,overrides:{},members:{},day:'',used:0,counts:{}});
 const emptyJob=()=>({v:1,job:null});
@@ -126,12 +128,13 @@ export function createCreativeHandler({open,profileOpen=null,call=bridge,env=pro
     instantAllowed=!cfg||cfg.data?.flags?.instant===true;
     const name=record?.data?.brand?.name;if(typeof name==='string'&&name.length<=40)vipLabel=name.trim();
    }
+   if(!instantAllowed)throw fail(403,'DISABLED');
    let {data:d}=await read(store,KEY,initial);
    if(req.method==='GET'){
     if(who.role==='vip'&&(!Object.hasOwn(d.members,who.key)||vipLabel&&d.members[who.key]!==vipLabel)){
      d=await change(store,KEY,initial,x=>{if(!Object.hasOwn(x.members,who.key)&&Object.keys(x.members).length>=MAX_USERS)throw fail(503,'MEMBERS');x.members[who.key]=vipLabel||x.members[who.key]||'VIP '+who.key.slice(-8);});
     }
-    const {data:j}=await read(store,jobKey,emptyJob);return json(200,{success:true,policy:policy(d,who,now,configured,provider),job:publicJob(j.job)});
+    const {data:j}=await read(store,jobKey,emptyJob);return json(200,{success:true,policy:policy(d,who,now,configured,provider),job:publicJob(j.job),expired:!!j.job&&['queued','running'].includes(j.job.status)&&!active(j.job,now)});
    }
    const b=await readBody(req);
    if(b.action==='control'){
@@ -151,16 +154,17 @@ export function createCreativeHandler({open,profileOpen=null,call=bridge,env=pro
     return json(200,{success:true,job:publicJob(j.job),result:j.job.status==='done'?j.job.result:null});
    }
    if(b.action==='clear'){
-    await change(store,jobKey,emptyJob,x=>{if(x.job&&['queued','running'].includes(x.job.status)&&now-x.job.created<MAX_AGE)throw fail(409,'BUSY');x.job=null;});
+    await change(store,jobKey,emptyJob,x=>{if(active(x.job,now))throw fail(409,'BUSY');if(!safeJob(b.id)||x.job?.id!==b.id)throw fail(409,'CONFLICT');x.job=null;});
     return json(200,{success:true});
    }
    if(b.action!=='generate')throw fail(400,'INPUT');
-   if(!instantAllowed)throw fail(403,'DISABLED');
    if(!configured)throw fail(503,'API_CONFIG');
    const args=input(b),id=randomUUID();
    roll(d,now);if(!d.enabled)throw fail(403,'DISABLED');if(d.used>=d.globalLimit||(d.counts[who.key]||0)>=allowance(d,who))throw fail(429,'QUOTA');
    // Claim one active job per account before spending quota. No replacement until timeout.
-   await change(store,jobKey,emptyJob,x=>{if(x.job&&['queued','running'].includes(x.job.status)&&now-x.job.created<MAX_AGE)throw fail(409,'BUSY');x.job={id,created:now,status:'queued',...args,label:args.product};});
+   let previous=null;
+   await change(store,jobKey,emptyJob,x=>{if(active(x.job,now))throw fail(409,'BUSY');previous=x.job;x.job={id,created:now,status:'queued',...args,label:args.product};});
+   const restore=async()=>{let restored=false;await change(store,jobKey,emptyJob,x=>{restored=false;if(x.job?.id!==id||x.job.status!=='queued')return false;x.job=previous;restored=true;});return restored;};
    try{
     d=await change(store,KEY,initial,x=>{
       roll(x,now);
@@ -169,14 +173,17 @@ export function createCreativeHandler({open,profileOpen=null,call=bridge,env=pro
       if(who.role==='vip'){if(!Object.hasOwn(x.members,who.key)&&Object.keys(x.members).length>=MAX_USERS)throw fail(503,'MEMBERS');x.members[who.key]=vipLabel||(profileOpen?x.members[who.key]:clean(b.brand||'',40))||'VIP '+who.key.slice(-8);}
       x.used++;x.counts[who.key]=(x.counts[who.key]||0)+1;
     });
-    const payload=JSON.stringify({key:who.key,id,at:now});
-    const r=await fetcher(ORIGIN+WORKER,{method:'POST',headers:{'Content-Type':'application/json','X-Creative-Signature':signature(env.PROMO_STUDIO_BRIDGE_KEY,payload)},body:payload,redirect:'error',signal:AbortSignal.timeout(10000)});
-    if(r.status!==202)throw fail(503,'QUEUE');
-   }catch(e){
-    await change(store,jobKey,emptyJob,x=>{if(x.job?.id!==id||x.job.status!=='queued')return false;x.job={...publicJob(x.job),status:'failed',error:e.code||'QUEUE'};});
-    throw e;
+   }catch(e){await restore();throw e;}
+   const payload=JSON.stringify({key:who.key,id,at:now});let dispatch='accepted',http=0;
+   try{const r=await fetcher(ORIGIN+WORKER,{method:'POST',headers:{'Content-Type':'application/json','X-Creative-Signature':signature(env.PROMO_STUDIO_BRIDGE_KEY,payload)},body:payload,redirect:'error',signal:AbortSignal.timeout(10000)});http=r.status;if(http!==202)dispatch='unconfirmed';}
+   catch{dispatch='unconfirmed';}
+   // A definite HTTP rejection can be reversed only while no worker has claimed the job.
+   // Network loss/5xx may hide a successful submission: keep the job and quota; never resubmit.
+   if(rejectedStatus(http)&&await restore()){
+    try{d=await change(store,KEY,initial,x=>{if(x.day!==day(now))return false;x.used=Math.max(0,x.used-1);x.counts[who.key]=Math.max(0,(x.counts[who.key]||0)-1);});}catch{console.warn('[Studio Creative] quota reconciliation pending');}
+    throw fail(503,'QUEUE_REJECTED');
    }
-   return json(202,{success:true,policy:policy(d,who,now,configured,provider),job:publicJob({id,...args,status:'queued',created:now})});
+   return json(202,{success:true,dispatch,policy:policy(d,who,now,configured,provider),job:publicJob({id,...args,status:'queued',created:now})});
   }catch(e){return json(e.status||503,{success:false,code:e.code||'SERVICE'});}
  };
 }
