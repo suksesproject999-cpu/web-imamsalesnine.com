@@ -792,10 +792,10 @@ function card(p){
  const now=Date.now(),isFlash=flashIsActive(p,now);
  return `<a class="product-card marketplace-card" data-product-id="${esc(p.id)}" href="/?product=${encodeURIComponent(String(p.id))}" aria-label="Lihat ${esc(p.nama)}">
  ${disc?`<span class="marketplace-discount-badge">-${disc}%</span>`:''}
- ${isFlash?`<span class="nine-flash-label"><i class="fa-solid fa-bolt"></i> FLASH SALE</span>`:'' }
+ ${isFlash?`<span class="nine-flash-label"><span class="flash-card-title"><i class="fa-solid fa-bolt" aria-hidden="true"></i> FLASH SALE</span><span class="flash-card-timer" data-flash-end="${esc(p.flashSale.endAt)}" data-flash-price="${esc(p.flashSale.price)}">${flashCardText(p.flashSale.endAt,now)}</span></span>`:'' }
  <div class="marketplace-image-wrap"><img src="${esc(productImageUrl(p.gambar||''))}" alt="${esc(p.nama)}" loading="lazy"></div>
  <div class="product-card-body">
- ${isFlash?`<div class="flash-card-timer" data-flash-end="${esc(p.flashSale.endAt)}" data-flash-price="${esc(p.flashSale.price)}">${flashCardText(p.flashSale.endAt,now)}</div>`:''}<h3 class="marketplace-product-name">${esc(p.nama)}</h3>
+ <h3 class="marketplace-product-name">${esc(p.nama)}</h3>
  <div class="marketplace-price">${money(h)}${disc?`<span class="marketplace-price-old">${money(n)}</span>`:''}</div>
  <div class="product-labels">${hasVoucher?'<span class="product-voucher-label"><i class="fa-solid fa-ticket"></i> Voucher</span>':''}${benefit?`<span class="product-feature">${esc(benefit)}</span>`:''}</div>
  <div class="product-meta"><span class="product-rating"><span class="rating-star" aria-hidden="true">★</span> ${rating}</span><span class="meta-sep">|</span><span class="meta-number">${formatProductSales(sales)} terjual</span><span class="meta-sep">|</span><span class="meta-number"><i class="fa-regular fa-eye"></i> ${views==null?'—':fmt(views)}</span></div>
