@@ -1,9 +1,10 @@
-/* R87 admin: configuration and actual deduplicated impression/click metrics. */
+/* R87.4 admin: configuration and actual deduplicated impression/click metrics. */
 (()=>{'use strict';
  const API='https://store.imamsales.com/.netlify/functions/store-smart-offers';
  const user=()=>{try{return window.firebase?.auth?.().currentUser}catch{return null}};
  const key=()=>{try{return localStorage.getItem('imamsales:session:admin')||(localStorage.getItem('role')==='admin'?localStorage.getItem('token'):null)}catch{return null}};
  const names={membership:'Membership',voucher:'Voucher toko',flash:'Flash Sale',reward:'Reward poin',expiry:'Voucher reward segera berakhir',ainex:'AINEX'};
+ const maxTypes=Object.keys(names).length;
  const icons=[['crown','Mahkota'],['ticket','Voucher'],['bolt','Kilat'],['gift','Hadiah'],['clock','Jam'],['wand-magic-sparkles','AINEX']];
  const targets=[['auto','Otomatis (sesuai kelayakan)'],['guest','Pengunjung belum login'],['signed_in','Pelanggan login'],['member','Member aktif'],['nonmember','Belum mendaftar membership']];
  const dest={membership:'membership',voucher:'voucher',flash:'flash',reward:'membership',expiry:'membership',ainex:'ainex'};
@@ -44,8 +45,8 @@
   const first=field(fields,'Jeda awal (detik)','number',c.firstDelay,{min:3,max:30,required:true,step:1});
   const gap=field(fields,'Jeda antar pesan (detik)','number',c.interval,{min:60,max:600,required:true,step:1});
   const duration=field(fields,'Durasi (detik)','number',c.duration,{min:5,max:12,required:true,step:1});
-  const cap=field(fields,'Maksimal per sesi tab','number',c.maxPerSession,{min:1,max:3,required:true,step:1});
-  general.append(el('p','iso-note','Pesan tidak tampil saat pelanggan scroll, mengisi data, membuka dialog, atau bertransaksi.'));
+  const cap=field(fields,'Maksimal per sesi tab (1–'+maxTypes+')','number',c.maxPerSession,{min:1,max:maxTypes,required:true,step:1});
+  general.append(el('p','iso-note','Maksimal 1–'+maxTypes+' jenis berbeda per sesi tab, sesuai kelayakan dan prioritas. Pesan tetap tampil saat menggulir. Pesan baru menunggu jari dilepas; tidak tampil saat mengisi data, membuka dialog, atau bertransaksi.'));
   const reads=[];
   for(const o of c.offers){
    const details=el('details','iso-campaign'),summary=el('summary','',names[o.id]+' · '+(o.enabled?'Aktif':'Nonaktif'));details.append(summary);f.append(details);

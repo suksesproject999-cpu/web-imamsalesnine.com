@@ -1,16 +1,17 @@
-/* R87.3: one non-modal promotion scheduler, independent of scroll, with real transaction priority. */
+/* R87.4: one non-modal promotion scheduler, independent of scroll, with real transaction priority. */
 (()=>{'use strict';
  if(window.imamstoreSmartOffers)return;
  const API='/.netlify/functions/store-smart-offers',KEY='imamstore:smart-offers:v1';
  const kinds=['membership','voucher','flash','reward','expiry','ainex'];
+ const CONFIG_REFRESH=60000;
  const icons=['crown','ticket','bolt','gift','clock','wand-magic-sparkles'];
  const destinations={membership:'membership',voucher:'voucher',flash:'flash',reward:'membership',expiry:'membership',ainex:'ainex'};
  const labels={membership:'Lihat membership',voucher:'Lihat voucher',flash:'Lihat Flash Sale',ainex:'Tanya AINEX'};
  const get=id=>document.getElementById(id),now=()=>Date.now(),day=t=>new Date(t+25200000).toISOString().slice(0,10);
  const safeInt=(n,a,b)=>Number.isInteger(n)&&n>=a&&n<=b;
- function configOK(c){return c&&typeof c.enabled==='boolean'&&safeInt(c.firstDelay,3,30)&&safeInt(c.interval,60,600)&&safeInt(c.duration,5,12)&&safeInt(c.maxPerSession,1,3)&&Array.isArray(c.offers)&&c.offers.length===6&&new Set(c.offers.map(o=>o.id)).size===6&&c.offers.every(o=>kinds.includes(o.id)&&icons.includes(o.icon)&&['auto','guest','signed_in','member','nonmember'].includes(o.target)&&['none',destinations[o.id]].includes(o.destination)&&safeInt(o.priority,0,100)&&typeof o.enabled==='boolean'&&typeof o.title==='string'&&o.title.length<=70&&typeof o.body==='string'&&o.body.length<=180)}
+ function configOK(c){return c&&typeof c.enabled==='boolean'&&safeInt(c.firstDelay,3,30)&&safeInt(c.interval,60,600)&&safeInt(c.duration,5,12)&&safeInt(c.maxPerSession,1,kinds.length)&&Array.isArray(c.offers)&&c.offers.length===kinds.length&&new Set(c.offers.map(o=>o.id)).size===kinds.length&&c.offers.every(o=>kinds.includes(o.id)&&icons.includes(o.icon)&&['auto','guest','signed_in','member','nonmember'].includes(o.target)&&['none',destinations[o.id]].includes(o.destination)&&safeInt(o.priority,0,100)&&typeof o.enabled==='boolean'&&typeof o.title==='string'&&o.title.length<=70&&typeof o.body==='string'&&o.body.length<=180)}
  function readSession(){
-  try{const d=JSON.parse(sessionStorage.getItem(KEY)||'{}');return {shown:[...new Set((Array.isArray(d.shown)?d.shown:[]).filter(x=>kinds.includes(x)))].slice(0,3),last:Math.min(now(),Math.max(0,Number(d.last)||0))}}catch{return {shown:[],last:0}}
+  try{const d=JSON.parse(sessionStorage.getItem(KEY)||'{}');return {shown:[...new Set((Array.isArray(d.shown)?d.shown:[]).filter(x=>kinds.includes(x)))].slice(0,kinds.length),last:Math.min(now(),Math.max(0,Number(d.last)||0))}}catch{return {shown:[],last:0}}
  }
  const session=readSession();const persist=()=>{try{sessionStorage.setItem(KEY,JSON.stringify(session))}catch{}};
  const within=(o,t)=>o.enabled&&(!o.startAt||Date.parse(o.startAt)<=t)&&(!o.endAt||t<Date.parse(o.endAt));
@@ -46,8 +47,8 @@
  }
  function blocked(){return screenBlocked()||presses.size>0||now()-releaseAt<250;}
  function stopTimer(){if(timer!==null)clearTimeout(timer);timer=null}
- function schedule(ms=1000){stopTimer();if(document.hidden||session.shown.length>=3)return;timer=setTimeout(tick,Math.max(0,ms))}
- function resume(ms=350){if(!flight&&!card&&session.shown.length<(config?.maxPerSession||3))schedule(ms);}
+ function schedule(ms=1000){stopTimer();if(document.hidden||session.shown.length>=kinds.length)return;timer=setTimeout(tick,Math.max(0,ms))}
+ function resume(ms=350){if(!flight&&!card&&session.shown.length<kinds.length)schedule(ms);}
  function close(soft=false){
   if(hideTimer!==null)clearTimeout(hideTimer);hideTimer=null;
   if(impressionTimer!==null)clearTimeout(impressionTimer);impressionTimer=null;
@@ -82,13 +83,14 @@
  }
  const ainexAvailable=()=>{const button=get('imamstoreAinexOpen');return !!button&&!button.hidden&&!button.disabled;};
  const available=dest=>dest==='none'||dest==='membership'&&typeof window.imamstoreMembership?.open==='function'||dest==='voucher'&&typeof window.imamstoreOpenVoucherSheet==='function'||dest==='flash'&&!!get('flashSaleMore')||dest==='ainex'&&ainexAvailable();
+ const hasRoom=()=>!!config?.enabled&&session.shown.length<config.maxPerSession;
  function impression(o,u,host,interacted=false){
-  if(card!==host||counted||session.shown.includes(o.id)||screenBlocked()||(!interacted&&!visibility(host)))return false;
+  if(card!==host||counted||!hasRoom()||session.shown.includes(o.id)||screenBlocked()||(!interacted&&!visibility(host)))return false;
   counted=true;session.shown.push(o.id);session.last=now();persist();event(o.id,'view',u);return true;
  }
  const element=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt)e.textContent=txt;return e};
  function show(o){
-  if(blocked()||session.shown.includes(o.id))return false;
+  if(!hasRoom()||blocked()||session.shown.includes(o.id))return false;
   const u=identity(),host=element('aside','imam-smart-offer');host.id='imamSmartOffer';host.setAttribute('aria-label','Penawaran ImamStore');
   const icon=element('span','imam-smart-offer-icon');icon.append(element('i','fa-solid fa-'+o.icon));icon.setAttribute('aria-hidden','true');
   const content=element('div','imam-smart-offer-content');const status=element('div','imam-smart-offer-status');status.setAttribute('role','status');status.append(element('strong','',o.title),element('span','',o.body));content.append(status);
@@ -155,28 +157,32 @@
   return null;
  }
  async function tick(){
-  timer=null;if(flight||document.hidden||session.shown.length>=3)return;
+  timer=null;if(flight||document.hidden||session.shown.length>=kinds.length)return;
   if(card||blocked()||(!authReady&&now()-boot<5000)){schedule(700);return}
-  if(config&&session.shown.length>=config.maxPerSession)return;
-  // Load current admin timing before applying a persisted cooldown after reload.
-  const delay=(config?Math.max(boot+config.firstDelay*1000,session.last+config.interval*1000):boot+3000)-now();
-  if(delay>0){schedule(delay);return}
   if(now()<retryAt){schedule(retryAt-now());return}
+  // The six unique types are the absolute cap. The configured cap can change.
+  // Recheck configuration at most once a minute while this tab can show more.
+  const refreshDue=!config||now()-configAt>=CONFIG_REFRESH;
+  if(!refreshDue){
+   const refreshIn=Math.max(1,configAt+CONFIG_REFRESH-now());
+   if(!hasRoom()){schedule(refreshIn);return}
+   const due=Math.max(boot+config.firstDelay*1000,session.last+config.interval*1000)-now();
+   if(due>0){schedule(Math.min(due,refreshIn));return}
+  }else if(!config&&now()-boot<3000){schedule(boot+3000-now());return}
   flight=true;const e=epoch,d=dataEpoch,u=account();let next=15000;
   try{
-   if(!config||now()-configAt>45000){
+   if(refreshDue){
     const result=await request(null);if(epoch!==e){next=700;return}
     if(!configOK(result?.config))throw Error('INVALID_CONFIG');config=result.config;configAt=now();failures=0;retryAt=0;
    }
-   if(!config.enabled){next=60000;return}
-   if(session.shown.length>=config.maxPerSession)return;
-   const due=Math.max(boot+config.firstDelay*1000,session.last+config.interval*1000)-now();if(due>0){next=due;return}
+   if(!hasRoom()){next=CONFIG_REFRESH;return}
+   const due=Math.max(boot+config.firstDelay*1000,session.last+config.interval*1000)-now();if(due>0){next=Math.min(due,Math.max(1,configAt+CONFIG_REFRESH-now()));return}
    if(blocked()||epoch!==e||dataEpoch!==d){next=1200;return}
    const offer=await eligibility(config,u,e,d);
    if(epoch!==e||dataEpoch!==d||blocked()){next=1500;return}
-   if(offer&&epoch===e&&dataEpoch===d&&show(offer))next=config.interval*1000;
+   if(offer&&epoch===e&&dataEpoch===d&&show(offer))next=Math.min(config.interval*1000,Math.max(1,configAt+CONFIG_REFRESH-now()));
   }catch{failures++;next=Math.min(300000,30000*2**Math.min(4,failures-1));retryAt=now()+next}
-  finally{flight=false;if(!config||!config.enabled||session.shown.length<config.maxPerSession)schedule(next)}
+  finally{flight=false;schedule(next)}
  }
  function bind(){
   if(authBound)return;const a=auth();if(!a?.onAuthStateChanged){setTimeout(bind,1100);return}
@@ -206,6 +212,6 @@
    if(n===document.body||n===document.documentElement||n.nodeType===1&&(n.matches(blockers)||n.closest(blockers))||[...m.addedNodes].some(x=>x.nodeType===1&&(x.matches(blockers)||x.querySelector(blockers)))){if(screenBlocked())close();break}
   }
  });
- window.imamstoreSmartOffers=Object.freeze({version:'R87.3',getSession:()=>({shown:[...session.shown],last:session.last})});
+ window.imamstoreSmartOffers=Object.freeze({version:'R87.4',getSession:()=>({shown:[...session.shown],last:session.last})});
  bind();schedule(3000);
 })();

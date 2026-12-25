@@ -19,7 +19,7 @@ const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const clean=(s,n)=>typeof s==='string'&&!!s.trim()&&s.length<=n&&!/[\u0000-\u001f\u007f]/.test(s);
 const date=v=>v===null||typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 export function validateConfig(c){
- if(!exact(c,['enabled','firstDelay','interval','duration','maxPerSession','offers'])||typeof c.enabled!=='boolean'||!int(c.firstDelay,3,30)||!int(c.interval,60,600)||!int(c.duration,5,12)||!int(c.maxPerSession,1,3)||!Array.isArray(c.offers)||c.offers.length!==KINDS.length)invalid();
+ if(!exact(c,['enabled','firstDelay','interval','duration','maxPerSession','offers'])||typeof c.enabled!=='boolean'||!int(c.firstDelay,3,30)||!int(c.interval,60,600)||!int(c.duration,5,12)||!int(c.maxPerSession,1,KINDS.length)||!Array.isArray(c.offers)||c.offers.length!==KINDS.length)invalid();
  const ids=new Set();
  const offers=c.offers.map(o=>{
   if(!exact(o,['id','priority','title','body','icon','enabled','target','startAt','endAt','destination'])||!KINDS.includes(o.id)||ids.has(o.id)||!int(o.priority,0,100)||!clean(o.title,70)||!clean(o.body,180)||!ICONS.includes(o.icon)||typeof o.enabled!=='boolean'||!TARGETS.includes(o.target)||!date(o.startAt)||!date(o.endAt)||(o.startAt&&o.endAt&&o.startAt>=o.endAt)||!['none',DEST[o.id]].includes(o.destination))invalid();
