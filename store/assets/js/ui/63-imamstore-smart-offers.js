@@ -1,4 +1,4 @@
-/* R87: low-priority, non-modal promotional notices. Native transaction feedback always wins. */
+/* R87.3: one non-modal promotion scheduler, independent of scroll, with real transaction priority. */
 (()=>{'use strict';
  if(window.imamstoreSmartOffers)return;
  const API='/.netlify/functions/store-smart-offers',KEY='imamstore:smart-offers:v1';
@@ -25,25 +25,44 @@
  // sheets that animate off-canvas rather than using role=dialog.
  const blockers='#toast.show,#imamstoreActiveToast,#nexaiScopedToast,#imamVoucherToast.is-visible,#imamstoreWishlistToast,.nine-clean-wishlist-toast,#imamOrderInboxR12 .imam-r12-toast:not([hidden]),.swal2-container,.store-toast-fallback,.store-swal-toast,#s5Cart.open,#s5Draft.open,#s5Checkout.open,#imamstoreLiveOriginalDetail.open,#flashSaleFull.open,#imamstoreMenuDrawer:not([hidden]),#imamMembershipDialog:not([hidden]),#imamstoreAinexDialog[open],#imamstoreOriginalPurchase:not([hidden]),.v38-overlay[aria-hidden="false"],.ref-modal:not([hidden]),#imamOrderInboxR12 .imam-r12-panel:not([hidden]),dialog[open],[aria-modal="true"]:not([hidden]),[role="dialog"]:not([hidden])';
  const explicit='#toast.show,#imamVoucherToast.is-visible,#s5Cart.open,#s5Draft.open,#s5Checkout.open,#flashSaleFull.open,#imamstoreLiveOriginalDetail.open,.v38-overlay[aria-hidden="false"],dialog[open],.swal2-container';
- const visibility=n=>{
+ const visibility=(n,opening=false)=>{
   if(!n||!n.isConnected||n.closest('[hidden],[aria-hidden="true"]'))return false;
-  const r=n.getBoundingClientRect(),s=getComputedStyle(n);return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0&&r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.left<innerWidth&&r.right>0;
+  const r=n.getBoundingClientRect(),s=getComputedStyle(n);
+  return s.display!=='none'&&s.visibility!=='hidden'&&(opening||Number(s.opacity)>0)&&r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.left<innerWidth&&r.right>0;
  };
- let timer=null,hideTimer=null,card=null,active=null,authReady=false,authBound=false,epoch=0,config=null,configAt=0,attempts=0,lastActivity=now(),pressed=false,flight=false,boot=now(),reward=null,rewardAttempt='',eventChain=Promise.resolve(),dataEpoch=0;
+ let timer=null,hideTimer=null,impressionTimer=null,card=null,active=null,counted=false,authReady=false,authBound=false,epoch=0,config=null,configAt=0,failures=0,retryAt=0,flight=false,boot=now(),reward=null,rewardRetryAt=0,memberRetryAt=0,eventChain=Promise.resolve(),dataEpoch=0,memberFingerprint='';
+ const presses=new Set();
+ let releaseAt=0;
  const auth=()=>{try{return window.firebase?.auth?.()||null}catch{return null}};
  const identity=()=>auth()?.currentUser||null,account=()=>{const u=identity();return u&&!u.isAnonymous?u:null};
  const memberState=()=>{try{return window.imamstoreMembership?.getState()||{}}catch{return {}}};
- function blocked(){
-  if(document.hidden||pressed||now()-lastActivity<900||document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))return true;
-  if(document.body.matches('.imamstore-original-open,.stage4-detail-open')||document.querySelector(explicit))return true;
+ function screenBlocked(){
+  if(document.hidden||document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))return true;
+  if(document.body.matches('.imamstore-original-open,.stage4-detail-open'))return true;
   if(/^\/p\//.test(location.pathname)||location.hash==='#flash-sale')return true;
   if(document.body.style.overflow==='hidden'||document.documentElement.style.overflow==='hidden')return true;
-  return [...document.querySelectorAll(blockers)].some(visibility);
+  // Existing, hidden dialog/toast nodes must not freeze promotional scheduling.
+  return [...document.querySelectorAll(explicit)].some(n=>visibility(n,true))||[...document.querySelectorAll(blockers)].some(n=>visibility(n));
  }
+ function blocked(){return screenBlocked()||presses.size>0||now()-releaseAt<250;}
  function stopTimer(){if(timer!==null)clearTimeout(timer);timer=null}
  function schedule(ms=1000){stopTimer();if(document.hidden||session.shown.length>=3)return;timer=setTimeout(tick,Math.max(0,ms))}
- function close(soft=false){if(hideTimer!==null)clearTimeout(hideTimer);hideTimer=null;if(card&&soft&&!card.classList.contains('is-leaving')){card.classList.add('is-leaving');hideTimer=setTimeout(()=>close(),230);return}observer.disconnect();if(card){card.remove();card=null}active=null}
- function interrupt(){lastActivity=now();if(card)close();if(!flight&&session.shown.length<(config?.maxPerSession||3))schedule(Math.max(1100,session.last+(config?.interval||120)*1000-now()))}
+ function resume(ms=350){if(!flight&&!card&&session.shown.length<(config?.maxPerSession||3))schedule(ms);}
+ function close(soft=false){
+  if(hideTimer!==null)clearTimeout(hideTimer);hideTimer=null;
+  if(impressionTimer!==null)clearTimeout(impressionTimer);impressionTimer=null;
+  if(card&&soft&&!card.classList.contains('is-leaving')){card.classList.add('is-leaving');hideTimer=setTimeout(()=>close(),230);return}
+  const unseen=!!card&&!counted;observer.disconnect();if(card){card.remove();card=null}active=null;counted=false;
+  if(unseen)resume(1000);
+ }
+ // Ordinary scroll, including kinetic movement, never dismisses an offer or resets its timer.
+ function fingerprint(){
+  const m=memberState();let owned=[];try{owned=window.imamstoreMembership?.getRewardVouchers?.()||[]}catch{}
+  return JSON.stringify([m.uid||'',!!m.known,!!m.active,m.status||'',Array.isArray(owned)?owned.filter(v=>v&&typeof v.code==='string').map(v=>[v.code,v.active,v.discount,v.startsOn,v.expiresOn]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))):[]]);
+ }
+ async function bounded(work,ms=3000){
+  let timer;try{return await Promise.race([Promise.resolve().then(work).catch(()=>null),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),ms)})])}finally{clearTimeout(timer)}
+ }
  async function request(action,extra={},u=null){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
   try{const headers={};if(action){if(!u)throw Error('NO_AUTH');headers.Authorization='Bearer '+await u.getIdToken();headers['Content-Type']='application/json'}
@@ -61,17 +80,23 @@
   if(dest==='flash')get('flashSaleMore')?.click();
   if(dest==='ainex')get('imamstoreAinexOpen')?.click();
  }
- const available=dest=>dest==='none'||dest==='membership'&&typeof window.imamstoreMembership?.open==='function'||dest==='voucher'&&typeof window.imamstoreOpenVoucherSheet==='function'||dest==='flash'&&!!get('flashSaleMore')||dest==='ainex'&&visibility(get('imamstoreAinexOpen'));
+ const ainexAvailable=()=>{const button=get('imamstoreAinexOpen');return !!button&&!button.hidden&&!button.disabled;};
+ const available=dest=>dest==='none'||dest==='membership'&&typeof window.imamstoreMembership?.open==='function'||dest==='voucher'&&typeof window.imamstoreOpenVoucherSheet==='function'||dest==='flash'&&!!get('flashSaleMore')||dest==='ainex'&&ainexAvailable();
+ function impression(o,u,host,interacted=false){
+  if(card!==host||counted||session.shown.includes(o.id)||screenBlocked()||(!interacted&&!visibility(host)))return false;
+  counted=true;session.shown.push(o.id);session.last=now();persist();event(o.id,'view',u);return true;
+ }
  const element=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt)e.textContent=txt;return e};
  function show(o){
   if(blocked()||session.shown.includes(o.id))return false;
   const u=identity(),host=element('aside','imam-smart-offer');host.id='imamSmartOffer';host.setAttribute('aria-label','Penawaran ImamStore');
   const icon=element('span','imam-smart-offer-icon');icon.append(element('i','fa-solid fa-'+o.icon));icon.setAttribute('aria-hidden','true');
   const content=element('div','imam-smart-offer-content');const status=element('div','imam-smart-offer-status');status.setAttribute('role','status');status.append(element('strong','',o.title),element('span','',o.body));content.append(status);
-  if(o.destination!=='none'){const action=element('button','imam-smart-offer-action',labels[o.destination]);action.type='button';action.onclick=()=>{event(o.id,'click',u);close();navigate(o.destination)};content.append(action)}
-  const x=element('button','imam-smart-offer-close','×');x.type='button';x.setAttribute('aria-label','Tutup penawaran');x.onclick=()=>close(true);
-  host.append(icon,content,x);card=host;active=o;document.body.append(host);observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden','open','aria-hidden']});
-  session.shown.push(o.id);session.last=now();persist();event(o.id,'view',u);
+  if(o.destination!=='none'){const action=element('button','imam-smart-offer-action',labels[o.destination]);action.type='button';action.onclick=()=>{if(card!==host||screenBlocked())return;impression(o,u,host,true);if(counted)event(o.id,'click',u);close();navigate(o.destination)};content.append(action)}
+  const x=element('button','imam-smart-offer-close','×');x.type='button';x.setAttribute('aria-label','Tutup penawaran');x.onclick=()=>{impression(o,u,host,true);close(true)};
+  host.append(icon,content,x);card=host;active=o;counted=false;document.body.append(host);observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden','open','aria-hidden']});
+  // Count a real visible impression, not an insertion immediately interrupted by a modal.
+  impressionTimer=setTimeout(()=>{impressionTimer=null;if(!impression(o,u,host))close()},650);
   // Focused CTA can be read/activated with assistive technology before dismissal.
   const finish=()=>{if(card!==host)return;if(host.matches(':focus-within')){hideTimer=setTimeout(finish,1500);return}close(true)};
   hideTimer=setTimeout(finish,config.duration*1000);return true;
@@ -83,25 +108,31 @@
   const opts=c.offers.filter(o=>!session.shown.includes(o.id)&&within(o,now())&&available(o.destination)).sort((a,b)=>b.priority-a.priority||kinds.indexOf(a.id)-kinds.indexOf(b.id));
   let m=memberState(),vouchers=null,balance=null,vouchersRead=false,balanceRead=false;
   async function catalog(){
-   if(!vouchersRead){vouchersRead=true;try{if((await window.imamstoreRefreshVoucherCatalog?.())?.ok===true)vouchers=window.imamstoreVoucherCatalog}catch{}}
+   if(!vouchersRead){vouchersRead=true;try{if((await bounded(()=>window.imamstoreRefreshVoucherCatalog?.()))?.ok===true)vouchers=window.imamstoreVoucherCatalog}catch{}}
    return Array.isArray(vouchers)?vouchers:[];
   }
   async function quotas(){
-   if(!balanceRead){balanceRead=true;try{if(u)balance=await window.imamstoreReadVoucherBalance?.(u,false)}catch{}}
+   if(!balanceRead){balanceRead=true;try{if(u)balance=await bounded(()=>window.imamstoreReadVoucherBalance?.(u,false))}catch{}}
    return balance;
   }
   for(const o of opts){
    if(epoch!==e||dataEpoch!==d||blocked())return null;
-   if(u&&['membership','reward','expiry','voucher'].includes(o.id)&&typeof window.imamstoreMembership?.status==='function'){try{await window.imamstoreMembership.status(false)}catch{};if(epoch!==e||dataEpoch!==d||blocked())return null}
+   // While Firebase identity is unresolved, only non-personalized offers are safe.
+   if(!authReady&&!(o.target==='auto'&&['flash','ainex'].includes(o.id)))continue;
+   if(u&&['membership','reward','expiry','voucher'].includes(o.id)&&typeof window.imamstoreMembership?.status==='function'&&now()>=memberRetryAt){
+    memberRetryAt=now()+30000;await bounded(()=>window.imamstoreMembership.status(false));if(epoch!==e||dataEpoch!==d||blocked())return null;
+   }
    m=memberState();if(!targeting(o,u,m))continue;
    let eligible=false;
    switch(o.id){
     case 'membership':eligible=!u||m.known&&m.status==='none';break;
     case 'flash':eligible=confirmedFlash();break;
-    case 'ainex':eligible=visibility(get('imamstoreAinexOpen'));break;
+    case 'ainex':eligible=ainexAvailable();break;
     case 'reward':
      if(u&&m.known&&m.active){
-      if(rewardAttempt!==u.uid){rewardAttempt=u.uid;try{const r=await request('reward_ready',{},u);if(epoch===e&&dataEpoch===d)reward={uid:u.uid,ready:r?.ready===true,at:now()}}catch{}}
+      if((reward?.uid!==u.uid||now()-reward.at>=90000)&&now()>=rewardRetryAt){
+       rewardRetryAt=now()+30000;try{const r=await bounded(()=>request('reward_ready',{},u));if(r&&epoch===e&&dataEpoch===d)reward={uid:u.uid,ready:r.ready===true,at:now()}}catch{}
+      }
       eligible=reward?.uid===u.uid&&reward.ready&&now()-reward.at<90000;
      }break;
     case 'expiry':
@@ -125,16 +156,17 @@
  }
  async function tick(){
   timer=null;if(flight||document.hidden||session.shown.length>=3)return;
-  if(card||!authReady||blocked()){schedule(1300);return}
+  if(card||blocked()||(!authReady&&now()-boot<5000)){schedule(700);return}
   if(config&&session.shown.length>=config.maxPerSession)return;
-  const delay=Math.max(boot+(config?.firstDelay||3)*1000,session.last+(config?.interval||120)*1000)-now();
+  // Load current admin timing before applying a persisted cooldown after reload.
+  const delay=(config?Math.max(boot+config.firstDelay*1000,session.last+config.interval*1000):boot+3000)-now();
   if(delay>0){schedule(delay);return}
-  flight=true;const e=epoch,d=dataEpoch,u=account();let next=60000;
+  if(now()<retryAt){schedule(retryAt-now());return}
+  flight=true;const e=epoch,d=dataEpoch,u=account();let next=15000;
   try{
    if(!config||now()-configAt>45000){
-    if(attempts>=10)return;
-    attempts++;const result=await request(null);if(epoch!==e)return;
-    if(!configOK(result?.config))throw Error('INVALID_CONFIG');config=result.config;configAt=now();
+    const result=await request(null);if(epoch!==e){next=700;return}
+    if(!configOK(result?.config))throw Error('INVALID_CONFIG');config=result.config;configAt=now();failures=0;retryAt=0;
    }
    if(!config.enabled){next=60000;return}
    if(session.shown.length>=config.maxPerSession)return;
@@ -143,31 +175,37 @@
    const offer=await eligibility(config,u,e,d);
    if(epoch!==e||dataEpoch!==d||blocked()){next=1500;return}
    if(offer&&epoch===e&&dataEpoch===d&&show(offer))next=config.interval*1000;
-  }catch{next=30000}
-  finally{flight=false;if(!config||!config.enabled||session.shown.length<config.maxPerSession){if(attempts<10||now()-configAt<=45000)schedule(next)}}
+  }catch{failures++;next=Math.min(300000,30000*2**Math.min(4,failures-1));retryAt=now()+next}
+  finally{flight=false;if(!config||!config.enabled||session.shown.length<config.maxPerSession)schedule(next)}
  }
  function bind(){
-  if(authBound)return;const a=auth();if(!a?.onAuthStateChanged){schedule(1100);setTimeout(bind,1100);return}
-  authBound=true;a.onAuthStateChanged(()=>{epoch++;reward=null;rewardAttempt='';authReady=true;close();schedule(1000)});
+  if(authBound)return;const a=auth();if(!a?.onAuthStateChanged){setTimeout(bind,1100);return}
+  try{authBound=true;a.onAuthStateChanged(()=>{epoch++;reward=null;rewardRetryAt=0;memberRetryAt=0;memberFingerprint=fingerprint();authReady=true;close();if(!flight)schedule(700)})}catch{authBound=false;setTimeout(bind,5000)}
  }
- // Listen without cancelling touch gestures or imposing any scroll physics.
- document.addEventListener('pointerdown',e=>{if(card?.contains(e.target))return;pressed=true;interrupt()},{capture:true,passive:true});
- for(const type of ['pointerup','pointercancel'])window.addEventListener(type,()=>{if(pressed){pressed=false;interrupt()}},{capture:true,passive:true});
- for(const type of ['scroll','wheel'])document.addEventListener(type,e=>{if(!card?.contains(e.target))interrupt()},{capture:true,passive:true});
- document.addEventListener('focusin',e=>{if(!card?.contains(e.target)&&e.target.matches('input,textarea,select,[contenteditable]'))interrupt()},true);
- document.addEventListener('visibilitychange',()=>{pressed=false;close();stopTimer();if(!document.hidden){lastActivity=now();schedule(1100)}});
- window.addEventListener('pagehide',()=>{close();stopTimer()});
- window.addEventListener('pageshow',()=>{pressed=false;lastActivity=now();schedule(1100)});
- window.addEventListener('imamstore:membership-rewards',()=>{dataEpoch++;reward=null;close();if(!flight)schedule(1200)});
- window.addEventListener('imamstore:voucher-wallet-update',()=>{dataEpoch++;close();if(!flight)schedule(1200)});
+ // Only defer *new* offers until an active pointer is released. Neither scrolling nor
+ // pointer movement dismisses a visible offer, consumes its time early or resets the interval.
+ document.addEventListener('pointerdown',e=>{if(!card?.contains(e.target))presses.add(e.pointerId)},{capture:true,passive:true});
+ for(const type of ['pointerup','pointercancel'])window.addEventListener(type,e=>{if(presses.delete(e.pointerId)){releaseAt=now();if(!presses.size)resume()}},{capture:true,passive:true});
+ window.addEventListener('blur',()=>{presses.clear();resume()});
+ document.addEventListener('focusin',e=>{if(!card?.contains(e.target)&&e.target.matches('input,textarea,select,[contenteditable]')){close();resume(700)}},true);
+ document.addEventListener('focusout',()=>resume(700),true);
+ document.addEventListener('visibilitychange',()=>{presses.clear();close();stopTimer();if(!document.hidden)schedule(350)});
+ window.addEventListener('pagehide',()=>{presses.clear();close();stopTimer()});
+ window.addEventListener('pageshow',()=>{presses.clear();schedule(350)});
+ window.addEventListener('imamstore:membership-rewards',()=>{
+  const key=fingerprint();if(key===memberFingerprint)return;memberFingerprint=key;dataEpoch++;reward=null;rewardRetryAt=0;
+  if(active&&['reward','expiry','membership','voucher'].includes(active.id))close();
+  resume(700);
+ });
+ window.addEventListener('imamstore:voucher-wallet-update',()=>{dataEpoch++;reward=null;rewardRetryAt=0;if(active&&['voucher','expiry','reward'].includes(active.id))close();resume(700)});
  // Only examine relevant overlay/transaction mutations while an offer is mounted.
  const observer=new MutationObserver(changes=>{
   if(!card)return;
   for(const m of changes){
    const n=m.target;if(card.contains(n))continue;
-   if(n===document.body||n===document.documentElement||n.nodeType===1&&(n.matches(blockers)||n.closest(blockers))||[...m.addedNodes].some(x=>x.nodeType===1&&(x.matches(blockers)||x.querySelector(blockers)))){if(blocked())close();break}
+   if(n===document.body||n===document.documentElement||n.nodeType===1&&(n.matches(blockers)||n.closest(blockers))||[...m.addedNodes].some(x=>x.nodeType===1&&(x.matches(blockers)||x.querySelector(blockers)))){if(screenBlocked())close();break}
   }
  });
- window.imamstoreSmartOffers=Object.freeze({version:'R87',getSession:()=>({shown:[...session.shown],last:session.last})});
+ window.imamstoreSmartOffers=Object.freeze({version:'R87.3',getSession:()=>({shown:[...session.shown],last:session.last})});
  bind();schedule(3000);
 })();
