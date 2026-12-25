@@ -711,7 +711,8 @@ function sync(){const lines=read(),sel=selected(),all=lines.length>0&&sel.length
 /* R35_DYNAMIC_CART_VOUCHERS */
 function useVoucherCatalog(data){
  if(!Array.isArray(data))return;
- const list=data.filter(v=>v&&/^[A-Z0-9_]{3,40}$/.test(v.code)).map(v=>({
+ const owned=window.imamstoreMembership?.getRewardVouchers?.()||[];
+ const list=[...data.filter(v=>!String(v?.code||'').startsWith('IMR86_')),...owned].filter(v=>v&&/^[A-Z0-9_]{3,40}$/.test(v.code)).map(v=>({
   id:v.code,name:v.name,description:v.description||'',type:v.type,
   discount:Number(v.discount),min:Number(v.minimumSubtotal),maxDiscount:v.maxDiscount,
   startsOn:v.startsOn||null,maxTotalUses:v.maxTotalUses??null,expired:v.expiresOn,icon:v.type==='shipping_fixed'?'fa-truck':v.type?.endsWith('_percent')?'fa-percent':'fa-tags',
@@ -755,6 +756,7 @@ function useVoucherCatalog(data){
  }
 }
 window.addEventListener('imamstore:voucher-catalog-ready',e=>useVoucherCatalog(e.detail?.vouchers));
+window.addEventListener('imamstore:membership-rewards',()=>{if(Array.isArray(window.imamstoreVoucherCatalog))useVoucherCatalog(window.imamstoreVoucherCatalog)});
 if(Array.isArray(window.imamstoreVoucherCatalog))queueMicrotask(()=>useVoucherCatalog(window.imamstoreVoucherCatalog));
 
 /* IMAMSTORE_R37_VOUCHER_AUTH_SCOPE: choices and verified discounts are account-scoped.

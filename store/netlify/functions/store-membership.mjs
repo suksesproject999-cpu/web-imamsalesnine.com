@@ -1,6 +1,6 @@
 /** ImamStore R44: dedicated, authenticated membership endpoint. */
 import {getPresenceFirebase} from '../lib/firebase-admin.mjs';
-import {readMembership,enrollMembership,refreshMembership,adminSetMembership,membershipOverview,membershipAnalytics,MembershipError} from '../lib/store-membership.mjs';
+import {readMembership,enrollMembership,refreshMembership,adminSetMembership,membershipOverview,membershipAnalytics,MembershipError,rewardWallet,listRewards,saveReward,privateRewardPolicies,membershipPage,reconcileMembershipOrder} from '../lib/store-membership.mjs';
 import {authorized,requireAdminSession} from './profit-intelligence.mjs';
 import {ProfitError} from '../lib/profit-intelligence.mjs';
 import {listVoucherCatalog} from '../lib/voucher-catalog.mjs';
@@ -14,7 +14,7 @@ function reply(status,data,origin=''){
  }
  return new Response(status===204?null:JSON.stringify(data),{status,headers});
 }
-const adminUser=user=>user?.admin===true||(String(process.env.FIREBASE_ADMIN_UID||'').trim()&&user?.uid===String(process.env.FIREBASE_ADMIN_UID).trim());
+
 export default async function handler(request,context){
  const origin=request.headers.get('Origin')||'';
  if(badContext())return reply(503,{success:false,code:'STAGING_NOT_ISOLATED'},origin);
@@ -31,12 +31,15 @@ export default async function handler(request,context){
   const raw=await request.text();if(Buffer.byteLength(raw,'utf8')>2000)return reply(413,{success:false,code:'REQUEST_TOO_LARGE'},origin);
   let body;try{body=JSON.parse(raw)}catch{return reply(400,{success:false,code:'INVALID_JSON'},origin)}
   if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.action!=='string')return reply(400,{success:false,code:'REQUEST_SHAPE_INVALID'},origin);
+  const admin=body.action.startsWith('admin_');
+  if(context?.deploy?.context!=='production')throw new MembershipError('STAGING_NOT_ISOLATED',503);
+  if(admin){if(!authorized(user,String(process.env.FIREBASE_ADMIN_UID||'').trim()))throw new MembershipError('ADMIN_REQUIRED',403);
+   await requireAdminSession(request.headers.get('X-Imam-Admin-Session')||'');}
+  const exact=(...keys)=>{if(Object.keys(body).sort().join(',')!==['action',...keys].sort().join(','))throw new MembershipError('REQUEST_SHAPE_INVALID')};
   let data;
   if(body.action==='admin_analytics'){
    if(context?.deploy?.context!=='production')throw new MembershipError('STAGING_NOT_ISOLATED',503);
    if(Object.keys(body).join(',')!=='action')throw new MembershipError('REQUEST_SHAPE_INVALID');
-   if(!authorized(user,String(process.env.FIREBASE_ADMIN_UID||'').trim()))throw new MembershipError('ADMIN_REQUIRED',403);
-   await requireAdminSession(request.headers.get('X-Imam-Admin-Session')||'');
    data=await membershipAnalytics(db);
   }else if(body.action==='overview'){
    if(context?.deploy?.context!=='production')throw new MembershipError('STAGING_NOT_ISOLATED',503);
@@ -47,20 +50,36 @@ export default async function handler(request,context){
    data=await readMembership(db,user.uid);
   }else if(body.action==='enroll'){
    if(Object.keys(body).sort().join(',')!=='accept,action')throw new MembershipError('REQUEST_SHAPE_INVALID');
-   data=await enrollMembership(db,user.uid,body.accept);
+   await enrollMembership(db,user.uid,body.accept);data=await readMembership(db,user.uid);
   }else if(body.action==='refresh'){
    if(Object.keys(body).some(x=>!['action','orderNumber'].includes(x)))throw new MembershipError('REQUEST_SHAPE_INVALID');
    data=await refreshMembership(db,user.uid,body.orderNumber||null);
+  }else if(body.action==='rewards'){
+   exact();const state=await readMembership(db,user.uid);
+   data={state,vouchers:state.active?(await privateRewardPolicies(db,user.uid)).map(v=>({...v,requiresMembership:true,requiresFollow:false})):[]};
+  }else if(body.action==='redeem'){
+   exact('id','nonce','expected');data=await rewardWallet(db,user.uid,{redeem:{id:body.id,nonce:body.nonce,expected:body.expected}});
+  }else if(body.action==='admin_rewards'){
+   exact();data=await listRewards(db,{admin:true});
+  }else if(body.action==='admin_reward_save'){
+   exact('reward','createOnly');if(typeof body.createOnly!=='boolean')throw new MembershipError('REQUEST_SHAPE_INVALID');data=await saveReward(db,body.reward,user.uid,{createOnly:body.createOnly});
+  }else if(body.action==='admin_reconcile_order'){
+   exact('orderId');data=await reconcileMembershipOrder(db,body.orderId);
+  }else if(body.action==='admin_list'){
+   exact('cursor','status');data=await membershipPage(db,{cursor:body.cursor,status:body.status});
+   const accounts=data.rows.length?await auth.getUsers(data.rows.map(r=>({uid:r.uid}))):{users:[]};
+   const emails=new Map(accounts.users.map(a=>[a.uid,a.email||'']));
+   data.rows=data.rows.map(r=>({...r,email:emails.get(r.uid)||''}));
   }else if(body.action==='admin_lookup'||body.action==='admin_set'){
-   if(!adminUser(user))throw new MembershipError('ADMIN_REQUIRED',403);
+
    if(typeof body.email!=='string'||body.email.length>254||!/^\S+@\S+\.\S+$/.test(body.email))throw new MembershipError('EMAIL_INVALID');
    const account=await auth.getUserByEmail(body.email.trim().toLowerCase());
    if(body.action==='admin_lookup'){
     if(Object.keys(body).sort().join(',')!=='action,email')throw new MembershipError('REQUEST_SHAPE_INVALID');
-    data={...await readMembership(db,account.uid),email:account.email||'',uid:account.uid};
+    const state=await readMembership(db,account.uid);let wallet=null;if(state.active)try{const w=await rewardWallet(db,account.uid);wallet={earned:w.earned,spent:w.spent,balance:w.balance,adjustmentDebt:w.adjustmentDebt}}catch(e){if(e.code!=='MEMBERSHIP_HISTORY_REVIEW')throw e;}data={...state,wallet,email:account.email||'',uid:account.uid};
    }else{
-    if(Object.keys(body).sort().join(',')!=='action,email,status')throw new MembershipError('REQUEST_SHAPE_INVALID');
-    data={...await adminSetMembership(db,account.uid,body.status,user.uid),email:account.email||'',uid:account.uid};
+    if(Object.keys(body).sort().join(',')!=='action,email,reason,status')throw new MembershipError('REQUEST_SHAPE_INVALID');
+    data={...await adminSetMembership(db,account.uid,body.status,user.uid,body.reason),email:account.email||'',uid:account.uid};
    }
   }else throw new MembershipError('ACTION_INVALID');
   return reply(200,{success:true,membership:data},origin);

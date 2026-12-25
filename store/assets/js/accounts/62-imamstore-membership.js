@@ -1,121 +1,144 @@
-/* ImamStore R44 — explicit, free membership. Never equates Follow with Membership. */
+/* R86 — one authenticated membership center, real loyalty wallet and private rewards. */
 (()=>{'use strict';
- const ENDPOINT='/.netlify/functions/store-membership';
- let current={uid:'',known:false,active:false,status:'none'},requestSerial=0,busy=false,opened=false,overview=null,overviewLoading=false,overviewSerial=0,reminders=null;
- const $=id=>document.getElementById(id);
- const auth=()=>{try{return window.firebase?.auth?.()}catch{return null}};
- const account=()=>{const u=auth()?.currentUser;return u&&!u.isAnonymous?u:null};
- const errorText=Object.freeze({AUTH_REQUIRED:'Masuk ke akun ImamStore terlebih dahulu.',CUSTOMER_REQUIRED:'Silakan gunakan akun pelanggan.',
-  SESSION_INVALID:'Sesi berakhir. Masuk kembali.',MEMBERSHIP_CONSENT_REQUIRED:'Setujui ketentuan program terlebih dahulu.',
-  MEMBERSHIP_ENROLL_FIRST:'Gabung membership terlebih dahulu.',MEMBERSHIP_SUSPENDED:'Membership sedang ditinjau. Hubungi toko.',
-  ORDER_NOT_ELIGIBLE:'Pesanan belum selesai atau bukan milik akun ini.',ORDER_NUMBER_INVALID:'Nomor pesanan belum sesuai.',
-  MEMBERSHIP_SERVICE_UNAVAILABLE:'Layanan membership belum tersedia. Silakan coba lagi.'});
- const initial=uid=>({uid,known:false,active:false,status:'none'});
- function notify(){window.dispatchEvent(new CustomEvent('imamstore:membership-state',{detail:{...current}}));}
- function clearReminders(){reminders=null;window.dispatchEvent(new Event('imamstore:membership-reminders'));}
- function set(status,uid){if(account()?.uid!==uid)return false;current={...status,uid,known:true,active:status.active===true};if(!current.active)clearReminders();notify();render();return true}
- function invalidate(){++requestSerial;++overviewSerial;overview=null;overviewLoading=false;clearReminders();message('');current=initial(account()?.uid||'');notify();render()}
- async function api(action,extra={}){
-  const user=account();if(!user)throw new Error('AUTH_REQUIRED');
-  const token=await user.getIdToken();
-  const control=new AbortController();const timeout=setTimeout(()=>control.abort(),12000);
-  try{
-   const response=await fetch(ENDPOINT,{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},
-    body:JSON.stringify({action,...extra}),signal:control.signal,cache:'no-store',credentials:'same-origin'});
-   const payload=await response.json();if(!response.ok||payload.success!==true)throw new Error(payload?.code||'MEMBERSHIP_SERVICE_UNAVAILABLE');
-   return payload.membership;
+ const ENDPOINT='/.netlify/functions/store-membership',PREFIX='IMR86_';
+ const $=id=>document.getElementById(id),auth=()=>{try{return window.firebase?.auth?.()}catch{return null}},account=()=>{const u=auth()?.currentUser;return u&&!u.isAnonymous?u:null};
+ const blank=uid=>({uid,known:false,active:false,status:'none'});
+ let state=blank(''),privateVouchers=[],overview=null,opened=false,epoch=0,request=0,flight=null,overviewFlight=null,lastChecked=0,loading=false,busy=false,reminders=null,originFocus=null,pendingReward=null,consent=false;
+ const textError={AUTH_REQUIRED:'Masuk ke akun ImamStore terlebih dahulu.',MEMBERSHIP_HISTORY_REVIEW:'Riwayat belanja perlu diperiksa pengelola. Saldo tidak akan dihitung sebagian.',MEMBERSHIP_ACTIVE_REQUIRED:'Membership aktif diperlukan.',MEMBERSHIP_SUSPENDED:'Membership sedang ditinjau.',POINTS_INSUFFICIENT:'Poin belum mencukupi.',REWARD_WALLET_FULL:'Batas penerbitan voucher reward yang belum kedaluwarsa tercapai.',REWARD_CHANGED:'Ketentuan reward berubah. Periksa dan konfirmasi ulang.',REWARD_UNAVAILABLE:'Reward sudah berubah atau tidak tersedia.',SESSION_INVALID:'Sesi berakhir. Masuk kembali.'};
+ const msg=t=>{if($('imemMessage'))$('imemMessage').textContent=t||''};
+ const rupiah=n=>'Rp '+Number(n).toLocaleString('id-ID'),digits=n=>Number(n).toLocaleString('id-ID');
+ const date=v=>{if(!v)return '—';const d=new Date(v.length===10?v+'T12:00:00+07:00':v);return Number.isNaN(d.getTime())?'—':d.toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Jakarta'})};
+ function el(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!=null)n.textContent=txt;return n}
+ function btn(label,action,primary=false,disabled=false){const b=el('button','imem-action'+(primary?' primary':''),label);b.type='button';b.disabled=busy||disabled;b.onclick=()=>void action();return b}
+ function notify(){window.dispatchEvent(new CustomEvent('imamstore:membership-state',{detail:{...state}}));window.dispatchEvent(new Event('imamstore:membership-rewards'))}
+ const reminderNotify=()=>window.dispatchEvent(new Event('imamstore:membership-reminders'));
+ function set(data,uid,vouchers){
+  if(account()?.uid!==uid)return false;
+  const prev=state;state={...data,uid,known:true,active:data.active===true};lastChecked=Date.now();
+  if(!state.active){privateVouchers=[];reminders=null;reminderNotify()}
+  else if(Array.isArray(vouchers))privateVouchers=vouchers.filter(v=>typeof v?.code==='string'&&v.code.startsWith(PREFIX));
+  notify();if(prev.uid===uid&&prev.known&&!prev.active&&state.active)msg('Membership aktif! Voucher eksklusif sudah tersedia.');
+  return true;
+ }
+ async function api(action,extra={},user=account()){
+  if(!user)throw Error('AUTH_REQUIRED');
+  const token=await user.getIdToken(),control=new AbortController(),timeout=setTimeout(()=>control.abort(),20000);
+  try{const r=await fetch(ENDPOINT,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action,...extra}),signal:control.signal,cache:'no-store',credentials:'same-origin'}),p=await r.json();
+   if(!r.ok||p.success!==true)throw Error(p.code||'MEMBERSHIP_SERVICE_UNAVAILABLE');return p.membership;
   }finally{clearTimeout(timeout)}
  }
  async function status(force=false){
-  const user=account();if(!user){invalidate();return {...current}}
-  if(!force&&current.uid===user.uid&&current.known)return {...current};
-  const serial=++requestSerial,uid=user.uid;
-  try{const result=await api('status');if(serial===requestSerial)set(result,uid);return {...current}}
-  catch(e){if(serial===requestSerial){current=initial(uid);notify();render()}throw e}
+  const user=account();if(!user)return blank('');
+  if(overviewFlight?.uid===user.uid){await overviewFlight.promise;if(account()?.uid!==user.uid)return blank('');if(overview&&state.uid===user.uid&&state.known)return {...state}}
+  if(!force&&state.uid===user.uid&&state.known&&Date.now()-lastChecked<60000)return {...state};
+  if(flight?.uid===user.uid)return flight.promise;
+  const id=++request,e=epoch;
+  const job=(async()=>{try{const d=await api('rewards',{},user);if(e===epoch&&id===request&&set(d.state,user.uid,d.vouchers)){render()}return state.uid===account()?.uid?{...state}:blank('')}
+   catch(err){if(e===epoch&&id===request&&account()?.uid===user.uid){state={...state,uid:user.uid,known:false};notify();render()}throw err}
+   finally{if(flight?.id===id)flight=null}})();
+  flight={id,uid:user.uid,promise:job};return job;
  }
- function mount(){if($('imamMembershipDialog'))return;
-  const shell=document.createElement('div');shell.id='imamMembershipDialog';shell.hidden=true;
-  shell.innerHTML='<div class="imem-mask" data-membership-close></div><section class="imem-panel" role="dialog" aria-modal="true" aria-labelledby="imemTitle" tabindex="-1"><header><div><small>IMAMSTORE LOYALTY</small><h2 id="imemTitle">Membership Saya</h2></div><button type="button" class="imem-close" aria-label="Tutup membership" data-membership-close>×</button></header><main id="imemBody"></main><p id="imemMessage" role="status" aria-live="polite"></p></section>';
-  shell.addEventListener('click',e=>{if(e.target.closest('[data-membership-close]'))close()});
-  document.body.append(shell);
+ function reset(){epoch++;request++;flight=null;overviewFlight=null;state=blank(account()?.uid||'');privateVouchers=[];overview=null;loading=false;busy=false;consent=false;pendingReward=null;reminders=null;msg('');notify();reminderNotify();render()}
+ function loadOverview(){
+  const user=account();if(!user||!opened)return;if(overviewFlight?.uid===user.uid)return overviewFlight.promise;
+  const e=epoch,id=++request;flight=null;loading=true;render();
+  const job=(async()=>{try{const d=await api('overview',{},user);if(e!==epoch||id!==request||account()?.uid!==user.uid)return;
+   if(!d||!d.state||!Number.isSafeInteger(d.completed)||!Array.isArray(d.offers))throw Error('INVALID_OVERVIEW');
+   if(!set(d.state,user.uid,d.vouchers))return;overview=d;
+   reminders=d.active?{uid:user.uid,active:true,at:Date.now(),offers:d.offers.filter(o=>o.expiresOn<=new Date(Date.now()+7*86400000+7*3600000).toISOString().slice(0,10)).slice(0,5).map(o=>({name:o.name,expiresOn:o.expiresOn}))}:null;
+   reminderNotify();
+  }catch(err){if(e===epoch&&id===request){msg(textError[err.message]||'Ringkasan belum tersedia. Coba perbarui.');overview=null;state={...state,known:false};notify()}}
+  finally{if(e===epoch){loading=false;overviewFlight=null;render()}}})();
+  overviewFlight={uid:user.uid,promise:job};return job;
  }
- function message(text=''){const p=$('imemMessage');if(p)p.textContent=text}
- function act(label,callback,primary=false){const b=document.createElement('button');b.type='button';b.className='imem-action'+(primary?' primary':'');b.textContent=label;
-  b.disabled=busy;b.onclick=()=>{void callback()};return b}
- async function command(action,extra={}){
-  if(busy)return;busy=true;render();message('Memeriksa membership…');const uid=account()?.uid;
-  try{const result=await api(action,extra);if(uid!==account()?.uid)return;set(result,uid);message(result.active?'Membership sudah aktif. Selamat menikmati promo eksklusif!':'Pengajuan tercatat. Aktifkan setelah memiliki pesanan selesai.')}
-  catch(e){if(uid===account()?.uid)message(errorText[e.message]||'Membership belum bisa diperiksa. Coba lagi.')}
-  finally{busy=false;render()}
+ async function command(action,params={}){
+  if(busy||loading)return;const user=account(),e=epoch;if(!user)return;request++;flight=null;busy=true;render();msg('Memeriksa membership…');
+  try{const d=await api(action,params,user);if(epoch!==e||account()?.uid!==user.uid)return;set(d,user.uid);msg(d.active?'Membership aktif. Selamat menikmati promo eksklusif!':'Pendaftaran tercatat. Membership aktif setelah pesanan selesai.');}
+  catch(err){if(epoch===e)msg(textError[err.message]||'Permintaan belum berhasil. Coba lagi.')}
+  finally{if(epoch===e){busy=false;render();void loadOverview()}}
  }
- const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
- const rupiah=n=>'Rp'+n.toLocaleString('id-ID');
- async function loadOverview(){
-  const uid=account()?.uid;if(!uid||overviewLoading||!opened)return;
-  const serial=++overviewSerial;overviewLoading=true;overview=null;render();
-  try{const data=await api('overview');if(serial!==overviewSerial||uid!==account()?.uid||!opened)return;
-   if(!data||![data.completed,data.verified,data.scanned,data.savings].every(v=>Number.isSafeInteger(v)&&v>=0)||data.verified>data.completed||data.completed>data.scanned||data.scanned>100)throw Error('INVALID_OVERVIEW');overview=data;
-   reminders=data.active===true&&current.active&&current.uid===uid&&Array.isArray(data.offers)?{uid,active:true,at:Date.now(),offers:data.offers.slice(0,5).map(o=>({name:o?.name,expiresOn:o?.expiresOn}))}:null;
-   window.dispatchEvent(new Event('imamstore:membership-reminders'));
-  }catch{if(serial===overviewSerial&&uid===account()?.uid&&opened){overview={error:true};clearReminders()}}
-  finally{if(serial===overviewSerial){overviewLoading=false;render()}}
+ const nonceKey=(uid,id)=>'imamstore:reward-request:'+uid+':'+id;
+ function getNonce(uid,id){
+  const k=nonceKey(uid,id);let n=null;try{n=localStorage.getItem(k)}catch{}
+  if(!n){n=crypto.randomUUID().replaceAll('-','');try{localStorage.setItem(k,n)}catch{}}
+  return n;
  }
- function renderOverview(body){
-  const hero=el('section','imem-hero');hero.append(el('small','imem-eyebrow','IMAMSTORE • LOYALTY'),el('h3','',current.active?'Member Reguler Aktif':'Penghematan belanja'),el('p','','Ringkasan voucher dari pesanan yang tercatat selesai.'));
-  if(overviewLoading)hero.append(el('p','imem-muted','Memuat ringkasan…'));
-  else if(!overview||overview.error)hero.append(el('p','imem-muted',overview?.error?'Ringkasan belum tersedia.':'Periksa penghematan akun kamu.'));
-  else{const grid=el('div','imem-metrics');for(const [label,value] of [['Penghematan voucher',overview.verified?rupiah(overview.savings):overview.completed?'Belum tersedia':rupiah(0)],['Pesanan selesai',String(overview.completed)]]){const cell=el('div','');cell.append(el('small','',label),el('strong','',value));grid.append(cell)}hero.append(grid);
-   hero.append(el('p','imem-muted',(overview.partial?'Ringkasan terbatas pada 100 pesanan yang diperiksa. ':'')+overview.verified+' dari '+overview.completed+' pesanan memiliki rincian pembayaran yang konsisten.'));
-  }
+ async function redeem(reward){
+  if(busy||!overview?.wallet||overview.wallet.balance<reward.cost)return;
+  if(pendingReward!==reward.id){pendingReward=reward.id;render();return}
+  const user=account(),e=epoch;if(!user)return;request++;flight=null;busy=true;render();msg('Menukar poin…');
+  const nonce=getNonce(user.uid,reward.id);
+  try{const result=await api('redeem',{id:reward.id,nonce,expected:reward},user);
+   if(e!==epoch||account()?.uid!==user.uid)return;
+   if(!result?.issued)throw Error('INVALID_REWARD');
+   try{localStorage.removeItem(nonceKey(user.uid,reward.id))}catch{}
+   privateVouchers=[...privateVouchers.filter(v=>v.code!==result.issued.code),result.issued];notify();
+   overview={...overview,wallet:result,vouchers:privateVouchers};pendingReward=null;msg('Voucher reward berhasil diterbitkan untuk akunmu. Gunakan saat checkout.');
+  }catch(err){if(e===epoch){if(['REWARD_CHANGED','REWARD_UNAVAILABLE','POINTS_INSUFFICIENT'].includes(err.message))pendingReward=null;msg(textError[err.message]||'Belum dapat memastikan penukaran. Coba kembali dengan tombol yang sama; poin tidak dipotong dua kali.')}}
+  finally{if(e===epoch){busy=false;render();void loadOverview()}}
+ }
+ function mount(){
+  if($('imamMembershipDialog'))return;
+  const shell=el('div');shell.id='imamMembershipDialog';shell.hidden=true;
+  shell.innerHTML='<div class="imem-mask" data-membership-close></div><section class="imem-panel" role="dialog" aria-modal="true" aria-labelledby="imemTitle" tabindex="-1"><header><h2 id="imemTitle">Membership Saya</h2><button type="button" class="imem-close" aria-label="Tutup membership" data-membership-close>×</button></header><div id="imemBody"></div><p id="imemMessage" role="status" aria-live="polite"></p></section>';
+  shell.addEventListener('click',e=>{if(e.target.closest('[data-membership-close]'))close()});document.body.append(shell);
+ }
+ function metric(label,value){const x=el('div','imem-metric');x.append(el('small','',label),el('strong','',value));return x}
+ function offerText(v){return (v.type==='shipping_fixed'?'Ongkir ':v.type?.startsWith('product_')?'Produk ':'Belanja ')+(v.type?.endsWith('_percent')?digits(v.discount)+'%':rupiah(v.discount))+' · Min. '+rupiah(v.minimumSubtotal)}
+ function render(){
+  if(!opened||!$('imemBody'))return;const body=$('imemBody'),user=account(),oldScroll=$('imamMembershipDialog').querySelector('.imem-panel').scrollTop;
+  body.replaceChildren();
+  if(!user){const hero=el('section','imem-hero');hero.append(el('h3','','Belanja lebih hemat bersama ImamStore'),el('p','','Gabung gratis. Selesaikan pesanan pertama untuk membuka promo member, poin belanja dan voucher reward.'));body.append(hero,btn('Masuk / Daftar',async()=>{close();await window.nexaiRequireCustomerLogin?.()},true));return}
+  if(!state.known){body.append(el('p','imem-explain',loading?'Memuat status membership…':'Status membership belum dapat dipastikan.'),btn('Periksa kembali',loadOverview,true,loading));return}
+  const labels={active:'Member Reguler Aktif',pending:state.manualReview?'Dalam peninjauan admin':'Menunggu pesanan selesai',none:'Belum menjadi member',suspended:'Membership ditangguhkan',expired:'Membership berakhir',review:'Membership perlu ditinjau'};
+  const hero=el('section','imem-hero');hero.append(el('small','imem-eyebrow','IMAMSTORE MEMBERSHIP'),el('h3','',labels[state.status]||'Status membership'),el('p','',state.active?'Keanggotaan gratis • Aktif sejak '+date(state.activatedAt):'Keanggotaan gratis dan terpisah dari Ikuti Toko.'));
+  if(state.active){const grid=el('div','imem-metrics'),w=overview?.wallet;grid.append(metric('Saldo poin',w?digits(w.balance):'—'),metric('Pesanan selesai',overview&&!overview.partial?digits(overview.completed):'—'),metric('Penghematan voucher',overview&&!overview.partial&&overview.verified===overview.completed?rupiah(overview.savings):'—'),metric('Penghematan teridentifikasi member',overview&&!overview.partial&&overview.memberSavingsVerified===overview.completed?rupiah(overview.memberSavings):'—'));hero.append(grid)}
   body.append(hero);
-  if(current.active){const card=el('section','imem-loyalty');card.append(el('small','imem-loyalty-label','LOYALTY • PROGRAM PERSIAPAN'),el('h3','','Poin loyalitas estimasi'));
-   const l=overview?.loyalty;
-   if(overview?.active===true&&l&&l.redeemable===false&&Number.isSafeInteger(l.points)&&l.points>=0&&Number.isSafeInteger(l.eligible)&&l.eligible>=0&&l.eligible<=100){card.append(el('strong','imem-points',l.points.toLocaleString('id-ID')+' Poin'),el('p','',l.eligible+' pesanan memenuhi pemeriksaan.'+(l.partial?' Riwayat yang diperiksa terbatas.':'')));}
-   else card.append(el('p','','Perbarui ringkasan untuk melihat estimasi poin.'));
-   card.append(el('p','imem-loyalty-note','Simulasi 1 poin per Rp1.000 belanja produk setelah diskon. Bukan saldo, belum dapat ditukar dan dapat berubah jika status pesanan berubah.'));body.append(card);
+  if(loading)body.append(el('p','imem-muted','Memperbarui ringkasan…'));
+  if(state.status==='none'){
+   body.append(el('p','imem-explain','Daftar sekali. Setelah pesanan selesai, keanggotaan diaktifkan otomatis. Tidak ada biaya atau langganan pesan promosi.'));
+   const label=el('label','imem-consent'),check=el('input');check.type='checkbox';check.checked=consent;label.append(check,el('span','','Saya setuju mengikuti program gratis. Poin hanya berasal dari pesanan selesai yang memenuhi syarat; voucher mengikuti ketentuan masing-masing reward.'));
+   const join=btn('Gabung gratis',()=>command('enroll',{accept:true}),true,!consent||loading);check.onchange=()=>{consent=check.checked;join.disabled=!consent||busy||loading};body.append(label,join);return;
   }
-  const b=act(overview?'Perbarui ringkasan':'Lihat penghematan',loadOverview);b.disabled=overviewLoading||busy;body.append(b);
-  if(current.active){const box=el('section','imem-benefits');box.append(el('h3','','Benefit membership'),el('p','','Akses promo eksklusif sesuai ketentuan voucher.'));
-   if(overview&&!overview.error&&overview.active===true){box.append(el('h4','','Promo berakhir dalam 7 hari'));
-    if(!Array.isArray(overview.offers))box.append(el('p','','Informasi promo belum tersedia.'));
-    else if(!overview.offers.length)box.append(el('p','','Tidak ada promo member yang segera berakhir dalam katalog.'));
-    else for(const offer of overview.offers.slice(0,5)){const row=el('div','imem-offer');row.append(el('strong','',String(offer.name||'')),el('small','','Berlaku sampai '+String(offer.expiresOn||'')));box.append(row)}
-    box.append(el('p','imem-note','Kuota, jatah akun dan minimum belanja tetap diperiksa saat memilih voucher.'));
-   }body.append(box);
+  if(!state.active){
+   body.append(el('p','imem-explain',state.status==='pending'&&!state.manualReview?'Membership akan aktif otomatis setelah pesanan memenuhi syarat.':'Hubungi pengelola untuk pemeriksaan status.'),btn('Perbarui status',loadOverview,false,loading));return;
   }
+  const w=overview?.wallet,loyal=el('section','imem-benefits');loyal.append(el('h3','','Poin loyalitas'),el('p','','1 poin per Rp1.000 belanja produk setelah diskon, dari pesanan selesai yang memenuhi syarat. Poin bukan uang.'));
+  if(w){loyal.append(el('p','imem-note','Diperoleh '+digits(w.earned)+' · Ditukar '+digits(w.spent)));if(w.adjustmentDebt)loyal.append(el('p','imem-note','Penyesuaian retur/pembatalan: '+digits(w.adjustmentDebt)+' poin perlu dipulihkan sebelum menukar lagi.'));}
+  else loyal.append(el('p','','Saldo belum terverifikasi. Penukaran sementara tidak tersedia.'));
+  const rewards=overview?.rewards||[];
+  loyal.append(el('h4','','Tukar poin dengan voucher'));
+  if(!rewards.length)loyal.append(el('p','',overview?'Belum ada reward yang dibuka admin.':'Reward belum dimuat.'));
+  for(const r of rewards){const row=el('div','imem-offer');row.append(el('strong','',r.name),el('small','',offerText(r)+' · '+digits(r.cost)+' poin · '+r.validDays+' hari'));
+   const confirm=pendingReward===r.id;if(confirm)row.append(el('p','','Tukar '+digits(r.cost)+' poin? Poin yang ditukar tidak dikembalikan jika voucher kedaluwarsa.'));
+   row.append(btn(confirm?'Konfirmasi penukaran':'Tukar poin',()=>redeem(r),true,!w||w.balance<r.cost||loading));
+   if(confirm)row.append(btn('Batal',()=>{pendingReward=null;render()}));loyal.append(row)}
+  body.append(loyal);
+  const issued=el('section','imem-benefits');issued.append(el('h3','','Voucher hasil penukaran'));
+  if(!privateVouchers.length)issued.append(el('p','','Belum ada voucher reward yang belum kedaluwarsa.'));
+  for(const v of privateVouchers){const row=el('div','imem-offer');row.append(el('strong','',v.name),el('small','',offerText(v)+' · Sampai '+date(v.expiresOn)));issued.append(row)}
+  if(privateVouchers.length)issued.append(el('p','imem-note','Pilih voucher reward di menu Voucher pada keranjang atau checkout. Jatah penggunaan diperiksa saat memilih voucher.'));
+  body.append(issued);
+  const benefit=el('section','imem-benefits');benefit.append(el('h3','','Promo eksklusif member'));
+  if(!overview?.offers?.length)benefit.append(el('p','','Belum ada promo member yang terverifikasi.'));
+  for(const v of overview?.offers||[]){const row=el('div','imem-offer');row.append(el('strong','',v.name),el('small','',offerText(v)+' · Sampai '+date(v.expiresOn)));benefit.append(row)}
+  benefit.append(el('p','imem-note','Kuota, jatah, harga dan aturan kombinasi diperiksa kembali saat checkout. Penghematan member dihitung dari kode voucher yang dapat diidentifikasi.'));body.append(benefit);
+  const hist=el('section','imem-benefits');hist.append(el('h3','','Riwayat poin terbaru'));
+  if(!w?.history?.length)hist.append(el('p','','Belum ada poin tercatat.'));
+  for(const h of w?.history||[]){const row=el('div','imem-offer');row.append(el('strong','',h.number),el('small','',date(h.at)+' · '+(h.delta>=0?'+':'')+digits(h.delta)+' poin · Total pesanan '+digits(h.points)));hist.append(row)}
+  for(const h of overview?.redemptions||[]){const row=el('div','imem-offer');row.append(el('strong','',h.name),el('small','',date(h.at)+' · −'+digits(h.cost)+' poin · Voucher sampai '+date(h.expiresOn)));hist.append(row)}
+  body.append(hist,btn('Perbarui ringkasan',loadOverview,false,loading));
+  if(overview?.partial)body.append(el('p','imem-note','Riwayat terlalu besar untuk ringkasan aman. Tidak ada saldo sebagian yang dapat ditukar.'));
+  $('imamMembershipDialog').querySelector('.imem-panel').scrollTop=oldScroll;
  }
- function render(){if(!opened||!$('imemBody'))return;
-  const body=$('imemBody');body.replaceChildren();const user=account();
-  const p=document.createElement('p');p.className='imem-explain';
-  if(!user){p.textContent='Masuk ke akun untuk melihat keanggotaan ImamStore.';body.append(p);body.append(act('Masuk / Daftar',async()=>{close();await window.nexaiRequireCustomerLogin?.()} ,true));return}
-  if(!current.known){p.textContent='Status membership perlu diperiksa melalui akun kamu.';body.append(p);body.append(act('Periksa status',async()=>{try{await status(true);message('Status membership berhasil diperiksa.')}catch{message('Status membership belum tersedia. Coba lagi.')}},true));return}
-  const st=document.createElement('div');st.className='imem-status';
-  st.textContent=current.active?'✓ Member Reguler Aktif':current.status==='suspended'?'Membership dalam peninjauan':current.status==='pending'?'Menunggu pesanan selesai':'Belum menjadi Member';
-  body.append(st);
-  renderOverview(body);
-  p.textContent='Membership gratis dan terpisah dari tombol Ikuti Toko. Voucher khusus member baru dapat digunakan setelah keanggotaan aktif.';
-  body.append(p);
-  if(current.active){const done=document.createElement('p');done.className='imem-explain';done.textContent='Akses voucher eksklusif Member Reguler sudah terbuka. Tetap perhatikan kuota, minimal belanja, dan masa berlaku voucher.';body.append(done);return}
-  if(current.status==='suspended')return;
-  if(current.status==='none'){
-   const lab=document.createElement('label');lab.className='imem-consent';const check=document.createElement('input');check.type='checkbox';const copy=document.createElement('span');copy.textContent='Saya mendaftar program Membership ImamStore gratis. Saya memahami bahwa keanggotaan aktif setelah minimal satu pesanan berstatus selesai. Program ini tidak otomatis berlangganan pesan promosi.';
-   lab.append(check,copy);body.append(lab);const b=act('Gabung Gratis',()=>command('enroll',{accept:true}),true);b.disabled=true;check.addEventListener('change',()=>b.disabled=!check.checked||busy);body.append(b);return;
-  }
-  const instruction=document.createElement('p');instruction.className='imem-explain';instruction.textContent='Jika pesananmu sudah selesai, periksa kelayakan. Untuk pesanan lama, kamu juga bisa memasukkan nomor pesanan dari Pesanan Saya.';body.append(instruction);
-  const input=document.createElement('input');input.className='imem-order';input.placeholder='Nomor pesanan (opsional)';input.maxLength=100;input.autocomplete='off';input.setAttribute('aria-label','Nomor pesanan selesai');body.append(input);
-  body.append(act('Periksa & Aktifkan',()=>command('refresh',input.value.trim()?{orderNumber:input.value.trim()}:{}),true));
- }
- function close(){opened=false;++overviewSerial;overview=null;overviewLoading=false;if($('imamMembershipDialog'))$('imamMembershipDialog').hidden=true;message('')}
- async function open(){mount();opened=true;$('imamMembershipDialog').hidden=false;render();
-  // Focus only a non-input dialog (never summon mobile keyboard).
-  $('imamMembershipDialog').querySelector('.imem-panel').focus({preventScroll:true});
-  if(account()&&!current.known){try{await status(true)}catch{message('Status membership belum tersedia. Coba lagi.')}}
- }
- document.addEventListener('click',e=>{if(e.target.closest('#imamstoreMembershipMenu')){
-  document.getElementById('imamstoreMenuClose')?.click();void open();}});
+ function close(){opened=false;pendingReward=null;if($('imamMembershipDialog'))$('imamMembershipDialog').hidden=true;originFocus?.focus?.({preventScroll:true});msg('')}
+ async function open(){mount();originFocus=document.activeElement;opened=true;$('imamMembershipDialog').hidden=false;render();$('imamMembershipDialog').querySelector('.imem-panel').focus({preventScroll:true});if(account())await loadOverview()}
+ document.addEventListener('click',e=>{if(e.target.closest('#imamstoreMembershipMenu')){document.getElementById('imamstoreMenuClose')?.click();void open()}});
  document.addEventListener('keydown',e=>{if(opened&&e.key==='Escape')close()});
- function bindAuth(){const a=auth();if(!a?.onAuthStateChanged){setTimeout(bindAuth,350);return}
-  a.onAuthStateChanged(()=>invalidate());}
+ function refreshOnFocus(){if(account()&&!loading&&!busy&&Date.now()-lastChecked>=60000){if(opened)void loadOverview();else void status(false).catch(()=>{})}}
+ function bindAuth(){const a=auth();if(!a?.onAuthStateChanged){setTimeout(bindAuth,350);return}a.onAuthStateChanged(()=>{reset();if(account())void status(true).then(()=>{if(opened)void loadOverview()}).catch(()=>{})})}
+ window.addEventListener('focus',refreshOnFocus);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOnFocus()});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{mount();bindAuth()},{once:true});else{mount();bindAuth()}
- window.imamstoreMembership=Object.freeze({status,open,getState:()=>({...current}),getReminderSnapshot:()=>reminders&&current.active&&current.uid===account()?.uid&&reminders.uid===current.uid?{...reminders,offers:reminders.offers.map(o=>({...o}))}:null});
+ window.imamstoreMembership=Object.freeze({status,open,getState:()=>state.uid===account()?.uid?{...state}:blank(''),getRewardVouchers:()=>state.uid===account()?.uid?privateVouchers.map(v=>({...v})):[],
+  getReminderSnapshot:()=>reminders&&state.active&&state.uid===account()?.uid&&reminders.uid===state.uid?{...reminders,offers:reminders.offers.map(o=>({...o}))}:null});
 })();

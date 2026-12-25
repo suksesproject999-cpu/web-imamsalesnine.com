@@ -10,7 +10,7 @@ import {quoteCheckout,CheckoutQuoteError,MAX_CHECKOUT_LINES} from './checkout-qu
 import {listVoucherCatalog,listVoucherCatalogInTransaction,VoucherCatalogError} from './voucher-catalog.mjs';
 /* R35_DYN_VOUCHERS: same policy collection for quote, order and admin */
 import {usageForVoucher} from './checkout-voucher-usage.mjs';
-import {memberActive} from './store-membership.mjs';
+import {memberActive,privateRewardPolicies,REWARD_PREFIX} from './store-membership.mjs';
 import {allocationPlan,stockPatches} from './checkout-stock.mjs';
 import {verifyOption,shippingTotals,ShippingError,parcelItems} from './shipping-quote.mjs';
 import {selectedWarehouseGroups,autoShippingCartReady} from './multiwarehouse-plan.mjs';
@@ -96,6 +96,16 @@ function prepareProducts(lines,seed,documents){
  }
  return products;
 }
+async function accountPolicies(db,uid,publicPolicies,{codes=null,tx=null,now=Date.now()}={}){
+ const base=publicPolicies.filter(v=>!v.code.startsWith(REWARD_PREFIX));
+ if(codes!==null&&!codes.some(x=>typeof x==='string'&&x.startsWith(REWARD_PREFIX)))return base;
+ if(codes===null){
+  const m=await (tx?tx.get(db.collection('store_memberships').doc(uid)):db.collection('store_memberships').doc(uid).get());
+  if(!memberActive(m.data(),now,uid))return base;
+ }
+ try{return [...base,...await privateRewardPolicies(db,uid,{codes,tx,now})]}
+ catch(e){fail(e?.code||'VOUCHER_UNAVAILABLE',503)}
+}
 function voucherCodesFrom(request){
  const codes=[request.voucherCodes?.product,request.voucherCodes?.store,request.voucherCodes?.shipping].filter(x=>typeof x==='string'&&x);
  return [...new Set(codes)];
@@ -134,7 +144,7 @@ async function readVoucherHistory(db,uid,codes,policies,knownOrders){
    // Name-only historical orders must still count after a display-name rename.
    // New orders are matched by their immutable voucher code.
    const matchesName=name=>name===v.name||(Array.isArray(v.legacyNames)&&v.legacyNames.includes(name));
-   const applied=v.type==='shipping_fixed'?(shippingCode===code||order?.voucherCodes?.shipping===code||matchesName(shippingName)):
+   const applied=code.startsWith(REWARD_PREFIX)?Object.values(order?.voucherCodes||{}).includes(code)||shippingCode===code:v.type==='shipping_fixed'?(shippingCode===code||order?.voucherCodes?.shipping===code||matchesName(shippingName)):
     (v.type.startsWith('store_')?(order?.voucherCodes?.store===code||matchesName(storeName)||code==='BELANJA50'&&(order?.voucherCodes?.product===code||matchesName(productName))):(order?.voucherCodes?.product===code||matchesName(productName)));
    if(!applied)continue;
    const entry=result.get(code);entry.orders.push(doc.id);
@@ -220,7 +230,7 @@ export async function quoteForUser({db,seedCatalog,uid,body,now=Date.now(),vouch
  verifiedUser(uid);
  if(!db||typeof db.collection!=='function')fail('SERVER_CONFIG_INVALID',503);
  const req=normalize(body,false),seed=indexSeed(seedCatalog);
- const policies=await listVoucherCatalog(db,{now});
+ const policies=await accountPolicies(db,uid,await listVoucherCatalog(db,{now}),{codes:voucherCodesFrom(req),now});
  const productRefs=[...new Set(req.items.map(x=>x.productId))].map(id=>({id,ref:db.collection('cms_products').doc(id)}));
  const claims=redemptionRefs(db,uid,req);
  const docs=await Promise.all(productRefs.map(x=>x.ref.get()));
@@ -261,7 +271,7 @@ export async function recommendVouchersForUser({db,seedCatalog,uid,body,now=Date
  allowed(body,['action','items'],['action','items']);
  if(body.action!=='recommend_vouchers')fail('ACTION_INVALID');
  const req=normalize({action:'quote',items:body.items},false),seed=indexSeed(seedCatalog);
- const policies=await listVoucherCatalog(db,{now});
+ const policies=await accountPolicies(db,uid,await listVoucherCatalog(db,{now}),{now});
  const ids=[...new Set(req.items.map(x=>x.productId))];
  const docs=await Promise.all(ids.map(id=>db.collection('cms_products').doc(id).get()));
  const products=prepareProducts(req.items,seed,new Map(ids.map((id,i)=>[id,docs[i]])));
@@ -319,7 +329,7 @@ export async function recommendVouchersForUser({db,seedCatalog,uid,body,now=Date
 export async function voucherStatusForUser({db,uid,now=Date.now(),voucherLedgerReady=false}){
  verifiedUser(uid);
  if(!db||typeof db.collection!=='function')fail('SERVER_CONFIG_INVALID',503);
- const policies=(await listVoucherCatalog(db,{now})).filter(v=>v.maxUsesPerAccount!=null);
+ const policies=(await accountPolicies(db,uid,await listVoucherCatalog(db,{now}),{now})).filter(v=>v.maxUsesPerAccount!=null);
  const claims=claimsFor(db,uid,policies.map(v=>v.code));
  const knownOrders=new Map();
  const history=await readVoucherHistory(db,uid,claims.map(x=>x.code),policies,knownOrders);
@@ -358,11 +368,11 @@ export async function createForUser({db,seedCatalog,uid,body,now=Date.now(),
  const meta=metaRefs(db,uid,req.requestId,now);
  const productRefs=[...new Set(req.items.map(x=>x.productId))].map(id=>({id,ref:db.collection('cms_products').doc(id)}));
  const claims=redemptionRefs(db,uid,req);
- const initialPolicies=await listVoucherCatalog(db,{now});
+ const initialPolicies=await accountPolicies(db,uid,await listVoucherCatalog(db,{now}),{codes:voucherCodesFrom(req),now});
  // Browser cannot write new /orders after R24 cutover; legacy account history is read-only.
  const history=await readVoucherHistory(db,uid,claims.map(x=>x.code),initialPolicies);
  return db.runTransaction(async tx=>{
-  const policies=await listVoucherCatalogInTransaction(tx,db,{now:Date.now()});
+  const policies=await accountPolicies(db,uid,await listVoucherCatalogInTransaction(tx,db,{now:Date.now()}),{codes:voucherCodesFrom(req),tx,now:Date.now()});
   const caps=claims.map(x=>({code:x.code,ref:db.collection('checkout_voucher_capacity').doc(x.code)}));
   const refs=[meta.attempt,...productRefs.map(x=>x.ref),...claims.map(x=>x.ref),...caps.map(x=>x.ref),meta.rate];
   const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)));

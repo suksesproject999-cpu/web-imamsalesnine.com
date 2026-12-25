@@ -1,20 +1,27 @@
-/* R44 — scoped Admin membership tools */
-#imamMembershipAdmin[hidden]{display:none}#imamMembershipAdmin{position:fixed;inset:0;z-index:2147483400;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;color:#273424}
-#imamMembershipAdmin .imac-panel{background:#fff;width:min(100%,560px);max-height:90dvh;overflow-y:auto;padding:22px;border-radius:20px;box-shadow:0 18px 60px #0003;outline:none}#imamMembershipAdmin header{display:flex;align-items:center;justify-content:space-between;gap:12px}#imamMembershipAdmin header h2{margin:4px 0;font-size:21px}#imamMembershipAdmin header small{font-size:11px;color:#598c25;letter-spacing:.14em;font-weight:800}#imamMembershipAdmin header button{border:0;border-radius:100%;font-size:25px;background:#f1f3ee;width:40px;height:40px}
-#imamMembershipAdmin .imac-intro{color:#697463;font-size:13px;line-height:1.6;margin:13px 0 20px}#imamMembershipAdmin label{display:block;font-size:13px;font-weight:700;margin-bottom:8px}
-#imamMembershipAdmin .imac-search{display:flex;gap:8px;flex-wrap:wrap}#imamMembershipAdmin input{flex:1;min-width:160px;border-radius:11px;border:1px solid #cdd9c4;padding:12px;font-size:16px}
-#imamMembershipAdmin button{cursor:pointer}#imamMembershipAdmin .imac-search button,#imamMembershipAdmin .imac-actions button{border:0;border-radius:11px;background:#8cc63f;color:#253615;padding:12px;font-weight:800}#imamMembershipAdmin button:disabled{opacity:.4;cursor:not-allowed}
-#imamMembershipAdmin .imac-member{border:1px solid #dfe7d8;border-radius:14px;margin-top:17px;padding:14px}#imamMembershipAdmin .imac-member p{font-size:13px;color:#61705b}#imamMembershipAdmin .imac-actions{display:flex;gap:7px;flex-wrap:wrap}#imamMembershipAdmin .imac-actions button{font-size:12px}
-#imamMembershipAdmin #imacMessage{color:#5b6c54;font-size:13px;margin:15px 0 0;line-height:1.45}#imamMembershipAdmin button:focus-visible{outline:3px solid #8cc63f;outline-offset:2px}
-
-/* R61B: analytics inside the existing admin membership panel. */
-#imamMembershipAdmin .imac-analytics{border:1px solid #dce7d4;background:#f7faf3;border-radius:16px;padding:14px;margin:0 0 20px}
-#imamMembershipAdmin .imac-analytics h3{font-size:16px;line-height:1.3;color:#304529;margin:0 0 7px}
-#imamMembershipAdmin .imac-analytics p{font-size:12px;line-height:1.55;color:#596952;margin:6px 0 12px}
-#imamMembershipAdmin .imac-load{display:block;width:100%;border:1px solid #8cc63f;background:#eaf4dd;color:#345a1d;border-radius:11px;padding:12px;font-weight:800;font-size:14px}
-#imamMembershipAdmin .imac-load:active:not(:disabled){transform:scale(.98)}
-#imamMembershipAdmin .imac-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
-#imamMembershipAdmin .imac-metric{background:#fff;border:1px solid #e1e9da;border-radius:11px;padding:10px;min-width:0;overflow-wrap:anywhere}
-#imamMembershipAdmin .imac-metric small{display:block;font-size:11px;color:#596952;line-height:1.4;margin-bottom:6px}
-#imamMembershipAdmin .imac-metric strong{display:block;font-size:18px;color:#304529;line-height:1.2;font-variant-numeric:tabular-nums}
-#imamMembershipAdmin .imac-metrics .imac-analytics-note{grid-column:1/-1;margin:3px 0 0}
+/* R86 scoped admin membership center */
+#imamMembershipAdmin[hidden]{display:none}
+#imamMembershipAdmin{position:fixed;inset:0;z-index:2147483400;background:#0008;display:flex;align-items:center;justify-content:center;padding:10px;color:#263420}
+#imamMembershipAdmin .imac-panel{box-sizing:border-box;background:#fff;width:min(100%,620px);max-height:92dvh;overflow:auto;overscroll-behavior:contain;border-radius:20px;padding:18px;box-shadow:0 18px 60px #0003;outline:none}
+#imamMembershipAdmin header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#imamMembershipAdmin h2{font-size:21px;margin:0}
+#imamMembershipAdmin h3{font-size:16px;margin:16px 0 10px}
+#imamMembershipAdmin header button{border:0;border-radius:50%;width:40px;height:40px;font-size:25px;padding:0;background:#f1f3ee}
+#imamMembershipAdmin .imac-note,#imamMembershipAdmin #imacMessage{font-size:13px;line-height:1.6;color:#5b6854;overflow-wrap:anywhere}
+#imamMembershipAdmin .imac-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0}
+#imamMembershipAdmin button{border:1px solid #cdd9c4;background:#f5f8f1;color:#345027;border-radius:12px;padding:11px 12px;font-weight:700;cursor:pointer;font-size:13px}
+#imamMembershipAdmin button.primary,#imamMembershipAdmin button[aria-selected=true]{background:#8cc63f;border-color:#8cc63f;color:#18270a}
+#imamMembershipAdmin button:disabled{opacity:.45;cursor:not-allowed}
+#imamMembershipAdmin button:focus-visible,#imamMembershipAdmin input:focus-visible,#imamMembershipAdmin select:focus-visible{outline:2px solid #76ac2d;outline-offset:2px}
+#imamMembershipAdmin .imac-field{display:grid;gap:7px;font-size:13px;font-weight:650;margin:12px 0}
+#imamMembershipAdmin input,#imamMembershipAdmin select{box-sizing:border-box;border:1px solid #ccd7c4;border-radius:11px;padding:12px;width:100%;min-width:0;background:#fff;color:#263420;font-size:16px}
+#imamMembershipAdmin .imac-member,#imamMembershipAdmin .imac-form{border:1px solid #dfe7d8;border-radius:14px;padding:14px;margin:12px 0;overflow-wrap:anywhere}
+#imamMembershipAdmin .imac-member p{font-size:13px;color:#61705b;line-height:1.45}
+#imamMembershipAdmin .imac-actions{display:flex;gap:7px;flex-wrap:wrap}
+#imamMembershipAdmin .imac-list{display:grid;gap:7px;margin-top:10px}
+#imamMembershipAdmin .imac-row{text-align:left;overflow-wrap:anywhere}
+#imamMembershipAdmin .imac-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#imamMembershipAdmin .imac-metric{background:#f7faf4;border:1px solid #e1e9da;border-radius:12px;padding:12px;min-width:0;overflow-wrap:anywhere}
+#imamMembershipAdmin .imac-metric small{display:block;font-size:11px;color:#596952;margin-bottom:6px}
+#imamMembershipAdmin .imac-metric strong{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+#imamMembershipAdmin [aria-busy=true]{cursor:progress}
+@media(max-width:360px){#imamMembershipAdmin .imac-panel{padding:12px}}
