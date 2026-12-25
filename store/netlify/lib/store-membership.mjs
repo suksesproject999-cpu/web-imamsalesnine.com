@@ -240,6 +240,23 @@ async function rewardHistory(db,uid){
  return snap.docs.map(d=>{const b=checked('reward-v1',uid,d.data());if(b.uid!==uid||b.policy?.code!==d.id)fail('MEMBERSHIP_LEDGER_INVALID',503);return {name:b.policy.name,cost:b.cost,code:d.id,at:b.issuedAt,expiresOn:b.policy.expiresOn}});
 }
 function rewardProjection(p){return {...p,requiresMembership:true,requiresFollow:false};}
+// R87: read-only preflight for promotional eligibility; reuse the actual signed
+// wallet/order calculation. Never credit, debit, issue a voucher or activate membership.
+export async function rewardOfferReady(db,uid,now=Date.now()){
+ const member=memberRef(db,uid),wallet=walletRef(db,uid);
+ return db.runTransaction(async tx=>{
+  const m=await tx.get(member);
+  if(!m.exists||!memberActive(m.data(),now,uid))return false;
+  const templates=await tx.get(templatesRef(db).limit(REWARD_LIMIT+1));
+  if(templates.docs.length>REWARD_LIMIT)return false;
+  const active=templates.docs.map(doc=>{const {updatedAt,...raw}=doc.data();if(raw.id!==doc.id)fail('REWARD_INVALID',503);return validateReward(raw)}).filter(v=>v.active);
+  if(!active.length)return false;
+  const [prior,orders,issued]=await Promise.all([tx.get(wallet),tx.get(db.collection('orders').where('uid','==',uid).limit(LIMIT+1)),tx.get(rewardsRef(db,uid).where('expiresOn','>=',today(now)).limit(ISSUED_LIMIT))]);
+  if(orders.docs.length>LIMIT||issued.docs.length>=ISSUED_LIMIT)return false;
+  const state=pointsState(prior.exists?checked('wallet-v1',uid,prior.data()):null,orders.docs,uid,now);
+  return active.some(v=>state.earned-state.spent>=v.cost);
+ });
+}
 export async function rewardWallet(db,uid,{redeem=null,now=Date.now()}={}){
  const ref=walletRef(db,uid),member=memberRef(db,uid),orders=db.collection('orders').where('uid','==',uid).limit(LIMIT+1);
  return db.runTransaction(async tx=>{
